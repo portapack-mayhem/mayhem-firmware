@@ -1,0 +1,2540 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: vi\n"
+
+msgid "Additional"
+msgstr "Bổ sung"
+
+msgid "Packets Left:"
+msgstr "Gói còn lại:"
+
+msgid "File read error."
+msgstr "Lỗi đọc file."
+
+msgid "List filename is empty !"
+msgstr "Tên file trống !"
+
+msgid "Entry filename is empty !"
+msgstr "Tên mục trống !"
+
+msgid "Couldn't save list !"
+msgstr "Không lưu được !"
+
+msgid "Couldn't save entry !"
+msgstr "Không lưu được mục !"
+
+msgid "Mac Address:"
+msgstr "Địa chỉ Mac:"
+
+msgid "PDU Type:"
+msgstr "Loại PDU:"
+
+msgid "Vendor:"
+msgstr "Hãng:"
+
+msgid "Type"
+msgstr "Loại"
+
+msgid "Value"
+msgstr "Trị"
+
+msgid "Send"
+msgstr "Gửi"
+
+msgid "Done"
+msgstr "Xong"
+
+msgid "Save"
+msgstr "Lưu"
+
+msgid "Sort:"
+msgstr "Xếp:"
+
+msgid "Filter:"
+msgstr "Lọc:"
+
+msgid "Found:"
+msgstr "Thấy:"
+
+msgid "Clear"
+msgstr "Xóa"
+
+msgid "Export CSV"
+msgstr "Xuất CSV"
+
+msgid "Open file"
+msgstr "Mở file"
+
+msgid "Loop"
+msgstr "Lặp"
+
+msgid "Clear Marked"
+msgstr "Xóa đã chọn"
+
+msgid "Save Packet"
+msgstr "Lưu gói tin"
+
+msgid "Switch to Rx"
+msgstr "Sang Rx"
+
+msgid "Trim"
+msgstr "Xén"
+
+msgid "Filter Last"
+msgstr "Lọc cuối"
+
+msgid "Ignore Last"
+msgstr "Bỏ cuối"
+
+msgid "Keep Last"
+msgstr "Giữ cuối"
+
+msgid "Filter Mode:"
+msgstr "Chế độ lọc:"
+
+msgid "Filter Addr:"
+msgstr "Lọc địa chỉ:"
+
+msgid "Enable Log"
+msgstr "Bật Log"
+
+msgid "Log Raw Data"
+msgstr "Log dữ liệu"
+
+msgid "Use Small Font"
+msgstr "Dùng font nhỏ"
+
+msgid "Hide Bad Data"
+msgstr "Ẩn bản lỗi"
+
+msgid "Hide Addr Only"
+msgstr "Ẩn theo Addr"
+
+msgid "Detect Numeric"
+msgstr "Dò số"
+
+msgid "Drop"
+msgstr "Bỏ"
+
+msgid "Keep"
+msgstr "Giữ"
+
+msgid "About"
+msgstr "Về"
+
+msgid "SoC improves after each cycles"
+msgstr "SoC cải thiện sau mỗi chu kỳ"
+
+msgid "Voltage"
+msgstr "Điện áp"
+
+msgid "Needs config."
+msgstr "Cần cấu hình."
+
+msgid "Charging"
+msgstr "Đang sạc"
+
+msgid "Full"
+msgstr "Đầy"
+
+msgid "Holding"
+msgstr "Giữ"
+
+msgid "Discharging"
+msgstr "Đang xả"
+
+msgid "Back"
+msgstr "Lùi"
+
+msgid "Battery"
+msgstr "Pin"
+
+msgid "Percent:"
+msgstr "Tỷ lệ:"
+
+msgid "Voltage:"
+msgstr "Điện áp:"
+
+msgid "Method:"
+msgstr "Cách:"
+
+msgid "Capacity:"
+msgstr "Sức chứa:"
+
+msgid "Current:"
+msgstr "Dòng:"
+
+msgid "Charge:"
+msgstr "Sạc:"
+
+msgid "Change settings:"
+msgstr "Đổi cài đặt:"
+
+msgid "Performance"
+msgstr "Hiệu suất"
+
+msgid "M0 core:"
+msgstr "Lõi M0:"
+
+msgid "M0 heap:"
+msgstr "Heap M0:"
+
+msgid "M0 frags:"
+msgstr "Mảnh M0:"
+
+msgid "M0 stack:"
+msgstr "Stack M0:"
+
+msgid "M0 cpu %:"
+msgstr "CPU M0 %:"
+
+msgid "M4 heap:"
+msgstr "Heap M4:"
+
+msgid "M4 stack:"
+msgstr "Stack M4:"
+
+msgid "M4 cpu %:"
+msgstr "CPU M4 %:"
+
+msgid "M4 miss:"
+msgstr "Miss M4:"
+
+msgid "Uptime:"
+msgstr "Chạy:"
+
+msgid "Radio Settings"
+msgstr "Cài đặt Radio"
+
+msgid "Ready"
+msgstr "Sẵn"
+
+msgid "Length:"
+msgstr "Độ dài:"
+
+msgid "Bit length:"
+msgstr "Độ dài bit:"
+
+msgid "Type:"
+msgstr "Loại:"
+
+msgid "Repeat:"
+msgstr "Lặp:"
+
+msgid "Step:"
+msgstr "Bước:"
+
+msgid "Frame:"
+msgstr "Khung:"
+
+msgid "Symbols:"
+msgstr "Ký hiệu:"
+
+msgid "Waveform:"
+msgstr "Sóng:"
+
+msgid " (Settings)"
+msgstr " (Cài đặt)"
+
+msgid " (Home)"
+msgstr " (Nhà)"
+
+msgid " (Games)"
+msgstr " (Game)"
+
+msgid " (Utilities)"
+msgstr " (Công cụ)"
+
+msgid "No module connected"
+msgstr "Chưa kết nối module"
+
+msgid "Module found"
+msgstr "Có module"
+
+msgid "Version: "
+msgstr "Bản: "
+
+msgid "Partner File"
+msgstr "File ghép"
+
+msgid "NO SD CARD!"
+msgstr "MẤT THẺ SD!"
+
+msgid "EMPTY SD CARD!"
+msgstr "THẺ SD TRỐNG!"
+
+msgid "Install"
+msgstr "Cài"
+
+msgid "Rename"
+msgstr "Đổi"
+
+msgid "Delete"
+msgstr "Xóa"
+
+msgid "Delete "
+msgstr "Xóa "
+
+msgid "\nAre you sure?"
+msgstr "\nBạn có chắc?"
+
+msgid "Clean"
+msgstr "Dọn"
+
+msgid "Paste Failed"
+msgstr "Dán lỗi"
+
+msgid "Too many files!"
+msgstr "Quá nhiều file!"
+
+msgid "Go page "
+msgstr "Trang "
+
+msgid "Created "
+msgstr "Tạo "
+
+msgid "Modified "
+msgstr "Sửa "
+
+msgid "Cut"
+msgstr "Cắt"
+
+msgid "Can't cut that."
+msgstr "Không cắt được."
+
+msgid "Copy"
+msgstr "Chép"
+
+msgid "Can't copy that."
+msgstr "Không chép được."
+
+msgid "Timestamp Rename"
+msgstr "Đổi tên theo giờ"
+
+msgid "Can't rename that."
+msgstr "Không đổi tên được"
+
+msgid "Not a capture file."
+msgstr "Không phải file ghi"
+
+msgid "Can't load more.."
+msgstr "Hết dữ liệu.."
+
+msgid "Path:"
+msgstr "Lối:"
+
+msgid "Filename:"
+msgstr "Tên file:"
+
+msgid "Edit Path"
+msgstr "Sửa lối"
+
+msgid "Edit Name"
+msgstr "Sửa tên"
+
+msgid "Cancel"
+msgstr "Hủy"
+
+msgid "Warning!"
+msgstr "Chú ý!"
+
+msgid "Unpacking TAR file..."
+msgstr "Đang giải nén TAR..."
+
+msgid "This will take 15-45 sec."
+msgstr "Việc này tốn 15-45 giây."
+
+msgid "Please wait while LED RX"
+msgstr "Vui lòng đợi khi LED RX"
+
+msgid "is on and TX is flashing."
+msgstr "sáng và TX đang nhấp nháy"
+
+msgid "Device will then restart."
+msgstr "Thiết bị sẽ khởi động lại"
+
+msgid "Select firmware to flash:"
+msgstr "Chọn firmware để nạp:"
+
+msgid "File access error"
+msgstr "Lỗi truy cập file"
+
+msgid "Valid"
+msgstr "Đúng"
+
+msgid "Description:"
+msgstr "Mô tả:"
+
+msgid "Load freq"
+msgstr "Tải freq"
+
+msgid "Edit"
+msgstr "Sửa"
+
+msgid "Description"
+msgstr "Mô tả"
+
+msgid "Edit Frequency Entry"
+msgstr "Sửa mục tần số"
+
+msgid "Entry Type :"
+msgstr "Loại mục :"
+
+msgid "Frequency A:"
+msgstr "Tần số A:"
+
+msgid "Frequency B:"
+msgstr "Tần số B:"
+
+msgid "Modulation :"
+msgstr "Điều chế :"
+
+msgid "Bandwidth  :"
+msgstr "Độ rộng :"
+
+msgid "Step       :"
+msgstr "Bước :"
+
+msgid "Tone Freq  :"
+msgstr "Tone :"
+
+msgid "Single"
+msgstr "Đơn"
+
+msgid "Range"
+msgstr "Dải"
+
+msgid "Repeater"
+msgstr "Trạm lặp"
+
+msgid "Raw"
+msgstr "Thô"
+
+msgid "Save freq"
+msgstr "Lưu freq"
+
+msgid "Open a file first."
+msgstr "Mở file trước."
+
+msgid "Invalid trimming range."
+msgstr "Khoảng xén không hợp lệ"
+
+msgid "Trimming failed."
+msgstr "Xén lỗi."
+
+msgid "Capture File:"
+msgstr "File ghi:"
+
+msgid "Start  :"
+msgstr "Đầu :"
+
+msgid "End    :"
+msgstr "Cuối :"
+
+msgid "Samples:"
+msgstr "Mẫu:"
+
+msgid "Max Pwr:"
+msgstr "P.Max:"
+
+msgid "Cutoff :"
+msgstr "Ngưỡng :"
+
+msgid "Open File..."
+msgstr "Mở File..."
+
+msgid "Reading Capture..."
+msgstr "Đang đọc file..."
+
+msgid "Trimming Capture..."
+msgstr "Đang xén file..."
+
+msgid "Manual"
+msgstr "Tay"
+
+msgid "Hits"
+msgstr "Lượt"
+
+msgid "Format:"
+msgstr "Dạng:"
+
+msgid "Rate:"
+msgstr "Tốc:"
+
+msgid "Unique"
+msgstr "Riêng"
+
+msgid "Duplicate"
+msgstr "Lặp lại"
+
+msgid "Marked Data:"
+msgstr "Đã chọn:"
+
+msgid "Ascend"
+msgstr "Tăng"
+
+msgid "Descend"
+msgstr "Giảm"
+
+msgid "Random"
+msgstr "Bất kỳ"
+
+msgid "Packet Index:"
+msgstr "STT gói:"
+
+msgid "Repeat Count:"
+msgstr "Số lần lặp:"
+
+msgid "Packet Data:"
+msgstr "Dữ liệu gói:"
+
+msgid "Boost"
+msgstr "Tăng"
+
+msgid "VOX enable"
+msgstr "Bật VOX"
+
+msgid "Hear Mic"
+msgstr "Nghe Mic"
+
+msgid "Microphone"
+msgstr "Micro"
+
+msgid "Modem preset:"
+msgstr "Chế độ modem:"
+
+msgid "Serial format:"
+msgstr "Định dạng:"
+
+msgid "Save?"
+msgstr "Lưu?"
+
+msgid "Save changes?"
+msgstr "Lưu thay đổi?"
+
+msgid "Save Error"
+msgstr "Lỗi lưu"
+
+msgid "Could not save file\n"
+msgstr "Không lưu được file\n"
+
+msgid "Saved playlist\n"
+msgstr "Lưu playlist\n"
+
+msgid "Error opening file \n"
+msgstr "Lỗi mở file \n"
+
+msgid "Can't open file to send."
+msgstr "Không gửi được file."
+
+msgid "Open playlist or add capture."
+msgstr "Mở playlist hoặc thêm bản ghi"
+
+msgid "Replay read failed."
+msgstr "Đọc replay lỗi."
+
+msgid "date & time"
+msgstr "ngày & giờ"
+
+msgid "Set"
+msgstr "Đặt"
+
+msgid "Music"
+msgstr "Nhạc"
+
+msgid "Traffic announcement"
+msgstr "Thông báo giao thông"
+
+msgid "Not yet implemented"
+msgstr "Chưa hỗ trợ"
+
+msgid "TX DELAY: "
+msgstr "Trễ TX: "
+
+msgid "...no description..."
+msgstr "...không có mô tả..."
+
+msgid "Frequency already exists"
+msgstr "Tần số đã tồn tại"
+
+msgid "<PAUSE>"
+msgstr "<DỪNG>"
+
+msgid "<RESUME>"
+msgstr "<TIẾP>"
+
+msgid "<DELETE>"
+msgstr "<XÓA>"
+
+msgid "Both START and END freqs\nneed a value"
+msgstr "Cả START và END\ncần có giá trị"
+
+msgid "...empty file..."
+msgstr "...file trống..."
+
+msgid "[LOOP]"
+msgstr "[LẶP]"
+
+msgid "SEARCH"
+msgstr "TÌM"
+
+msgid "PAUSE"
+msgstr "DỪNG"
+
+msgid "<STORE>"
+msgstr "<LƯU>"
+
+msgid "TX WARNING"
+msgstr "CẢNH BÁO!"
+
+msgid "This activate TX ability\nin Recon !"
+msgstr "Bật khả năng TX\ntrong Recon !"
+
+msgid "LOAD ERROR"
+msgstr "LỖI NẠP"
+
+msgid "SAVE ERROR"
+msgstr "LỖI LƯU"
+
+msgid "load freq"
+msgstr "nạp freq"
+
+msgid "load repeater"
+msgstr "nạp trạm lặp"
+
+msgid "load range"
+msgstr "nạp dải"
+
+msgid "record locked periods"
+msgstr "Ghi khoảng bị khóa"
+
+msgid "Locked ! "
+msgstr "Khóa ! "
+
+msgid "Out of range"
+msgstr "Ngoài vùng"
+
+msgid "Listening"
+msgstr "Đang nghe"
+
+msgid "Snap to:"
+msgstr "Bắt vào:"
+
+msgid "OK, press save and reboot"
+msgstr "OK, lưu và khởi động lại"
+
+msgid "Battery gauge re-init failed"
+msgstr "Khởi tạo lại pin lỗi"
+
+msgid "Battery parameters reset"
+msgstr "Đã đặt lại thông số pin"
+
+msgid "Error parameter reset"
+msgstr "Lỗi đặt lại thông số"
+
+msgid "Battery Capacity"
+msgstr "Dung lượng pin"
+
+msgid "App Settings"
+msgstr "Cài đặt App"
+
+msgid "Calibration"
+msgstr "Hiệu chỉnh"
+
+msgid "TouchThreshold"
+msgstr "Ngưỡng chạm"
+
+msgid "Converter"
+msgstr "Đổi tần"
+
+msgid "Date/Time"
+msgstr "Ngày/Giờ"
+
+msgid "Encoder Dial"
+msgstr "Núm xoay"
+
+msgid "Button Speed"
+msgstr "Tốc độ nút"
+
+msgid "Freq. Correct"
+msgstr "Sửa tần số"
+
+msgid "P.Memory Mgmt"
+msgstr "Quản lý P.Mem"
+
+msgid "TX Limit"
+msgstr "Hạn TX"
+
+msgid "SD Card"
+msgstr "Thẻ SD"
+
+msgid "User Interface"
+msgstr "Giao diện"
+
+msgid "Display"
+msgstr "Màn hình"
+
+msgid "Menu Color"
+msgstr "Màu Menu"
+
+msgid "Theme"
+msgstr "Chủ đề"
+
+msgid "Language"
+msgstr "Ngôn ngữ"
+
+msgid "Splash settings"
+msgstr "Màn hình chờ"
+
+msgid "Not Inserted"
+msgstr "Chưa cắm"
+
+msgid "Inserted"
+msgstr "Đã cắm"
+
+msgid "Mounted"
+msgstr "Đã gắn"
+
+msgid "Connect Error"
+msgstr "Lỗi kết nối"
+
+msgid "Mount Error"
+msgstr "Lỗi gắn thẻ"
+
+msgid "I/O Error"
+msgstr "Lỗi I/O"
+
+msgid "P.Mem flag file present."
+msgstr "File cờ P.Mem đã có."
+
+msgid "Error creating P.Mem File!"
+msgstr "Lỗi tạo file P.Mem!"
+
+msgid "P.Mem flag file created."
+msgstr "File cờ P.Mem đã tạo."
+
+msgid "Error deleting P.Mem flag!"
+msgstr "Lỗi xóa cờ P.Mem!"
+
+msgid "P.Mem flag file deleted."
+msgstr "File cờ P.Mem đã xóa."
+
+msgid "Error saving settings!"
+msgstr "Lỗi lưu cài đặt!"
+
+msgid "Settings saved."
+msgstr "Đã lưu cài đặt."
+
+msgid "Error loading settings!"
+msgstr "Lỗi tải cài đặt!"
+
+msgid "Settings loaded."
+msgstr "Đã tải cài đặt."
+
+msgid "NOTICE"
+msgstr "CHÚ Ý"
+
+msgid "Press YES to continue"
+msgstr "Nhấn CÓ để tiếp tục"
+
+msgid "Select a theme."
+msgstr "Chọn giao diện."
+
+msgid "Yellow"
+msgstr "Vàng"
+
+msgid "Red"
+msgstr "Đỏ"
+
+msgid "Dark"
+msgstr "Tối"
+
+msgid "Set Menu color too"
+msgstr "Đặt màu Menu luôn"
+
+msgid "Battery capacity"
+msgstr "Dung lượng pin"
+
+msgid "Help"
+msgstr "Giúp"
+
+msgid "Override"
+msgstr "Ghi đè"
+
+msgid "Charge hint"
+msgstr "Gợi ý sạc"
+
+msgid "Replaceable battery"
+msgstr "Pin thay được"
+
+msgid "Show splash"
+msgstr "Hiện splash"
+
+msgid "Random splash on boot"
+msgstr "Splash ngẫu nhiên"
+
+msgid "Pick image to stop random."
+msgstr "Chọn ảnh dừng ngẫu nhiên"
+
+msgid "Select pict."
+msgstr "Chọn ảnh."
+
+msgid "Enable Daylight Savings"
+msgstr "Bật giờ mùa hè"
+
+msgid "Reference Source:"
+msgstr "Nguồn tham chiếu:"
+
+msgid "Frequency correction:"
+msgstr "Hiệu chỉnh tần số:"
+
+msgid "Enable CLKOUT"
+msgstr "Bật CLKOUT"
+
+msgid "Enable DC bias voltage"
+msgstr "Bật điện áp DC bias"
+
+msgid "Disable external TCXO"
+msgstr "Tắt TCXO ngoài"
+
+msgid "Disable TX"
+msgstr "Tắt TX"
+
+msgid "Disable TX Amp"
+msgstr "Tắt Amp TX"
+
+msgid "Disable touchscreen"
+msgstr "Tắt cảm ứng"
+
+msgid "Backlight off after:"
+msgstr "Tắt đèn nền sau:"
+
+msgid "5 seconds"
+msgstr "5 giây"
+
+msgid "15 seconds"
+msgstr "15 giây"
+
+msgid "30 seconds"
+msgstr "30 giây"
+
+msgid "1 minute"
+msgstr "1 phút"
+
+msgid "3 minutes"
+msgstr "3 phút"
+
+msgid "5 minutes"
+msgstr "5 phút"
+
+msgid "10 minutes"
+msgstr "10 phút"
+
+msgid "1 hour"
+msgstr "1 giờ"
+
+msgid "Show clock with:"
+msgstr "Hiện giờ với:"
+
+msgid "time only"
+msgstr "chỉ giờ"
+
+msgid "time and date"
+msgstr "giờ và ngày"
+
+msgid "Back button in menu"
+msgstr "Nút lùi trong menu"
+
+msgid "Show/Hide Status Icons"
+msgstr "Hiện/Ẩn biểu tượng"
+
+msgid "Card Status:"
+msgstr "TT thẻ:"
+
+msgid "Filesystem:"
+msgstr "HT file:"
+
+msgid "More Info"
+msgstr "Chi tiết"
+
+msgid "enable high speed IO"
+msgstr "Bật IO tốc độ cao"
+
+msgid "Conversion frequency:"
+msgstr "Tần số đổi:"
+
+msgid "Show converter icon"
+msgstr "Hiện biểu tượng"
+
+msgid "Enable converter"
+msgstr "Bật bộ đổi tần"
+
+msgid "Return"
+msgstr "Lùi"
+
+msgid "RX Adjustment Frequency"
+msgstr "Tần số hiệu chỉnh RX"
+
+msgid "TX Adjustment Frequency"
+msgstr "Tần số hiệu chỉnh TX"
+
+msgid "Beep on RX packets"
+msgstr "Kêu khi có gói RX"
+
+msgid "Sensitivity:"
+msgstr "Độ nhạy:"
+
+msgid "Rate multiplier:"
+msgstr "Hệ số tốc độ:"
+
+msgid "Direction:"
+msgstr "Hướng:"
+
+msgid "REVERSE"
+msgstr "NGƯỢC"
+
+msgid "Repeat delay:"
+msgstr "Trễ lặp:"
+
+msgid "Repeat speed:"
+msgstr "Tốc lặp:"
+
+msgid "Long press delay:"
+msgstr "Trễ nhấn giữ:"
+
+msgid "Use SD card for P.Mem"
+msgstr "Dùng SD cho P.Mem"
+
+msgid "Save P.Mem to SD card"
+msgstr "Lưu P.Mem vào SD"
+
+msgid "Load P.Mem from SD Card"
+msgstr "Nạp P.Mem từ SD"
+
+msgid "Reset P.Mem to defaults"
+msgstr "Đặt lại P.Mem gốc"
+
+msgid "Select file to edit:"
+msgstr "Chọn file để sửa:"
+
+msgid "Config Mode enable"
+msgstr "Bật Config Mode"
+
+msgid "IPS Screen"
+msgstr "Màn IPS"
+
+msgid "Threshold:"
+msgstr "Ngưỡng:"
+
+msgid "Auto Detect"
+msgstr "Tự dò"
+
+msgid "Menu Button Color Scheme"
+msgstr "Màu sắc nút Menu"
+
+msgid "Red Level:"
+msgstr "Mức Đỏ:"
+
+msgid "Green Level:"
+msgstr "Mức Lục:"
+
+msgid "Blue Level:"
+msgstr "Mức Lam:"
+
+msgid "New Color"
+msgstr "Màu mới"
+
+msgid "Select a language."
+msgstr "Chọn ngôn ngữ."
+
+msgid "Restart PP to fully apply!"
+msgstr "Khởi động lại PP!"
+
+msgid "Humidity:"
+msgstr "Độ ẩm:"
+
+msgid "Pressure:"
+msgstr "Áp suất:"
+
+msgid "See QR"
+msgstr "Xem QR"
+
+msgid "See on map"
+msgstr "Xem bản đồ"
+
+msgid "Not a valid splash image."
+msgstr "Ảnh splash không hợp lệ."
+
+msgid "Not a valid screenshot."
+msgstr "Ảnh chụp không hợp lệ."
+
+msgid "Out of Memory"
+msgstr "Hết bộ nhớ"
+
+msgid "High"
+msgstr "Cao"
+
+msgid "       Save changes?"
+msgstr "       Lưu thay đổi?"
+
+msgid "Read Error"
+msgstr "Lỗi đọc"
+
+msgid "Cannot open file:\n"
+msgstr "Không mở được:\n"
+
+msgid "Failed to get line text."
+msgstr "Lỗi đọc dòng văn bản."
+
+msgid "Home"
+msgstr "Đầu"
+
+msgid "Open"
+msgstr "Mở"
+
+msgid "Touch targets to calibrate"
+msgstr "Chạm để căn chỉnh"
+
+msgid "(hold position using stylus)"
+msgstr "(giữ vị trí bằng bút)"
+
+msgid "Touch targets to verify"
+msgstr "Chạm để kiểm tra"
+
+msgid "Apply new calibration?"
+msgstr "Dùng chỉnh mới?"
+
+msgid "Calibration failed. Retry?"
+msgstr "Chỉnh lỗi. Thử lại?"
+
+msgid "Scanning..."
+msgstr "Đang dò..."
+
+msgid "Transmitting..."
+msgstr "Đang phát..."
+
+msgid "Jamming..."
+msgstr "Đang chặn"
+
+msgid "Scan"
+msgstr "Dò"
+
+msgid "Weather Station"
+msgstr "Trạm thời tiết"
+
+msgid "Channel:"
+msgstr "Kênh:"
+
+msgid "Battery:"
+msgstr "Pin:"
+
+msgid "External"
+msgstr "Ngoài"
+
+msgid "Helicopter"
+msgstr "Trực thăng"
+
+msgid "Balloon"
+msgstr "Khí cầu"
+
+msgid "Airship"
+msgstr "Tàu khí"
+
+msgid "Piston engine"
+msgstr "Máy piston"
+
+msgid "Electric engine"
+msgstr "Động cơ điện"
+
+msgid "AC Details"
+msgstr "Chi tiết"
+
+msgid "Registration:"
+msgstr "Đăng ký:"
+
+msgid "Manufacturer:"
+msgstr "Nhà SX:"
+
+msgid "Model:"
+msgstr "Dòng:"
+
+msgid "Number of engines:"
+msgstr "Số động cơ:"
+
+msgid "Engine type:"
+msgstr "Kiểu đ.cơ:"
+
+msgid "Owner:"
+msgstr "Chủ:"
+
+msgid "Operator:"
+msgstr "Vận hành:"
+
+msgid "Callsign:"
+msgstr "Hiệu gọi:"
+
+msgid "Last seen:"
+msgstr "Thấy cuối:"
+
+msgid "Airline:"
+msgstr "Hãng:"
+
+msgid "Country:"
+msgstr "Nước:"
+
+msgid "Map filter:"
+msgstr "Lọc map:"
+
+msgid "Only this"
+msgstr "Chỉ nó"
+
+msgid "callsign"
+msgstr "hiệu gọi"
+
+msgid "position"
+msgstr "vị trí"
+
+msgid "Set from map"
+msgstr "Lấy từ map"
+
+msgid "Position"
+msgstr "Vị trí"
+
+msgid "Callsign"
+msgstr "Hiệu gọi"
+
+msgid "aground"
+msgstr "Mắc cạn"
+
+msgid "fishing"
+msgstr "Đánh cá"
+
+msgid "at anchor"
+msgstr "Thả neo"
+
+msgid "not under command"
+msgstr "Mất điều khiển"
+
+msgid "not available"
+msgstr "Không có"
+
+msgid "under way w/engine"
+msgstr "Đang chạy máy"
+
+msgid "Yes "
+msgstr "Có "
+
+msgid "Autostart:"
+msgstr "Tự chạy:"
+
+msgid "Yes"
+msgstr "Có"
+
+msgid "Highlight an app"
+msgstr "Chọn một app"
+
+msgid "App list:"
+msgstr "Ds App:"
+
+msgid "Hide/Show"
+msgstr "Ẩn/Hiện"
+
+msgid "Clean Hidden"
+msgstr "Xóa ẩn"
+
+msgid "Set Autostart"
+msgstr "Đặt tự chạy"
+
+msgid "Del Autostart"
+msgstr "Xóa tự chạy"
+
+msgid "Close"
+msgstr "Đóng"
+
+msgid "Empty directory!"
+msgstr "Thư mục trống!"
+
+msgid "Invalid file"
+msgstr "File lỗi"
+
+msgid "No file!"
+msgstr "Chưa có!"
+
+msgid "User Location"
+msgstr "Vị trí User"
+
+msgid "Internal"
+msgstr "Nội bộ"
+
+msgid "No data"
+msgstr "Trống"
+
+msgid "Score: "
+msgstr "Điểm: "
+
+msgid "Lives: "
+msgstr "Mạng: "
+
+msgid "Level: "
+msgstr "Cấp: "
+
+msgid "Losses:"
+msgstr "Thua:"
+
+msgid "High Score:"
+msgstr "Điểm cao:"
+
+msgid "Cash:"
+msgstr "Tiền:"
+
+msgid "You:"
+msgstr "Bạn:"
+
+msgid "You Win!"
+msgstr "Thắng!"
+
+msgid "You Lose"
+msgstr "Thua!"
+
+msgid "Sound: ON"
+msgstr "Âm: ON"
+
+msgid "Sound: OFF"
+msgstr "Âm: OFF"
+
+msgid "Health: "
+msgstr "Máu: "
+
+msgid "Kills: "
+msgstr "Giết: "
+
+msgid "Ammo: "
+msgstr "Đạn: "
+
+msgid "No signal"
+msgstr "Mất sóng"
+
+msgid "Reserved"
+msgstr "Dự trữ"
+
+msgid "Bearing"
+msgstr "Hướng"
+
+msgid "Searching"
+msgstr "Đang tìm"
+
+msgid "Syncing"
+msgstr "Đồng bộ"
+
+msgid "Locked"
+msgstr "Khóa"
+
+msgid "Please wait..."
+msgstr "Đang chờ..."
+
+msgid "PAUSED"
+msgstr "DỪNG"
+
+msgid "Can't open."
+msgstr "Lỗi mở."
+
+msgid "Nothing to save"
+msgstr "Không gì để lưu"
+
+msgid "Create fail."
+msgstr "Tạo lỗi."
+
+msgid "No more."
+msgstr "Hết rồi."
+
+msgid "Warning"
+msgstr "Chú ý"
+
+msgid "Are you sure?"
+msgstr "Bạn có chắc?"
+
+msgid "Transmitting"
+msgstr "Đang phát"
+
+msgid "Connected"
+msgstr "Đã nối"
+
+msgid "Disconnected"
+msgstr "Mất kết nối"
+
+msgid "Done!"
+msgstr "Xong!"
+
+msgid "Input BPM"
+msgstr "Nhập BPM"
+
+msgid "Tap BPM"
+msgstr "Gõ BPM"
+
+msgid "Erase sel."
+msgstr "Xóa chọn"
+
+msgid "Settings file:"
+msgstr "File cài đặt:"
+
+msgid "Bad apps:"
+msgstr "App lỗi:"
+
+msgid "P.mem reset"
+msgstr "Reset P.mem"
+
+msgid "No range enabled."
+msgstr "Chưa bật dải nào."
+
+msgid "Enable range"
+msgstr "Bật dải"
+
+msgid "Load range"
+msgstr "Nạp dải"
+
+msgid "Image arriving."
+msgstr "Đang nhận ảnh."
+
+msgid "Waiting for signal."
+msgstr "Đang chờ tín hiệu."
+
+msgid "No entry"
+msgstr "Trống"
+
+msgid "List is empty"
+msgstr "DS trống"
+
+msgid "Browse"
+msgstr "Duyệt"
+
+msgid "New"
+msgstr "Mới"
+
+msgid "Delete?"
+msgstr "Xóa?"
+
+msgid "Working..."
+msgstr "Đang..."
+
+msgid "Learn"
+msgstr "Học"
+
+msgid "Autosave"
+msgstr "Tự lưu"
+
+msgid "IDLE"
+msgstr "NGHỈ"
+
+msgid "HUNTING..."
+msgstr "ĐANG DÒ..."
+
+msgid "Image"
+msgstr "Ảnh"
+
+msgid "View"
+msgstr "Xem"
+
+msgid "Stop"
+msgstr "Dừng"
+
+msgid "Calibrating..."
+msgstr "Đang chỉnh..."
+
+msgid "Saved"
+msgstr "Lưu"
+
+msgid "Stopped."
+msgstr "Đã dừng."
+
+msgid "Done."
+msgstr "Xong."
+
+msgid "Running"
+msgstr "Chạy"
+
+msgid "Idle"
+msgstr "Nghỉ"
+
+msgid "Pending"
+msgstr "Chờ"
+
+msgid "Load"
+msgstr "Nạp"
+
+msgid "Receive"
+msgstr "Thu"
+
+msgid "Transmit"
+msgstr "Phát"
+
+msgid "Transceiver"
+msgstr "Thu/Phát"
+
+msgid "Recon"
+msgstr "Dò quét"
+
+msgid "Capture"
+msgstr "Ghi"
+
+msgid "Replay"
+msgstr "Phát lại"
+
+msgid "Utilities"
+msgstr "Công cụ"
+
+msgid "Games"
+msgstr "Game"
+
+msgid "Settings"
+msgstr "Cài đặt"
+
+msgid "Audio"
+msgstr "Âm thanh"
+
+msgid "Analog TV"
+msgstr "TV analog"
+
+msgid "Search"
+msgstr "Tìm kiếm"
+
+msgid "Weather"
+msgstr "Thời tiết"
+
+msgid "Mic"
+msgstr "Micro"
+
+msgid "File Manager"
+msgstr "Quản lý File"
+
+msgid "Freq. Manager"
+msgstr "Quản lý Freq"
+
+msgid "IQ Trim"
+msgstr "Xén IQ"
+
+msgid "Notepad"
+msgstr "Ghi chú"
+
+msgid "Debug"
+msgstr "Gỡ lỗi"
+
+msgid "Flash Utility"
+msgstr "Nạp Flash"
+
+msgid "YES"
+msgstr "CÓ"
+
+msgid "Pause"
+msgstr "Dừng"
+
+msgid "Resume"
+msgstr "Tiếp"
+
+msgid "Show QR"
+msgstr "Xem QR"
+
+msgid "Open File"
+msgstr "Mở File"
+
+msgid "Save File"
+msgstr "Lưu File"
+
+msgid "Stealth"
+msgstr "Ẩn danh"
+
+msgid "CHARGING"
+msgstr "ĐANG SẠC"
+
+msgid "Bias voltage"
+msgstr "Điện áp bias"
+
+msgid "FLASH ERR"
+msgstr "LỖI FLASH"
+
+msgid "Notice"
+msgstr "Chú ý"
+
+msgid "Not Yet Implemented"
+msgstr "Chưa hỗ trợ"
+
+msgid "No matching app found."
+msgstr "Không tìm thấy app."
+
+msgid "Error"
+msgstr "Lỗi"
+
+msgid "Unable to download app."
+msgstr "Không tải được app."
+
+msgid "Unable to run downloaded app."
+msgstr "Không chạy được app đã tải."
+
+msgid "QR code"
+msgstr "Mã QR"
+
+msgid "Map view"
+msgstr "Xem map"
+
+msgid "Text entry"
+msgstr "Nhập chữ"
+
+msgid "Empty Category"
+msgstr "Mục trống"
+
+msgid "< PREV"
+msgstr "< LÙI"
+
+msgid "NEXT >"
+msgstr "TIẾP >"
+
+msgid "Audio RX"
+msgstr "Thu âm"
+
+msgid "UNKNOWN"
+msgstr "CHƯA RÕ"
+
+msgid "Time"
+msgstr "Giờ"
+
+msgid "Name"
+msgstr "Tên"
+
+msgid "Data"
+msgstr "DL"
+
+msgid "Vendor"
+msgstr "Hãng"
+
+msgid "Channel"
+msgstr "Kênh"
+
+msgid "Find"
+msgstr "Tìm"
+
+msgid "List:"
+msgstr "DS:"
+
+msgid "Speed:"
+msgstr "Tốc:"
+
+msgid "(sd root)"
+msgstr "(gốc sd)"
+
+msgid "Paste"
+msgstr "Dán"
+
+msgid "Open in Notepad"
+msgstr "Mở bằng Ghi chú"
+
+msgid "Can't open that in Notepad."
+msgstr "Không mở được bằng Ghi chú."
+
+msgid "Exit"
+msgstr "Ra"
+
+msgid "Amplify:"
+msgstr "Khuếch:"
+
+msgid "HIGH"
+msgstr "CAO"
+
+msgid "Text"
+msgstr "Chữ"
+
+msgid "News"
+msgstr "Tin"
+
+msgid "Drama"
+msgstr "Kịch"
+
+msgid "Culture"
+msgstr "Văn hóa"
+
+msgid "Varied"
+msgstr "Tạp"
+
+msgid "Classics"
+msgstr "Cổ điển"
+
+msgid "Other"
+msgstr "Khác"
+
+msgid "Children"
+msgstr "Trẻ em"
+
+msgid "Social"
+msgstr "Xã hội"
+
+msgid "Religion"
+msgstr "Tôn giáo"
+
+msgid "National"
+msgstr "Dân tộc"
+
+msgid "Internat."
+msgstr "Quốc tế"
+
+msgid "Text:"
+msgstr "Chữ:"
+
+msgid "AUDIO"
+msgstr "ÂM"
+
+msgid "<UNLOCK>"
+msgstr "<MỞ>"
+
+msgid "MANUAL"
+msgstr "TAY"
+
+msgid "<REMOVE>"
+msgstr "<XÓA>"
+
+msgid "Recon setup"
+msgstr "Cài Dò quét"
+
+msgid "More"
+msgstr "Thêm"
+
+msgid "SAVE"
+msgstr "LƯU"
+
+msgid "select input file"
+msgstr "chọn file vào"
+
+msgid "select output file"
+msgstr "chọn file ra"
+
+msgid "autosave freqs"
+msgstr "tự lưu freq"
+
+msgid "autostart recon"
+msgstr "tự chạy dò quét"
+
+msgid "Reset"
+msgstr "Xóa"
+
+msgid "Config Mode"
+msgstr "Chế độ Cfg"
+
+msgid "Radio"
+msgstr "Đài"
+
+msgid "Green"
+msgstr "Lục"
+
+msgid "Freq Correct"
+msgstr "Sửa tần số"
+
+msgid "NORMAL"
+msgstr "THƯỜNG"
+
+msgid "Last"
+msgstr "Cuối"
+
+msgid "DateTime:"
+msgstr "Ngày giờ:"
+
+msgid "Doorbell"
+msgstr "Chuông"
+
+msgid "Normal"
+msgstr "Thường"
+
+msgid "FAIL"
+msgstr "LỖI"
+
+msgid "Call"
+msgstr "Gọi"
+
+msgid "invalid"
+msgstr "sai"
+
+msgid "AIS Boats"
+msgstr "Tàu AIS"
+
+msgid "Antenna Length"
+msgstr "Độ dài Anten"
+
+msgid "Ant. length"
+msgstr "Độ dài Ant"
+
+msgid "Frequency:"
+msgstr "Tần số:"
+
+msgid "Wave:"
+msgstr "Sóng:"
+
+msgid "Metric:"
+msgstr "Mét:"
+
+msgid "Imperial:"
+msgstr "Anh:"
+
+msgid "Half"
+msgstr "Nửa"
+
+msgid "Quarter"
+msgstr "1/4"
+
+msgid "Hidden:"
+msgstr "Ẩn:"
+
+msgid "Stations"
+msgstr "Trạm"
+
+msgid "Source"
+msgstr "Nguồn"
+
+msgid "Stream"
+msgstr "Luồng"
+
+msgid "List"
+msgstr "DS"
+
+msgid "Manual GPS"
+msgstr "GPS tay"
+
+msgid "Set Path"
+msgstr "Đặt lối"
+
+msgid "moored"
+msgstr "Buộc"
+
+msgid "sailing"
+msgstr "Chạy"
+
+msgid "reserved"
+msgstr "dự trữ"
+
+msgid "undefined"
+msgstr "chưa rõ"
+
+msgid "speed"
+msgstr "tốc"
+
+msgid "Speed"
+msgstr "Tốc"
+
+msgid "Choose your team!"
+msgstr "Chọn team!"
+
+msgid "RX Ready"
+msgstr "RX Sẵn"
+
+msgid "TEAM"
+msgstr "ĐỘI"
+
+msgid "RED"
+msgstr "ĐỎ"
+
+msgid "BLUE"
+msgstr "XANH"
+
+msgid "RED TEAM"
+msgstr "ĐỘI ĐỎ"
+
+msgid "BLUE TEAM"
+msgstr "ĐỘI XANH"
+
+msgid "Enemy: "
+msgstr "Địch: "
+
+msgid "You: "
+msgstr "Bạn: "
+
+msgid "Game Over!"
+msgstr "Hết game!"
+
+msgid "Invalid placement!"
+msgstr "Đặt sai vị trí!"
+
+msgid "Your turn! Fire!"
+msgstr "Lượt bạn! Bắn!"
+
+msgid "Waiting for Red..."
+msgstr "Đợi team đỏ..."
+
+msgid "Place "
+msgstr "Đặt "
+
+msgid "READY"
+msgstr "SẴN"
+
+msgid "Waiting for response"
+msgstr "Đợi phản hồi"
+
+msgid "Hit! Fire again!"
+msgstr "Trúng! Bắn tiếp!"
+
+msgid "Miss! Enemy turn"
+msgstr "Hụt! Lượt địch"
+
+msgid "Ship sunk! Fire!"
+msgstr "Tàu chìm! Bắn!"
+
+msgid "Already fired!"
+msgstr "Đã bắn rồi!"
+
+msgid "Firing..."
+msgstr "Bắn..."
+
+msgid "Sound On"
+msgstr "Có âm"
+
+msgid "Volume:"
+msgstr "Âm:"
+
+msgid "Rotate"
+msgstr "Xoay"
+
+msgid "Place"
+msgstr "Đặt"
+
+msgid "Fire!"
+msgstr "Bắn!"
+
+msgid "Group:"
+msgstr "Nhóm:"
+
+msgid "Flashing"
+msgstr "Nháy"
+
+msgid "Header:"
+msgstr "Đầu:"
+
+msgid "City code:"
+msgstr "Mã TP:"
+
+msgid "Receiver ID:"
+msgstr "ID máy thu:"
+
+msgid "-- RULES --"
+msgstr "-- LUẬT --"
+
+msgid "Get close to 21"
+msgstr "Gần 21 nhất"
+
+msgid "-- CONTROLS --"
+msgstr "-- NÚT --"
+
+msgid "STATISTICS"
+msgstr "THỐNG KÊ"
+
+msgid "PLACE BET"
+msgstr "ĐẶT CƯỢC"
+
+msgid "BUST! You Lose"
+msgstr "QUÁ! Thua"
+
+msgid "Dealer Bust! Win!"
+msgstr "Bank quá! Thắng!"
+
+msgid "Push (Tie)"
+msgstr "Hòa (Push)"
+
+msgid "GAME OVER"
+msgstr "HẾT GAME"
+
+msgid "PRESS SELECT"
+msgstr "NHẤN SELECT"
+
+msgid "Calculator"
+msgstr "Máy tính"
+
+msgid "No files found!"
+msgstr "Không có file!"
+
+msgid "Cannot read file data."
+msgstr "Không đọc được dữ liệu"
+
+msgid "Cannot open file.\n"
+msgstr "Không mở được.\n"
+
+msgid "Read error during playback"
+msgstr "Lỗi đọc khi phát lại"
+
+msgid "Detector"
+msgstr "Dò tìm"
+
+msgid "RANGE SCAN..."
+msgstr "DÒ DẢI..."
+
+msgid "AUTOSCAN"
+msgstr "TỰ DÒ"
+
+msgid "NO SCAN"
+msgstr "TẮT DÒ"
+
+msgid "AUTO SCAN"
+msgstr "TỰ DÒ"
+
+msgid "Mode: EASY"
+msgstr "C.độ: Dễ"
+
+msgid "Mode: HARD"
+msgstr "C.độ: Khó"
+
+msgid "Avoid obstacles!"
+msgstr "Tránh vật cản!"
+
+msgid "SELECT TO RETRY"
+msgstr "NHẤN LẠI"
+
+msgid "NEW HIGH SCORE!"
+msgstr "ĐIỂM CAO MỚI!"
+
+msgid "Standard"
+msgstr "Chuẩn"
+
+msgid "SHIP"
+msgstr "TÀU"
+
+msgid "Real"
+msgstr "Thật"
+
+msgid "STOP"
+msgstr "DỪNG"
+
+msgid "Source:"
+msgstr "Nguồn:"
+
+msgid "Locator:"
+msgstr "Vị trí:"
+
+msgid "Found ext module."
+msgstr "Thấy module."
+
+msgid "Bad message"
+msgstr "Sai tin"
+
+msgid "Invalid"
+msgstr "Sai"
+
+msgid "Message:"
+msgstr "Tin:"
+
+msgid "Set message"
+msgstr "Đặt tin"
+
+msgid "Set params"
+msgstr "Đặt t.số"
+
+msgid "Date"
+msgstr "Ngày"
+
+msgid "Select slot"
+msgstr "Chọn ô"
+
+msgid "Font Viewer"
+msgstr "Xem Font"
+
+msgid "SCANNING"
+msgstr "ĐANG DÒ"
+
+msgid "CHECKING"
+msgstr "ĐANG KT"
+
+msgid "FREQ FOUND"
+msgstr "THẤY FREQ"
+
+msgid "AutoScan"
+msgstr "Tự dò"
+
+msgid "SCANNING FOR FREQS"
+msgstr "ĐANG DÒ FREQ"
+
+msgid "Waiting for FPV FREQ"
+msgstr "Đợi FPV FREQ"
+
+msgid "Distance"
+msgstr "K.cách"
+
+msgid "reply"
+msgstr "đáp"
+
+msgid "Station"
+msgstr "Trạm"
+
+msgid "Press SELECT"
+msgstr "Nhấn SELECT"
+
+msgid "to restart"
+msgstr "chơi lại"
+
+msgid "YOU WON!"
+msgstr "THẮNG!"
+
+msgid "Hard Reset"
+msgstr "Xóa cứng"
+
+msgid "Jam freq too much."
+msgstr "Phá quá nhiều freq"
+
+msgid "Clean all?\n"
+msgstr "Dọn hết?\n"
+
+msgid "Add freq or load list"
+msgstr "Thêm freq hoặc nạp DS"
+
+msgid "Secs."
+msgstr "Giây."
+
+msgid "Sine"
+msgstr "Sin"
+
+msgid "Square"
+msgstr "Vuông"
+
+msgid "Sawtooth"
+msgstr "Răng cưa"
+
+msgid "Triangle"
+msgstr "Tam giác"
+
+msgid "Jammer"
+msgstr "Phá sóng"
+
+msgid "Range 1"
+msgstr "Dải 1"
+
+msgid "Range 2"
+msgstr "Dải 2"
+
+msgid "Range 3"
+msgstr "Dải 3"
+
+msgid "Sleep:"
+msgstr "Ngủ:"
+
+msgid "Noise"
+msgstr "Ồn"
+
+msgid "Center"
+msgstr "Giữa"
+
+msgid "Width"
+msgstr "Rộng"
+
+msgid "Counter:"
+msgstr "Đếm:"
+
+msgid "Button:"
+msgstr "Nút:"
+
+msgid "Make:"
+msgstr "Hãng:"
+
+msgid "Command:"
+msgstr "Lệnh:"
+
+msgid "Lock"
+msgstr "Khóa"
+
+msgid "Unlock"
+msgstr "Mở"
+
+msgid "Level"
+msgstr "Mức"
+
+msgid "audio off"
+msgstr "tắt âm"
+
+msgid "audio on"
+msgstr "mở âm"
+
+msgid "Start:"
+msgstr "Đầu:"
+
+msgid "Gameover:"
+msgstr "Hết game:"
+
+msgid "Set team"
+msgstr "Đặt team"
+
+msgid "Game over"
+msgstr "Hết game"
+
+msgid "Set vest"
+msgstr "Đặt áo"
+
+msgid "Heartbeat"
+msgstr "Nhịp tim"
+
+msgid "Team:"
+msgstr "Đội:"
+
+msgid "Player:"
+msgstr "Người:"
+
+msgid "Temperature"
+msgstr "Nhiệt độ"
+
+msgid "Emergency"
+msgstr "Cấp cứu"
+
+msgid "Radio Check"
+msgstr "Kiểm Radio"
+
+msgid "Call Alert"
+msgstr "Báo gọi"
+
+msgid "Message"
+msgstr "Tin"
+
+msgid "Metronome"
+msgstr "Nhịp"
+
+msgid "Rhythm:"
+msgstr "Nhịp:"
+
+msgid "Tap Tempo"
+msgstr "Gõ nhịp"
+
+msgid "clipping"
+msgstr "méo"
+
+msgid "Last seq.:"
+msgstr "Cuối:"
+
+msgid "Invalid input"
+msgstr "Nhập sai"
+
+msgid "Please enter digits only"
+msgstr "Chỉ nhập số"
+
+msgid "wait"
+msgstr "chờ"
+
+msgid "Modulation:"
+msgstr "Điều chế:"
+
+msgid "Loop:"
+msgstr "Lặp:"
+
+msgid "TX will last"
+msgstr "TX kéo dài"
+
+msgid "call sign?"
+msgstr "hiệu gọi?"
+
+msgid "Manual trans."
+msgstr "Phát tay"
+
+msgid "Call sign"
+msgstr "Hiệu gọi"
+
+msgid "loop"
+msgstr "lặp"
+
+msgid "Last seq:"
+msgstr "Cuối:"
+
+msgid "Sent Message:"
+msgstr "Đã gửi:"
+
+msgid "Primary Step"
+msgstr "Bước chính"
+
+msgid "Secondary Step"
+msgstr "Bước phụ"
+
+msgid "Start Position:"
+msgstr "Vị trí đầu:"
+
+msgid "Stop Position:"
+msgstr "Vị trí cuối:"
+
+msgid "Encoder Type:"
+msgstr "Loại mã:"
+
+msgid "Highlight an entry"
+msgstr "Chọn 1 mục"
+
+msgid "Edit:"
+msgstr "Sửa:"
+
+msgid "empty"
+msgstr "trống"
+
+msgid "Input Delay"
+msgstr "Trễ nhập"
+
+msgid "PPL file:"
+msgstr "File PPL:"
+
+msgid "Open a PPL file"
+msgstr "Mở file PPL"
+
+msgid "Open PPL"
+msgstr "Mở PPL"
+
+msgid "Edit Item"
+msgstr "Sửa mục"
+
+msgid "Ins. After"
+msgstr "Chèn sau"
+
+msgid "Save PPL"
+msgstr "Lưu PPL"
+
+msgid "Bad address"
+msgstr "Sai địa chỉ"
+
+msgid "Address only"
+msgstr "Chỉ địa chỉ"
+
+msgid "Numeric only"
+msgstr "Chỉ số"
+
+msgid "Address:"
+msgstr "Địa chỉ:"
+
+msgid "Polarity:"
+msgstr "Cực:"
+
+msgid "Rand Pwd"
+msgstr "MK ngẫu"
+
+msgid "select at least 1 type"
+msgstr "chọn ít nhất 1 loại"
+
+msgid "digits:"
+msgstr "số:"
+
+msgid "method:"
+msgstr "cách:"
+
+msgid "Show seed"
+msgstr "Hiện seed"
+
+msgid "Auto send"
+msgstr "Tự gửi"
+
+msgid "Send pwd"
+msgstr "Gửi MK"
+
+msgid "Generate"
+msgstr "Tạo"
+
+msgid "Document"
+msgstr "Tài liệu"
+
+msgid "Remote"
+msgstr "ĐK từ xa"
+
+msgid "<EMPTY>"
+msgstr "<TRỐNG>"
+
+msgid "Bad capture file."
+msgstr "File ghi lỗi."
+
+msgid "Edit Button"
+msgstr "Sửa nút"
+
+msgid "Name:"
+msgstr "Tên:"
+
+msgid "FG Color:"
+msgstr "Màu chữ:"
+
+msgid "BG Color:"
+msgstr "Màu nền:"
+
+msgid "Button preview"
+msgstr "Xem nút"
+
+msgid "Scanner"
+msgstr "Máy dò"
+
+msgid "FORWARD"
+msgstr "TỚI"
+
+msgid "SEARCHING..."
+msgstr "ĐANG TÌM..."
+
+msgid "SRCH START"
+msgstr "DÒ TỪ"
+
+msgid "SEARCH END"
+msgstr "DÒ ĐẾN"
+
+msgid "SWITCH"
+msgstr "ĐỔI"
+
+msgid "STEP:"
+msgstr "BƯỚC:"
+
+msgid "ADD FQ"
+msgstr "THÊM"
+
+msgid "DEL FQ"
+msgstr "XÓA"
+
+msgid "LOAD"
+msgstr "NẠP"
+
+msgid "Wipe SD card"
+msgstr "Xóa thẻ SD"
+
+msgid "Warning !"
+msgstr "Chú ý !"
+
+msgid "Wipe FAT of SD card?"
+msgstr "Xóa FAT thẻ SD?"
+
+msgid "Wipe SD Card"
+msgstr "Xóa thẻ SD"
+
+msgid "Signal gen"
+msgstr "Máy phát"
+
+msgid "disk error"
+msgstr "lỗi đĩa"
+
+msgid "SD card not ready"
+msgstr "SD chưa sẵn sàng"
+
+msgid "no path"
+msgstr "sai lối"
+
+msgid "invalid name"
+msgstr "tên sai"
+
+msgid "denied"
+msgstr "bị cấm"
+
+msgid "exists"
+msgstr "đã có"
+
+msgid "invalid object"
+msgstr "đối tượng sai"
+
+msgid "write protected"
+msgstr "chỉ đọc"
+
+msgid "invalid drive"
+msgstr "ổ đĩa sai"
+
+msgid "not enabled"
+msgstr "chưa bật"
+
+msgid "no filesystem"
+msgstr "sai hệ file"
+
+msgid "too many open files"
+msgstr "mở quá nhiều file"
+
+msgid "invalid parameter"
+msgstr "tham số sai"
+
+msgid "end of file"
+msgstr "hết file"
+
+msgid "disk full"
+msgstr "đĩa đầy"
+
+msgid "unexpected"
+msgstr "bất ngờ"
+
+msgid "unknown"
+msgstr "chưa rõ"
+
+msgid "Unknown"
+msgstr "Chưa rõ"
+
+msgid "Stop after"
+msgstr "Dừng sau"
+
+msgid "Shape:"
+msgstr "Dạng:"
+
+msgid "RECORDING!"
+msgstr "ĐANG GHI!"
+
+msgid "SD ERROR"
+msgstr "LỖI SD"
+
+msgid "LOAD FILE"
+msgstr "NẠP FILE"
+
+msgid "CLEAR"
+msgstr "XÓA"
+
+msgid "PRESS SELECT TO RESTART"
+msgstr "NHẤN ĐỂ CHƠI LẠI"
+
+msgid "Empty directory !"
+msgstr "Thư mục trống !"
+
+msgid "HIGH SCORE:"
+msgstr "Điểm cao:"
+
+msgid "Load Image ..."
+msgstr "Tải ảnh ..."
+
+msgid "Spectrum"
+msgstr "Phổ"
+
+msgid "Spectrum Analyzer"
+msgstr "Phân tích phổ"
+
+msgid "Scale"
+msgstr "Tỷ lệ"
+
+msgid "Start RX"
+msgstr "Thu RX"
+
+msgid "Stop RX"
+msgstr "Dừng RX"
+
+msgid "No files"
+msgstr "Hết file"
+
+msgid "Stopwatch"
+msgstr "Bấm giờ"
+
+msgid "RESET"
+msgstr "XÓA"
+
+msgid "TOTAL:"
+msgstr "TỔNG:"
+
+msgid "EXIT"
+msgstr "RA"
+
+msgid "UNLOCK"
+msgstr "Mở"
+
+msgid "LOCK"
+msgstr "KHÓA"
+
+msgid "Encrypted"
+msgstr "Mã hóa"
+
+msgid "Rise"
+msgstr "Lên"
+
+msgid "Temperature:"
+msgstr "Nhiệt độ:"
+
+msgid "Count:"
+msgstr "Đếm:"
+
+msgid "Unknown signal type"
+msgstr "Tín hiệu lạ"
+
+msgid "STOP TX"
+msgstr "DỪNG TX"
+
+msgid "START TX"
+msgstr "PHÁT TX"
+
+msgid "Transmission complete"
+msgstr "Đã phát xong"
+
+msgid "Pressure"
+msgstr "Áp suất"
+
+msgid "Error reading file"
+msgstr "Lỗi đọc file"
+
+msgid "Error opening file"
+msgstr "Lỗi mở file"
+
+msgid "Error saving file"
+msgstr "Lỗi lưu file"
+
+msgid "Tuner"
+msgstr "Lên dây"
+
+msgid "Instrument:"
+msgstr "Nhạc cụ:"
+
+msgid "Note:"
+msgstr "Nốt:"
+
+msgid "Note Frequency:"
+msgstr "Tần số nốt:"
+
+msgid "Guitar"
+msgstr "Ghi-ta"
+
+msgid "Custom"
+msgstr "Tự đặt"
+
+msgid "Short Alert"
+msgstr "Báo ngắn"
+
+msgid "Long Alert"
+msgstr "Báo dài"
+
+msgid "Tones"
+msgstr "Tone"
+
+msgid "Decoder:"
+msgstr "Giải mã:"
+
+msgid "Calibration:"
+msgstr "Hiệu chỉnh:"
+
+msgid "write failed"
+msgstr "Lưu lỗi"
+
+msgid "create file err"
+msgstr "Tạo file lỗi"
+
+msgid "Color Picker"
+msgstr "Chọn màu"
+
+msgid "Blue"
+msgstr "Lam"
+
+msgid "Step"
+msgstr "Bước"
+
+msgid "WAV Viewer"
+msgstr "Xem WAV"
+
+msgid "WAV viewer"
+msgstr "Xem WAV"
+
+msgid "Title:"
+msgstr "Tên:"
+
+msgid "Cursor A:"
+msgstr "Trỏ A:"
+
+msgid "Cursor B:"
+msgstr "Trỏ B:"
+
+msgid "Garbage"
+msgstr "Rác"
+
+msgid "Steam"
+msgstr "Hơi"
+
+msgid "Electricity"
+msgstr "Điện"
+
+msgid "Waste water"
+msgstr "Nước thải"
+
+msgid "Hot water"
+msgstr "Nước nóng"
+
+msgid "Cold water"
+msgstr "Nước lạnh"
+
+msgid "Smoke detector"
+msgstr "Báo khói"
+
+msgid "Gas detector"
+msgstr "Báo gas"
+
+msgid "Can't load BMP"
+msgstr "Lỗi BMP"
+
+msgid "TIMED OUT"
+msgstr "HẾT GIỜ"
+

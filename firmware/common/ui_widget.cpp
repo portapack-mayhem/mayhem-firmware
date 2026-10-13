@@ -36,6 +36,7 @@
 #include "usb_serial_device_to_host.h"
 #include "rtc_time.hpp"
 #include "battery.hpp"
+#include "i18n.hpp"
 
 using namespace portapack;
 using namespace rtc_time;
@@ -375,6 +376,7 @@ Text::Text(
     std::string text)
     : Widget{parent_rect},
       text{std::move(text)} {
+    i18n::translate(this->text);
 }
 
 Text::Text(
@@ -384,6 +386,7 @@ Text::Text(
 
 void Text::set(std::string_view value) {
     text = std::string{value};
+    i18n::translate(text);
     set_dirty();
 }
 
@@ -432,6 +435,11 @@ void Text::paint(Painter& painter) {
                     }
                     scan_offset++;
                 }
+            } else if (i18n::is_lead(text_view[scan_offset]) && scan_offset + 1 < text_view.length() && i18n::active()) {
+                // Never split a 2-byte glyph across lines.
+                if (printable_count + 2 > chars_per_line) break;
+                scan_offset += 2;
+                printable_count += 2;
             } else {
                 scan_offset++;
                 printable_count++;
@@ -465,11 +473,18 @@ bool Text::on_touch(const TouchEvent event) {
 Labels::Labels(
     std::initializer_list<Label> labels)
     : labels_{labels} {
+    translate_labels();
 }
 
 void Labels::set_labels(std::initializer_list<Label> labels) {
     labels_ = labels;
+    translate_labels();
     set_dirty();
+}
+
+void Labels::translate_labels() {
+    for (auto& label : labels_)
+        i18n::translate(label.text);
 }
 
 void Labels::paint(Painter& painter) {
@@ -864,6 +879,7 @@ Checkbox::Checkbox(
     : Widget{},
       text_{text},
       small_{small} {
+    i18n::translate(text_);
     if (!small_)
         set_parent_rect({parent_pos, {static_cast<ui::Dim>((8 * length) + 24), 24}});
     else
@@ -874,6 +890,7 @@ Checkbox::Checkbox(
 
 void Checkbox::set_text(const std::string& value) {
     text_ = value;
+    i18n::translate(text_);
     set_dirty();
 }
 
@@ -1001,11 +1018,13 @@ Button::Button(
     : Widget{parent_rect},
       text_{text},
       instant_exec_{instant_exec} {
+    i18n::translate(text_);
     set_focusable(true);
 }
 
 void Button::set_text(const std::string& value) {
     text_ = value;
+    i18n::translate(text_);
     set_dirty();
 }
 
@@ -1148,11 +1167,13 @@ ButtonWithEncoder::ButtonWithEncoder(
     : Widget{parent_rect},
       text_{text},
       instant_exec_{instant_exec} {
+    i18n::translate(text_);
     set_focusable(true);
 }
 
 void ButtonWithEncoder::set_text(const std::string& value) {
     text_ = value;
+    i18n::translate(text_);
     set_dirty();
 }
 int32_t ButtonWithEncoder::get_encoder_delta() {
@@ -1320,11 +1341,13 @@ NewButton::NewButton(
       text_{text},
       bitmap_{bitmap},
       vertical_center_{vertical_center} {
+    i18n::translate(text_);
     set_focusable(true);
 }
 
 void NewButton::set_text(const std::string& value) {
     text_ = value;
+    i18n::translate(text_);
     set_dirty();
 }
 

@@ -1,0 +1,3133 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: hu\n"
+
+msgid "Additional"
+msgstr "További"
+
+msgid "Audio RX"
+msgstr "Hang RX"
+
+msgid "On"
+msgstr "Be"
+
+msgid "Of"
+msgstr "Ki"
+
+msgid "Packets Left:"
+msgstr "Csomag marad:"
+
+msgid "File read error."
+msgstr "Fájlhiba."
+
+msgid "List filename is empty !"
+msgstr "A lista fájlnév üres !"
+
+msgid "Entry filename is empty !"
+msgstr "A bejegyzés neve üres !"
+
+msgid "Couldn't save list !"
+msgstr "Nem sikerült mentés!"
+
+msgid "Couldn't save entry !"
+msgstr "Nem sikerült mentés!"
+
+msgid "Mac Address:"
+msgstr "MAC cím:"
+
+msgid "Vendor:"
+msgstr "Gyártó:"
+
+msgid "Type"
+msgstr "Típ."
+
+msgid "Value"
+msgstr "Érték"
+
+msgid "Send"
+msgstr "Küld"
+
+msgid "Done"
+msgstr "Kész"
+
+msgid "Save"
+msgstr "Ment"
+
+msgid "Marked Data:"
+msgstr "Jelölt adat:"
+
+msgid "Packet Index:"
+msgstr "Csomag index:"
+
+msgid "Repeat Count:"
+msgstr "Ismétlés db:"
+
+msgid "Packet Data:"
+msgstr "Csomag adat:"
+
+msgid "Clear Marked"
+msgstr "Jelölt törl."
+
+msgid "Save Packet"
+msgstr "Csomag ment"
+
+msgid "Switch to Rx"
+msgstr "Átváltás Rx"
+
+msgid "Rate:"
+msgstr "Ráta:"
+
+msgid "Format:"
+msgstr "Form:"
+
+msgid "Filter:"
+msgstr "Szűrő:"
+
+msgid "Speed:"
+msgstr "Sebes:"
+
+msgid "Unique"
+msgstr "Egyedi"
+
+msgid "Duplicate"
+msgstr "Duplikált"
+
+msgid "Export CSV"
+msgstr "CSV export"
+
+msgid "Open file"
+msgstr "Megnyitás"
+
+msgid "Loop"
+msgstr "Ism."
+
+msgid "Filter Mode:"
+msgstr "Szűrő mód:"
+
+msgid "Filter Addr:"
+msgstr "Szűrő cím:"
+
+msgid "Enable Log"
+msgstr "Napló be"
+
+msgid "Log Raw Data"
+msgstr "Nyers napló"
+
+msgid "Use Small Font"
+msgstr "Kis betűtípus"
+
+msgid "Hide Bad Data"
+msgstr "Hibás rejtve"
+
+msgid "Hide Addr Only"
+msgstr "Csak cím rejt"
+
+msgid "Detect Numeric"
+msgstr "Szám észlelés"
+
+msgid "Drop"
+msgstr "Dobd"
+
+msgid "Keep"
+msgstr "Tart"
+
+msgid "Config"
+msgstr "Beáll."
+
+msgid "Voltage"
+msgstr "Fesz."
+
+msgid "Needs config."
+msgstr "Konfig kell."
+
+msgid "Charging"
+msgstr "Töltés"
+
+msgid "Full"
+msgstr "Tele"
+
+msgid "Holding"
+msgstr "Tartás"
+
+msgid "Discharging"
+msgstr "Lemerül"
+
+msgid "Back"
+msgstr "Vis."
+
+msgid "Battery"
+msgstr "Akku"
+
+msgid "Percent:"
+msgstr "Százal.:"
+
+msgid "Voltage:"
+msgstr "Fesz.:"
+
+msgid "Method:"
+msgstr "Mód:"
+
+msgid "Capacity:"
+msgstr "Kapac.:"
+
+msgid "Current:"
+msgstr "Áram:"
+
+msgid "Charge:"
+msgstr "Töltés:"
+
+msgid "Change settings:"
+msgstr "Beállítások:"
+
+msgid "Modem setup"
+msgstr "Modem beáll"
+
+msgid "Performance"
+msgstr "Teljesítm."
+
+msgid "Radio Settings"
+msgstr "Rádióbeáll."
+
+msgid "Ready"
+msgstr "Kész"
+
+msgid "Length:"
+msgstr "Hossz:"
+
+msgid "Bit length:"
+msgstr "Bithossz:"
+
+msgid "Type:"
+msgstr "Típ.:"
+
+msgid "Repeat:"
+msgstr "Ismét.:"
+
+msgid "Clk:"
+msgstr "Óra:"
+
+msgid "Step:"
+msgstr "Lép.:"
+
+msgid "Frame:"
+msgstr "Keret:"
+
+msgid "Symbols:"
+msgstr "Jelek:"
+
+msgid "Waveform:"
+msgstr "Hullám:"
+
+msgid " (Settings)"
+msgstr " (Beáll.)"
+
+msgid " (Home)"
+msgstr " (Kezd)"
+
+msgid " (Games)"
+msgstr " (Játék)"
+
+msgid "No module connected"
+msgstr "Nincs csatl. modul"
+
+msgid "Module found"
+msgstr "Modul megvan"
+
+msgid "Module: "
+msgstr "Modul: "
+
+msgid "Version: "
+msgstr "Verzió: "
+
+msgid " (Utilities)"
+msgstr " (Eszközök)"
+
+msgid "Ext Module"
+msgstr "Ext modul"
+
+msgid "Partner File"
+msgstr "Páros fájl"
+
+msgid "(sd root)"
+msgstr "(SD alap)"
+
+msgid "NO SD CARD!"
+msgstr "NINCS SD!"
+
+msgid "EMPTY SD CARD!"
+msgstr "ÜRES AZ SD!"
+
+msgid "Install"
+msgstr "Telepít"
+
+msgid "Rename"
+msgstr "Átnév"
+
+msgid "Delete"
+msgstr "Törlés"
+
+msgid "Delete "
+msgstr "Törlés "
+
+msgid "\nAre you sure?"
+msgstr "\nBiztos vagy?"
+
+msgid "Clean"
+msgstr "Ürít"
+
+msgid "Paste Failed"
+msgstr "Sikertelen"
+
+msgid "Too many files!"
+msgstr "Túl sok fájl!"
+
+msgid "Go page "
+msgstr "Oldal "
+
+msgid "Created "
+msgstr "Készült "
+
+msgid "Modified "
+msgstr "Átírva "
+
+msgid "Cut"
+msgstr "Vág"
+
+msgid "Can't cut that."
+msgstr "Nem vágható."
+
+msgid "Can't copy that."
+msgstr "Nem másolható."
+
+msgid "Paste"
+msgstr "Beill"
+
+msgid "Open in Notepad"
+msgstr "Jegyzetbe nyit"
+
+msgid "Can't open that in Notepad."
+msgstr "Nem nyitható Jegyzetben."
+
+msgid "Timestamp Rename"
+msgstr "Időpont átnév"
+
+msgid "Can't rename that."
+msgstr "Nem nevezhető át."
+
+msgid "Not a capture file."
+msgstr "Nem felvétel fájl."
+
+msgid "Can't load more.."
+msgstr "Nincs már több."
+
+msgid "Path:"
+msgstr "Hely:"
+
+msgid "Exit"
+msgstr "Vége"
+
+msgid "Filename:"
+msgstr "Fájlnév:"
+
+msgid "Edit Path"
+msgstr "Út szerk."
+
+msgid "Edit Name"
+msgstr "Név szerk"
+
+msgid "Cancel"
+msgstr "Mégse"
+
+msgid "Warning!"
+msgstr "Vigyázz!"
+
+msgid "Unpacking TAR file..."
+msgstr "TAR fájl bont..."
+
+msgid "This will take 15-45 sec."
+msgstr "Ez 15-45 mp-ig tart."
+
+msgid "Please wait while LED RX"
+msgstr "Várjon, míg az RX LED"
+
+msgid "is on and TX is flashing."
+msgstr "be van és a TX villog."
+
+msgid "Device will then restart."
+msgstr "Majd az eszköz újraindul."
+
+msgid "Select firmware to flash:"
+msgstr "Válassz firmware-t:"
+
+msgid "File access error"
+msgstr "Fájl hozzáf. hiba"
+
+msgid "Entry "
+msgstr "Elem "
+
+msgid "Valid"
+msgstr "Érv."
+
+msgid "Description:"
+msgstr "Leírás:"
+
+msgid "Load freq"
+msgstr "Frek. bet"
+
+msgid "Edit"
+msgstr "Szer"
+
+msgid "Description"
+msgstr "Leírás"
+
+msgid "Edit Frequency Entry"
+msgstr "Frekvencia szerk."
+
+msgid "Entry Type :"
+msgstr "Típus:"
+
+msgid "Frequency A:"
+msgstr "Frekv. A:"
+
+msgid "Frequency B:"
+msgstr "Frekv. B:"
+
+msgid "Modulation :"
+msgstr "Moduláció:"
+
+msgid "Bandwidth  :"
+msgstr "Sávszél.:"
+
+msgid "Step       :"
+msgstr "Lépés:"
+
+msgid "Tone Freq  :"
+msgstr "Hangfrek.:"
+
+msgid "Single"
+msgstr "Egyes"
+
+msgid "Range"
+msgstr "Tart."
+
+msgid "Repeater"
+msgstr "Ismétlő"
+
+msgid "Save freq"
+msgstr "Frek ment"
+
+msgid "Open a file first."
+msgstr "Előbb nyiss fájlt."
+
+msgid "Invalid trimming range."
+msgstr "Érvénytelen vágási sáv."
+
+msgid "Trimming failed."
+msgstr "Vágás sikertel."
+
+msgid "Capture File:"
+msgstr "Felvett fájl:"
+
+msgid "Start  :"
+msgstr "Kezdet :"
+
+msgid "End    :"
+msgstr "Vége   :"
+
+msgid "Samples:"
+msgstr "Minták:"
+
+msgid "Max Pwr:"
+msgstr "Max P:"
+
+msgid "Cutoff :"
+msgstr "Levág  :"
+
+msgid "Amplify:"
+msgstr "Erősít:"
+
+msgid "Open File..."
+msgstr "Fájl meg..."
+
+msgid "Reading Capture..."
+msgstr "Felvétel betölt..."
+
+msgid "Trimming Capture..."
+msgstr "Felvétel vágása..."
+
+msgid "Manual"
+msgstr "Kézi"
+
+msgid "Mode:"
+msgstr "Mód:"
+
+msgid "Boost"
+msgstr "Fokoz"
+
+msgid "VOX enable"
+msgstr "VOX be"
+
+msgid "Roger beep"
+msgstr "Roger hang"
+
+msgid "Hear Mic"
+msgstr "Mikrofon"
+
+msgid "RX audio"
+msgstr "RX hang"
+
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgid "Baudrate:"
+msgstr "Baud:"
+
+msgid "Modem preset:"
+msgstr "Modem beáll:"
+
+msgid "Serial format:"
+msgstr "Soros form:"
+
+msgid "Save?"
+msgstr "Ment?"
+
+msgid "Save changes?"
+msgstr "Mentsem?"
+
+msgid "Save Error"
+msgstr "Ment. hiba"
+
+msgid "Can't open file to send."
+msgstr "Nem küldhető a fájl."
+
+msgid "Open playlist or add capture."
+msgstr "Nyiss listát vagy adj felv."
+
+msgid "Replay read failed."
+msgstr "Visszajátszás hiba."
+
+msgid "News"
+msgstr "Hír"
+
+msgid "Affairs"
+msgstr "Közügy"
+
+msgid "Educate"
+msgstr "Oktatás"
+
+msgid "Drama"
+msgstr "Dráma"
+
+msgid "Culture"
+msgstr "Kultúra"
+
+msgid "Science"
+msgstr "Tudom."
+
+msgid "Varied"
+msgstr "Vegyes"
+
+msgid "Other"
+msgstr "Egyéb"
+
+msgid "Finance"
+msgstr "Pénzügy"
+
+msgid "Children"
+msgstr "Gyermek"
+
+msgid "Social"
+msgstr "Szoc."
+
+msgid "Religion"
+msgstr "Hitélet"
+
+msgid "Travel"
+msgstr "Utazás"
+
+msgid "National"
+msgstr "Nemzeti"
+
+msgid "Local"
+msgstr "Helyi"
+
+msgid "Internat."
+msgstr "Nemzetk."
+
+msgid "Music"
+msgstr "Zene"
+
+msgid "Traffic announcement"
+msgstr "Forgalmi közlemény"
+
+msgid "Text:"
+msgstr "Szö.:"
+
+msgid "Not yet implemented"
+msgstr "Még nincs kész"
+
+msgid "Text"
+msgstr "Szöv"
+
+msgid "Program type:"
+msgstr "Program típ.:"
+
+msgid "AUDIO"
+msgstr "HANG"
+
+msgid "Can't open file to send for size"
+msgstr "A fájl mérete nem olvasható."
+
+msgid "Can't open file to send to thread"
+msgstr "A fájl nem küldhető a szálnak."
+
+msgid "TX DELAY: "
+msgstr "TX KÉSL: "
+
+msgid "...no description..."
+msgstr "...nincs leírás..."
+
+msgid "Frequency already exists"
+msgstr "Frekvencia már létezik."
+
+msgid "FREQ:"
+msgstr "FREK:"
+
+msgid "<RESUME>"
+msgstr "<FOLYT>"
+
+msgid "<UNLOCK>"
+msgstr "<NYITVA>"
+
+msgid "<DELETE>"
+msgstr "<TÖRLÉS>"
+
+msgid "Both START and END freqs\nneed a value"
+msgstr "Mindkét frekvenciának\nértéke kell"
+
+msgid "MANUAL"
+msgstr "KÉZI"
+
+msgid "<REMOVE>"
+msgstr "<TÖRLÉS>"
+
+msgid "...empty file..."
+msgstr "...üres fájl..."
+
+msgid "TIMER: "
+msgstr "IDŐZ: "
+
+msgid "[LOOP]"
+msgstr "[ISM.]"
+
+msgid "CONFIG"
+msgstr "BEÁLL."
+
+msgid "SEARCH"
+msgstr "KERES"
+
+msgid "PAUSE"
+msgstr "ÁLLJ"
+
+msgid "<STORE>"
+msgstr "<MENT>"
+
+msgid "TX WARNING"
+msgstr "TX FIGY."
+
+msgid "LOAD ERROR"
+msgstr "TÖLT HIBA"
+
+msgid "SAVE ERROR"
+msgstr "MENT HIBA"
+
+msgid "clear output at start"
+msgstr "töröld indításkor"
+
+msgid "load freq"
+msgstr "frek. bet"
+
+msgid "load repeater"
+msgstr "ismétlő bet."
+
+msgid "load range"
+msgstr "tart. bet."
+
+msgid "auto update m-ranges"
+msgstr "autom. tart. frissít"
+
+msgid "record locked periods"
+msgstr "zárt időszak mentése"
+
+msgid "repeat,delete"
+msgstr "ismét,törl"
+
+msgid "repeat,keep  "
+msgstr "ismét,tart  "
+
+msgid "GAIN:"
+msgstr "ERŐS:"
+
+msgid ", delay:"
+msgstr ", késl.:"
+
+msgid "Main"
+msgstr "Fő"
+
+msgid "More"
+msgstr "Több"
+
+msgid "SAVE"
+msgstr "MENT"
+
+msgid "select input file"
+msgstr "bemeneti fájl"
+
+msgid "select output file"
+msgstr "kimeneti fájl"
+
+msgid "autosave freqs"
+msgstr "frek automent"
+
+msgid "Locked ! "
+msgstr "Zárva ! "
+
+msgid "Out of range"
+msgstr "Nem elérhető"
+
+msgid "Listening"
+msgstr "Hallgat"
+
+msgid "Duration"
+msgstr "Időtart."
+
+msgid "OK, press save and reboot"
+msgstr "OK, ments és indíts újra"
+
+msgid "Battery gauge re-init failed"
+msgstr "Akku mérő újraindítás hiba"
+
+msgid "Reset"
+msgstr "Alap"
+
+msgid "Battery parameters reset"
+msgstr "Akku paraméterek alapra"
+
+msgid "Error parameter reset"
+msgstr "Hiba: param. alapra"
+
+msgid "Battery Capacity"
+msgstr "Akku kapacitás"
+
+msgid "App Settings"
+msgstr "App beáll."
+
+msgid "Calibration"
+msgstr "Kalibráció"
+
+msgid "TouchThreshold"
+msgstr "Érint küszöb"
+
+msgid "Config Mode"
+msgstr "Konfig mód"
+
+msgid "Converter"
+msgstr "Konverter"
+
+msgid "Date/Time"
+msgstr "Dátum/Idő"
+
+msgid "Encoder Dial"
+msgstr "Kódoló gomb"
+
+msgid "Button Speed"
+msgstr "Gomb sebess."
+
+msgid "Freq. Correct"
+msgstr "Frek. korr."
+
+msgid "P.Memory Mgmt"
+msgstr "T.Mem. kezel"
+
+msgid "Radio"
+msgstr "Rádió"
+
+msgid "TX Limit"
+msgstr "TX limit"
+
+msgid "SD Card"
+msgstr "SD kártya"
+
+msgid "User Interface"
+msgstr "Kezelőfelület"
+
+msgid "Display"
+msgstr "Kijelző"
+
+msgid "Menu Color"
+msgstr "Menü szín"
+
+msgid "Theme"
+msgstr "Téma"
+
+msgid "Language"
+msgstr "Nyelv"
+
+msgid "Splash settings"
+msgstr "Indítókép áll."
+
+msgid "Not Inserted"
+msgstr "Nincs kártya"
+
+msgid "Inserted"
+msgstr "Van"
+
+msgid "Mounted"
+msgstr "Kész"
+
+msgid "Connect Error"
+msgstr "Csatl. hiba"
+
+msgid "Mount Error"
+msgstr "Csatol hiba"
+
+msgid "I/O Error"
+msgstr "I/O hiba"
+
+msgid "P.Mem flag file present."
+msgstr "T.Mem jelzőfájl van."
+
+msgid "Error creating P.Mem File!"
+msgstr "Hiba: T.Mem fájl létrehoz!"
+
+msgid "P.Mem flag file created."
+msgstr "T.Mem jelzőfájl kész."
+
+msgid "Error deleting P.Mem flag!"
+msgstr "Hiba: T.Mem jelző törl!"
+
+msgid "P.Mem flag file deleted."
+msgstr "T.Mem jelzőfájl törölve."
+
+msgid "Error saving settings!"
+msgstr "Hiba: beáll. mentés!"
+
+msgid "Settings saved."
+msgstr "Beáll. mentve."
+
+msgid "Error loading settings!"
+msgstr "Hiba: beáll. betölt!"
+
+msgid "Settings loaded."
+msgstr "Beáll. betöltve."
+
+msgid "NOTICE"
+msgstr "INFÓ"
+
+msgid "Now on don't touch screen;\n"
+msgstr "Mostantól ne érintsd;\n"
+
+msgid "Use arrow keys to operate.\n"
+msgstr "Használd a nyilakat.\n"
+
+msgid "Follow instructions.\n"
+msgstr "Kövesd az utasítást.\n"
+
+msgid "Press YES to continue"
+msgstr "Nyomj IGEN-t tovább"
+
+msgid "Select a theme."
+msgstr "Válassz témát."
+
+msgid "Default - Grey"
+msgstr "Alap - szürke"
+
+msgid "Yellow"
+msgstr "Sárga"
+
+msgid "Green"
+msgstr "Zöld"
+
+msgid "Set Menu color too"
+msgstr "Menüszínt is állít"
+
+msgid "Override batt calculation"
+msgstr "Akku számítás felülír"
+
+msgid "method to voltage based"
+msgstr "módot feszültségalapúra"
+
+msgid "Display a hint to remind you"
+msgstr "Emlékeztetőt jelenít meg"
+
+msgid "when you charge"
+msgstr "töltés közben"
+
+msgid "Battery capacity"
+msgstr "Akku kapacitása"
+
+msgid "Reset IC's learned params."
+msgstr "IC tanult param. törlése"
+
+msgid "Help"
+msgstr "Súgó"
+
+msgid "Override"
+msgstr "Felülír"
+
+msgid "Charge hint"
+msgstr "Tölt. jelz."
+
+msgid "Replaceable battery"
+msgstr "Cserélhető akku"
+
+msgid "Show splash"
+msgstr "Indítókép"
+
+msgid "Random splash on boot"
+msgstr "Véletlen indítókép"
+
+msgid "Pick image to stop random."
+msgstr "Válassz képet; állj le."
+
+msgid "Select pict."
+msgstr "Kép választ."
+
+msgid "Enable Daylight Savings"
+msgstr "Nyári időszámítás be"
+
+msgid "Reference Source:"
+msgstr "Ref. forrás:"
+
+msgid "Frequency correction:"
+msgstr "Frekvencia korrekció:"
+
+msgid "Enable CLKOUT"
+msgstr "CLKOUT be"
+
+msgid "CAUTION: Ensure that all"
+msgstr "FIGYELEM: győződj meg"
+
+msgid "devices attached to the"
+msgstr "az eszközök, amik az"
+
+msgid "antenna connector can"
+msgstr "antenna csatlakozóhoz"
+
+msgid "accept a DC voltage!"
+msgstr "kapcsolódnak DC bír!"
+
+msgid "Enable DC bias voltage"
+msgstr "DC tápfeszültség be"
+
+msgid "Disable external TCXO"
+msgstr "Külső TCXO ki"
+
+msgid "Limits RF TX Gain"
+msgstr "TX erős. korlát"
+
+msgid "(This may affect"
+msgstr "(Hatással lehet"
+
+msgid "all applications.)"
+msgstr "minden appra.)"
+
+msgid "TX Max Gain:"
+msgstr "TX max erős:"
+
+msgid "Disable TX"
+msgstr "TX ki"
+
+msgid "Disable TX Amp"
+msgstr "TX AMP ki"
+
+msgid "Disable touchscreen"
+msgstr "Érintő kikapcs."
+
+msgid "Backlight off after:"
+msgstr "Háttérfény kikapcs:"
+
+msgid "5 seconds"
+msgstr "5 mp"
+
+msgid "15 seconds"
+msgstr "15 mp"
+
+msgid "30 seconds"
+msgstr "30 mp"
+
+msgid "1 minute"
+msgstr "1 perc"
+
+msgid "3 minutes"
+msgstr "3 perc"
+
+msgid "5 minutes"
+msgstr "5 perc"
+
+msgid "10 minutes"
+msgstr "10 perc"
+
+msgid "1 hour"
+msgstr "1 óra"
+
+msgid "Show clock with:"
+msgstr "Óra megjelenít:"
+
+msgid "time only"
+msgstr "csak idő"
+
+msgid "time and date"
+msgstr "idő és dátum"
+
+msgid "Back button in menu"
+msgstr "Vissza gomb menüben"
+
+msgid "Show/Hide Status Icons"
+msgstr "Ikonok mutat/rejt"
+
+msgid "Card Status:"
+msgstr "Kártya áll.:"
+
+msgid "Filesystem:"
+msgstr "Fájlrsz.:"
+
+msgid "More Info"
+msgstr "Több infó"
+
+msgid "enable high speed IO"
+msgstr "gyors SD IO engedés"
+
+msgid "Conversion frequency:"
+msgstr "Konverziós frekv.:"
+
+msgid "Show converter icon"
+msgstr "Konv. ikon mutat"
+
+msgid "Enable converter"
+msgstr "Konverter be"
+
+msgid "Return"
+msgstr "Vissza"
+
+msgid "Freq Correct"
+msgstr "Frek. korr."
+
+msgid "Frequency correction allows"
+msgstr "A frekvenciakorrekció"
+
+msgid "RX and TX frequencies to be"
+msgstr "lehetővé teszi az RX és TX"
+
+msgid "adjusted for all apps."
+msgstr "frekvenciák igazítást."
+
+msgid "RX Adjustment Frequency"
+msgstr "RX igazítási frekvencia"
+
+msgid "TX Adjustment Frequency"
+msgstr "TX igazítási frekvencia"
+
+msgid "Beep on RX packets"
+msgstr "Hang RX csomagnál"
+
+msgid "Sensitivity to dial rotation"
+msgstr "Gomb forgatás érzékenysége"
+
+msgid "Sensitivity:"
+msgstr "Érzékenys.:"
+
+msgid "Rate multiplier:"
+msgstr "Ráta szorzó:"
+
+msgid "Direction:"
+msgstr "Irány:"
+
+msgid "NORMAL"
+msgstr "NORMÁL"
+
+msgid "REVERSE"
+msgstr "FORDÍT"
+
+msgid "Sun"
+msgstr "Vas"
+
+msgid "Mon"
+msgstr "Hét"
+
+msgid "Tue"
+msgstr "Ked"
+
+msgid "Wed"
+msgstr "Sze"
+
+msgid "Thu"
+msgstr "Csü"
+
+msgid "Fri"
+msgstr "Pén"
+
+msgid "Sat"
+msgstr "Szo"
+
+msgid "Adjusts response time when a"
+msgstr "A válaszidőt állítja, ha egy"
+
+msgid "button is held down."
+msgstr "gomb nyomva tartjuk."
+
+msgid "Repeat delay:"
+msgstr "Ismét. késl.:"
+
+msgid "Repeat speed:"
+msgstr "Ismét. seb.:"
+
+msgid "Long press delay:"
+msgstr "H.nyomás késl.:"
+
+msgid "P.Mem Mgmt"
+msgstr "T.Mem kez."
+
+msgid "Save persistent memory on SD"
+msgstr "T.Mem mentése SD-re"
+
+msgid "card. Needed when device has"
+msgstr "kártyára. Kell, ha az eszköz"
+
+msgid "dead/missing coin battery."
+msgstr "gombakku halott/hiányzik."
+
+msgid "Use SD card for P.Mem"
+msgstr "SD kártya T.Mem-hez"
+
+msgid "Save P.Mem to SD card"
+msgstr "T.Mem mentés SD-re"
+
+msgid "DST adds 1 hour to RTC time."
+msgstr "A DST 1 órát ad az RTC-hez."
+
+msgid "Load P.Mem from SD Card"
+msgstr "T.Mem betölt SD-ről"
+
+msgid "Reset P.Mem to defaults"
+msgstr "T.Mem alaphelyzetbe"
+
+msgid "Select file to edit:"
+msgstr "Válassz szerk fájlt:"
+
+msgid "Controls whether firmware"
+msgstr "Megadja, hogy a firmware"
+
+msgid "will enter Config Mode"
+msgstr "belép-e Konfig módba"
+
+msgid "after a boot failure."
+msgstr "indítási hiba után."
+
+msgid "Config Mode enable"
+msgstr "Konfig mód engedve"
+
+msgid "IPS Screen"
+msgstr "IPS panel"
+
+msgid "Touch S"
+msgstr "Érintő"
+
+msgid "Set touchscreen sensitivity"
+msgstr "Állítsd az érintő érzék."
+
+msgid "Or press auto detect button"
+msgstr "Vagy nyomd az auto gombot"
+
+msgid "FOLLOW INSTRUCTIONS"
+msgstr "KÖVESD AZ UTASÍTÁST"
+
+msgid "REBOOT TO APPLY"
+msgstr "INDÍTS ÚJRA"
+
+msgid "Threshold:"
+msgstr "Küszöb:"
+
+msgid "DON'T TOUCH SCREEN"
+msgstr "NE ÉRINTSD MEG"
+
+msgid "Auto Detect"
+msgstr "Auto Észlel"
+
+msgid "Menu Button Color Scheme"
+msgstr "Menügomb színséma"
+
+msgid "Red Level:"
+msgstr "Piros:"
+
+msgid "Green Level:"
+msgstr "Zöld szint:"
+
+msgid "Blue Level:"
+msgstr "Kék szint:"
+
+msgid "New Color"
+msgstr "Új szín"
+
+msgid "Select a language."
+msgstr "Válassz nyelvet."
+
+msgid "Restart PP to fully apply!"
+msgstr "Indítsd újra a PP-t!"
+
+msgid "DateTime:"
+msgstr "Dátumidő:"
+
+msgid "Temp:"
+msgstr "Hőm.:"
+
+msgid "Humidity:"
+msgstr "Nedv.:"
+
+msgid "Pressure:"
+msgstr "Nyomás:"
+
+msgid "See QR"
+msgstr "QR kód"
+
+msgid "See on map"
+msgstr "Térképen"
+
+msgid "Not a valid splash image."
+msgstr "Érvénytelen indítókép."
+
+msgid "Not a valid screenshot."
+msgstr "Nem érvényes kép."
+
+msgid "Out of Memory"
+msgstr "Nincs memória"
+
+msgid "Doorbell"
+msgstr "Csengő"
+
+msgid "PIR-Motion"
+msgstr "PIR-Mozgás"
+
+msgid "Normal"
+msgstr "Normál"
+
+msgid "Age"
+msgstr "Kor"
+
+msgid "Data:"
+msgstr "Adat:"
+
+msgid "       Save changes?"
+msgstr "       Mentsem?"
+
+msgid "Read Error"
+msgstr "Olv. hiba"
+
+msgid "Lines:"
+msgstr "Sorok:"
+
+msgid "Failed to get line text."
+msgstr "Sor szöv. nem elérhető."
+
+msgid "Home"
+msgstr "Kezd"
+
+msgid "End"
+msgstr "Vég"
+
+msgid "-Line"
+msgstr "-Sor"
+
+msgid "+Line"
+msgstr "+Sor"
+
+msgid "Open"
+msgstr "Nyit"
+
+msgid "Touch targets to calibrate"
+msgstr "Érintsd meg kalibráláshoz"
+
+msgid "(hold position using stylus)"
+msgstr "(tartsd a pontot tollal)"
+
+msgid "Touch targets to verify"
+msgstr "Érintsd ellenőrzéshez"
+
+msgid "Apply new calibration?"
+msgstr "Alkalmazzam az újat?"
+
+msgid "Calibration failed. Retry?"
+msgstr "Hiba. Újra próbáljam?"
+
+msgid "Scanning..."
+msgstr "Keresés..."
+
+msgid "Transmitting..."
+msgstr "Küldés..."
+
+msgid "Jamming..."
+msgstr "Zavarás..."
+
+msgid "POWER"
+msgstr "BE/KI"
+
+msgid "Temp"
+msgstr "Hőm."
+
+msgid "Hum"
+msgstr "Ned"
+
+msgid "Weather Station"
+msgstr "Időjárás állom."
+
+msgid "Channel:"
+msgstr "Csat.:"
+
+msgid "Battery:"
+msgstr "Akku:"
+
+msgid "Age:"
+msgstr "Kor:"
+
+msgid "External"
+msgstr "Külső"
+
+msgid "FAIL"
+msgstr "HIBA"
+
+msgid "Landplane"
+msgstr "Szárazf."
+
+msgid "Seaplane"
+msgstr "Vízi gép"
+
+msgid "Amphibian"
+msgstr "Amfíbia"
+
+msgid "Helicopter"
+msgstr "Helikopter"
+
+msgid "Gyrocopter"
+msgstr "Girokopter"
+
+msgid "Tilt-wing aircraft"
+msgstr "Dönt. szárnyú gép"
+
+msgid "Piston engine"
+msgstr "Dugattyús"
+
+msgid "Turboprop/Turboshaft engine"
+msgstr "Turbólégcsavaros motor"
+
+msgid "Jet engine"
+msgstr "Jet motor"
+
+msgid "Electric engine"
+msgstr "Elektromos mot."
+
+msgid "Balloon"
+msgstr "Léggömb"
+
+msgid "Glider / sailplane"
+msgstr "Vitorlázó gép"
+
+msgid "Micro/ultralight aircraft"
+msgstr "Mikro/ultralight gép"
+
+msgid "Micro/ultralight autogyro"
+msgstr "Mikro/ultral. girokopter"
+
+msgid "Micro/ultralight helicopter"
+msgstr "Mikro/ultral. helikopter"
+
+msgid "Powered parachute/paraplane"
+msgstr "Motoros ernyő/paraplán"
+
+msgid " seconds ago"
+msgstr " másodperce"
+
+msgid " minutes ago"
+msgstr " perce"
+
+msgid "Alt:"
+msgstr "Mag:"
+
+msgid "AC Details"
+msgstr "Gép adatok"
+
+msgid "Registration:"
+msgstr "Regisztráció:"
+
+msgid "Manufacturer:"
+msgstr "Gyártó:"
+
+msgid "Number of engines:"
+msgstr "Motorok száma:"
+
+msgid "Engine type:"
+msgstr "Motor típ.:"
+
+msgid "Owner:"
+msgstr "Tul.:"
+
+msgid "Operator:"
+msgstr "Üzemelt.:"
+
+msgid "Details"
+msgstr "Részlet"
+
+msgid "Callsign:"
+msgstr "Hívójel:"
+
+msgid "Last seen:"
+msgstr "Utoljára:"
+
+msgid "Airline:"
+msgstr "Légit.:"
+
+msgid "Country:"
+msgstr "Ország:"
+
+msgid "Map filter:"
+msgstr "Térk szűrő:"
+
+msgid "Even position frame:"
+msgstr "Páros poz. keret:"
+
+msgid "Odd position frame:"
+msgstr "Pártl. poz. keret:"
+
+msgid "A/C details"
+msgstr "Gép adatai"
+
+msgid "Only this"
+msgstr "Csak ez"
+
+msgid "Position"
+msgstr "Pozíció"
+
+msgid "Callsign"
+msgstr "Hívójel"
+
+msgid "Speed"
+msgstr "Sebes"
+
+msgid "Set from map"
+msgstr "Térképről"
+
+msgid "at anchor"
+msgstr "horgonyon"
+
+msgid "not under command"
+msgstr "nem irányítható"
+
+msgid "restricted maneuv"
+msgstr "korlát. manőver"
+
+msgid "constrained draught"
+msgstr "merülés korlátozott"
+
+msgid "moored"
+msgstr "kötve"
+
+msgid "fishing"
+msgstr "halász"
+
+msgid "not available"
+msgstr "nem elérhető"
+
+msgid "under way w/engine"
+msgstr "motorral halad"
+
+msgid "Antenna Length"
+msgstr "Antennahossz"
+
+msgid " and more ..."
+msgstr " és még..."
+
+msgid "infinity+"
+msgstr "végtelen+"
+
+msgid "Ant. length"
+msgstr "Ant. hossz"
+
+msgid "Frequency:"
+msgstr "Frekv.:"
+
+msgid "Metric:"
+msgstr "Metr.:"
+
+msgid "Imperial:"
+msgstr "Angol:"
+
+msgid "Half"
+msgstr "Fél"
+
+msgid "Quarter"
+msgstr "Negyed"
+
+msgid "AppManager"
+msgstr "Appkezelő"
+
+msgid "Hidden:"
+msgstr "Rejt.:"
+
+msgid "Autostart:"
+msgstr "Auto ind.:"
+
+msgid "Highlight an app"
+msgstr "Válassz egy app"
+
+msgid "App list:"
+msgstr "Applista:"
+
+msgid "Hide/Show"
+msgstr "Rejt/Muta"
+
+msgid "Clean Hidden"
+msgstr "Rejtett törl"
+
+msgid "Set Autostart"
+msgstr "Auto ind. be"
+
+msgid "Del Autostart"
+msgstr "Auto ind. ki"
+
+msgid "Close"
+msgstr "Zárás"
+
+msgid "Stations"
+msgstr "Állomás"
+
+msgid "Source"
+msgstr "Forrás"
+
+msgid "Manual GPS"
+msgstr "Kézi GPS"
+
+msgid "Set Path"
+msgstr "Útvonal"
+
+msgid "Info field:"
+msgstr "Info mező:"
+
+msgid "Use ?GPS? in the info"
+msgstr "Használd a ?GPS?-t az"
+
+msgid "as a placeholder."
+msgstr "helyőrzőként."
+
+msgid "Battleship"
+msgstr "Csatahajó"
+
+msgid "Choose your team!"
+msgstr "Válassz csapatot!"
+
+msgid "Place carrier (5)"
+msgstr "Anyahajó (5)"
+
+msgid "RX Ready"
+msgstr "RX kész"
+
+msgid "BLUE"
+msgstr "KÉK"
+
+msgid "Enemy: "
+msgstr "Ellen: "
+
+msgid "You: "
+msgstr "Te: "
+
+msgid "Game Over!"
+msgstr "Vége!"
+
+msgid "Invalid placement!"
+msgstr "Érvénytelen hely!"
+
+msgid "Your turn! Fire!"
+msgstr "Te jössz! Tűz!"
+
+msgid "Waiting for Red..."
+msgstr "Várás Pirosra..."
+
+msgid "carrier (5)"
+msgstr "anyah. (5)"
+
+msgid "battleship (4)"
+msgstr "csataha. (4)"
+
+msgid "cruiser (3)"
+msgstr "cirkáló (3)"
+
+msgid "submarine (3)"
+msgstr "tengeralj (3)"
+
+msgid "destroyer (2)"
+msgstr "romboló (2)"
+
+msgid "Place "
+msgstr "Rakd "
+
+msgid "READY"
+msgstr "KÉSZ"
+
+msgid "SHOT:"
+msgstr "LÖV.:"
+
+msgid "HIT:"
+msgstr "TAL:"
+
+msgid "MISS:"
+msgstr "HIBA:"
+
+msgid "SUNK:"
+msgstr "SÜLY:"
+
+msgid "Waiting for response"
+msgstr "Válaszra várunk"
+
+msgid "Red ready! Waiting..."
+msgstr "Piros kész! Várunk..."
+
+msgid "Hit! Fire again!"
+msgstr "Talált! Lőj!"
+
+msgid "Miss! Enemy turn"
+msgstr "Hiba! Ellen jön"
+
+msgid "Ship sunk! Fire!"
+msgstr "Elsüly.! Tűz!"
+
+msgid " TEAM WINS!"
+msgstr " NYERT!"
+
+msgid "Already fired!"
+msgstr "Már lőttél!"
+
+msgid "Firing..."
+msgstr "Tűz..."
+
+msgid "battleship"
+msgstr "csatahajó"
+
+msgid "BATTLESHIP"
+msgstr "CSATAHAJÓ"
+
+msgid "Naval Combat Game"
+msgstr "Tengeri csata"
+
+msgid "RADIO SETUP"
+msgstr "RÁDIÓBEÁLL."
+
+msgid "Sound On"
+msgstr "Hang be"
+
+msgid "Volume:"
+msgstr "Hang:"
+
+msgid "SELECT TEAM"
+msgstr "CSAPATVÁL."
+
+msgid "Rotate"
+msgstr "Forgat"
+
+msgid "Place"
+msgstr "Rakd"
+
+msgid "Fire!"
+msgstr "Tűz!"
+
+msgid "Menu"
+msgstr "Menü"
+
+msgid "Group:"
+msgstr "Csop.:"
+
+msgid "Flashing"
+msgstr "Villogás"
+
+msgid "Header:"
+msgstr "Fejl.:"
+
+msgid "City code:"
+msgstr "Város kód:"
+
+msgid "Family:"
+msgstr "Család:"
+
+msgid "Subfamily:"
+msgstr "Alcsalád:"
+
+msgid "Receiver ID:"
+msgstr "Vevő ID:"
+
+msgid "Relay:"
+msgstr "Relé:"
+
+msgid "-- RULES --"
+msgstr "-- SZAB. --"
+
+msgid "Get close to 21"
+msgstr "Érd el a 21-et"
+
+msgid "without going over"
+msgstr "de ne lépd túl"
+
+msgid "Dealer hits on 16"
+msgstr "Osztó húz 16-nál"
+
+msgid "Dealer stays on 17"
+msgstr "Osztó áll 17-nél"
+
+msgid "-- CONTROLS --"
+msgstr "-- VEZÉRLÉS --"
+
+msgid "SELECT: Start/Hit"
+msgstr "SELECT: Kezd/Húz"
+
+msgid "LEFT: Stats"
+msgstr "LEFT: Adat"
+
+msgid "RIGHT: Exit/Stay"
+msgstr "RIGHT: Ki/Áll"
+
+msgid "High Score: $"
+msgstr "Legjobb: $"
+
+msgid "* PRESS SELECT *"
+msgstr "* NYOMJ SELECT *"
+
+msgid "Wins:"
+msgstr "Nyer:"
+
+msgid "Losses:"
+msgstr "Veszt.:"
+
+msgid "Win %:"
+msgstr "Ny %:"
+
+msgid "High Score:"
+msgstr "Legjobb:"
+
+msgid "Cash:"
+msgstr "Pénz:"
+
+msgid "SELECT: Back"
+msgstr "SELECT: Vis."
+
+msgid "PLACE BET"
+msgstr "FOGADÁS"
+
+msgid "Cash: $"
+msgstr "Pénz: $"
+
+msgid "SELECT: Deal"
+msgstr "SELECT: Oszt"
+
+msgid "Bet: $"
+msgstr "Tét: $"
+
+msgid "Dealer:"
+msgstr "Osztó:"
+
+msgid "You:"
+msgstr "Te:"
+
+msgid "SELECT: Hit"
+msgstr "SELECT: Húz"
+
+msgid "RIGHT: Stay"
+msgstr "RIGHT: Áll"
+
+msgid "BUST! You Lose"
+msgstr "TÚL! Veszítesz"
+
+msgid "Dealer Bust! Win!"
+msgstr "Osztó túl! Nyersz"
+
+msgid "You Win!"
+msgstr "Nyersz!"
+
+msgid "You Lose"
+msgstr "Vesztesz"
+
+msgid "Push (Tie)"
+msgstr "Döntetlen"
+
+msgid "Next: $"
+msgstr "Köv.: $"
+
+msgid "Based on work of:"
+msgstr "Eredeti munka:"
+
+msgid "Rnd device"
+msgstr "Vélet eszk"
+
+msgid "Sound: ON"
+msgstr "Hang: BE"
+
+msgid "Sound: OFF"
+msgstr "Hang: KI"
+
+msgid "Score: "
+msgstr "Pont: "
+
+msgid "Lives: "
+msgstr "Élet: "
+
+msgid "Level: "
+msgstr "Szint: "
+
+msgid "ROTARY: MOVE PADDLE"
+msgstr "FORGÓ: ÜTŐ MOZGÁS"
+
+msgid "SELECT: START/LAUNCH"
+msgstr "SELECT: INDÍT/INDUL"
+
+msgid "Press UP/DOWN for Volume"
+msgstr "FEL/LE: Hangerő"
+
+msgid "GAME OVER"
+msgstr "JÁTÉKVÉGE"
+
+msgid "SCORE: "
+msgstr "PONT: "
+
+msgid "PRESS SELECT"
+msgstr "NYOMJ SELECT"
+
+msgid "Enabled"
+msgstr "Engedve"
+
+msgid "Disabled"
+msgstr "Letiltva"
+
+msgid "Calculator"
+msgstr "Számológép"
+
+msgid "MENU"
+msgstr "MENÜ"
+
+msgid "Rate: "
+msgstr "Ráta: "
+
+msgid "No files found!"
+msgstr "Nincs fájl!"
+
+msgid "Cannot read file data."
+msgstr "Nem olvasható az adat."
+
+msgid "Page "
+msgstr "Old. "
+
+msgid "Path: "
+msgstr "Hely: "
+
+msgid "Error: "
+msgstr "Hiba: "
+
+msgid "Read error during playback"
+msgstr "Olvasási hiba lejátszásnál"
+
+msgid "Empty directory!"
+msgstr "Üres mappa!"
+
+msgid "Detector"
+msgstr "Detektor"
+
+msgid "RANGE SCAN..."
+msgstr "SÁV KERES.."
+
+msgid "Invalid file"
+msgstr "Hibás fájl"
+
+msgid "Power: "
+msgstr "Telj.: "
+
+msgid "Dino Game"
+msgstr "Dínójáték"
+
+msgid "Mode: EASY"
+msgstr "Mód: ENYHE"
+
+msgid "Mode: HARD"
+msgstr "Mód: NEHÉZ"
+
+msgid "DINO GAME"
+msgstr "DÍNÓJÁTÉK"
+
+msgid "SELECT: Jump/Start"
+msgstr "SELECT: Ugrás/Ind"
+
+msgid "DOWN: Duck"
+msgstr "LE: Bukj"
+
+msgid "Avoid obstacles!"
+msgstr "Kerüld az akad.!"
+
+msgid "SELECT TO RETRY"
+msgstr "SELECT: ÚJRA"
+
+msgid "NEW HIGH SCORE!"
+msgstr "ÚJ CSÚCS!"
+
+msgid "** PRESS SELECT TO START **"
+msgstr "** NYOMD A SELECTET **"
+
+msgid "Health: "
+msgstr "Élet: "
+
+msgid "Kills: "
+msgstr "Ölt: "
+
+msgid "Ammo: "
+msgstr "Lőv: "
+
+msgid "Standard"
+msgstr "Szabvány"
+
+msgid "User Location"
+msgstr "Felh. pozíció"
+
+msgid "User"
+msgstr "Felh"
+
+msgid "Spare"
+msgstr "Pótt."
+
+msgid "Exernal"
+msgstr "Külső"
+
+msgid "Internal"
+msgstr "Belső"
+
+msgid "Real"
+msgstr "Éles"
+
+msgid "Main loc. dev."
+msgstr "Fő hely. eszk."
+
+msgid "Aux loc. dev."
+msgstr "Táv hely eszk"
+
+msgid "No data"
+msgstr "Nincs"
+
+msgid "Detail"
+msgstr "Rész."
+
+msgid "START"
+msgstr "INDÍT"
+
+msgid "STOP"
+msgstr "ÁLLJ"
+
+msgid "Self test"
+msgstr "Önteszt"
+
+msgid "Source:"
+msgstr "Forrás:"
+
+msgid "Locator:"
+msgstr "Helyadó:"
+
+msgid "Set pos."
+msgstr "Pozíció"
+
+msgid "Manual (Editor)"
+msgstr "Kézi (szerk.)"
+
+msgid "Resend every"
+msgstr "Ismét"
+
+msgid "AM signal"
+msgstr "AM jel"
+
+msgid "Send on change"
+msgstr "Válts: küld"
+
+msgid "Consumpt"
+msgstr "Fogy."
+
+msgid "Found I2C devices:"
+msgstr "I2C eszközök:"
+
+msgid "No I2C devs found."
+msgstr "Nincs I2C eszköz."
+
+msgid "Found ext module."
+msgstr "Külső modul kész."
+
+msgid "Connect a compatible module..."
+msgstr "Csatlakoztass modult..."
+
+msgid "No signal"
+msgstr "Nincs jel"
+
+msgid "Bad capcode"
+msgstr "Hibás kód"
+
+msgid "Bad message"
+msgstr "Hibás szöv."
+
+msgid "Invalid"
+msgstr "Hibás"
+
+msgid "Short addr"
+msgstr "Rövid cím"
+
+msgid "Operator msg"
+msgstr "Üzemelt. üz."
+
+msgid "Network addr"
+msgstr "Hálózat cím"
+
+msgid "Info service"
+msgstr "Info szolg."
+
+msgid "Long addr"
+msgstr "Hossz cím"
+
+msgid "Message:"
+msgstr "Üzenet:"
+
+msgid "Alphanumeric "
+msgstr "Alfanum. "
+
+msgid "Numeric      "
+msgstr "Számok       "
+
+msgid "Short/tone   "
+msgstr "Rövid/hang   "
+
+msgid "Short numeric"
+msgstr "Rövid szám"
+
+msgid "Set message"
+msgstr "Üzenet ír"
+
+msgid "Set params"
+msgstr "Param. be"
+
+msgid "File: "
+msgstr "Fájl: "
+
+msgid "File: -"
+msgstr "Fájl: -"
+
+msgid "Select slot"
+msgstr "Válassz rés"
+
+msgid "MODE:"
+msgstr "MÓD:"
+
+msgid "Font Viewer"
+msgstr "Betűnéző"
+
+msgid "SCANNING"
+msgstr "KERESÉS"
+
+msgid "CHECKING"
+msgstr "VIZSGÁL"
+
+msgid "FREQ FOUND"
+msgstr "FREK KÉSZ"
+
+msgid "AutoScan"
+msgstr "AutoKer."
+
+msgid "SCANNING FOR FREQS"
+msgstr "FREKV. KERESÉSE"
+
+msgid "Waiting for FPV FREQ"
+msgstr "FPV FREKV VÁRÁSA"
+
+msgid "LAST "
+msgstr "UTOL "
+
+msgid "HEARD"
+msgstr "HALL"
+
+msgid "Grid"
+msgstr "Rács"
+
+msgid "Distance"
+msgstr "Távolság"
+
+msgid "Bearing"
+msgstr "Irány"
+
+msgid "Freq"
+msgstr "Frek"
+
+msgid "Station"
+msgstr "Állomás"
+
+msgid "Searching"
+msgstr "Keresés"
+
+msgid "Heard, no decode"
+msgstr "Hallva, nem dek."
+
+msgid "Syncing"
+msgstr "Szink."
+
+msgid "Locked"
+msgstr "Zárva"
+
+msgid "Best: "
+msgstr "Jobb: "
+
+msgid "Press SELECT"
+msgstr "SELECT nyomd"
+
+msgid "to restart"
+msgstr "az újrahoz"
+
+msgid "YOU WON!"
+msgstr "NYERTÉL!"
+
+msgid "Hard Reset"
+msgstr "Alapállít"
+
+msgid "Erase sel."
+msgstr "Törl. kiv."
+
+msgid "Settings file:"
+msgstr "Beáll. fájl:"
+
+msgid "Bad apps:"
+msgstr "Hib. app:"
+
+msgid "P.mem reset"
+msgstr "T.mem alap"
+
+msgid "Please wait..."
+msgstr "Várj..."
+
+msgid "Jam freq too much."
+msgstr "Túl sok zavarás."
+
+msgid "PAUSED"
+msgstr "ÁLLVA"
+
+msgid "Can't open."
+msgstr "Nem nyitja"
+
+msgid "Nothing to save"
+msgstr "Nincs mit ment."
+
+msgid "Create fail."
+msgstr "Nem sikerült"
+
+msgid "Saved: "
+msgstr "Ment: "
+
+msgid "No more."
+msgstr "Se több."
+
+msgid "Are you sure?"
+msgstr "Biztos vagy?"
+
+msgid "Add freq or load list"
+msgstr "Adj frek. vagy listát"
+
+msgid "Gain:"
+msgstr "Erő:"
+
+msgid "Jammer"
+msgstr "Zavaró"
+
+msgid "No range enabled."
+msgstr "Nincs eng. sáv."
+
+msgid "Range 1"
+msgstr "Sáv 1"
+
+msgid "Range 2"
+msgstr "Sáv 2"
+
+msgid "Range 3"
+msgstr "Sáv 3"
+
+msgid "Sleep:"
+msgstr "Alvás:"
+
+msgid "Noise"
+msgstr "Zaj"
+
+msgid "Enable range"
+msgstr "Sáv engedve"
+
+msgid "Load range"
+msgstr "Sáv betölt"
+
+msgid "Center"
+msgstr "Közép"
+
+msgid "Width"
+msgstr "Szél."
+
+msgid "Serial:"
+msgstr "Szám:"
+
+msgid "Counter:"
+msgstr "Számol:"
+
+msgid "Button:"
+msgstr "Gomb:"
+
+msgid "Payload:"
+msgstr "Adat:"
+
+msgid "Make:"
+msgstr "Gyár:"
+
+msgid "Command:"
+msgstr "Parancs:"
+
+msgid "Checksum is fixed just"
+msgstr "Az ellenőrzőösszeg fix"
+
+msgid "before transmission."
+msgstr "adás előtt rögzül."
+
+msgid "Lock"
+msgstr "Zár"
+
+msgid "Unlock"
+msgstr "Nyit"
+
+msgid "Panic"
+msgstr "Pánik"
+
+msgid "Transmitting"
+msgstr "Küldés"
+
+msgid "Connected"
+msgstr "Kapcsolva"
+
+msgid "Disconnected"
+msgstr "Nincs kapcs."
+
+msgid "Level"
+msgstr "Szint"
+
+msgid "audio off"
+msgstr "hang ki"
+
+msgid "audio on"
+msgstr "hang be"
+
+msgid "Set nickname:"
+msgstr "Becenév:"
+
+msgid "Set team:"
+msgstr "Csapat:"
+
+msgid "Broadcast nickname:"
+msgstr "Becenév közlése:"
+
+msgid "Start:"
+msgstr "Indít:"
+
+msgid "Gameover:"
+msgstr "Vége:"
+
+msgid "Config:"
+msgstr "Beáll.:"
+
+msgid "Touche:"
+msgstr "Érint.:"
+
+msgid "Set nickname"
+msgstr "Becenévadás"
+
+msgid "Set team"
+msgstr "Csapatba"
+
+msgid "Brdcst nick"
+msgstr "Nick közl."
+
+msgid "Game over"
+msgstr "Vége van"
+
+msgid "Set vest"
+msgstr "Mellény"
+
+msgid "All ch."
+msgstr "Minden"
+
+msgid "Heartbeat"
+msgstr "Életjel"
+
+msgid "Temperature"
+msgstr "Hőfok"
+
+msgid "Done!"
+msgstr "Kész!"
+
+msgid "Message"
+msgstr "Üzenet"
+
+msgid "Metronome"
+msgstr "Metronóm"
+
+msgid "Input BPM"
+msgstr "BPM beír"
+
+msgid "Tap BPM"
+msgstr "Kopogj"
+
+msgid "Apply"
+msgstr "Alk."
+
+msgid "Accent Beep Tune:"
+msgstr "Hangsúly hang:"
+
+msgid "Unaccent Beep Tune:"
+msgstr "Gyenge ütem hang:"
+
+msgid "Rhythm:"
+msgstr "Ritmus:"
+
+msgid "Beep Flash Duration:"
+msgstr "Jelzés hossza:"
+
+msgid "Tap Tempo"
+msgstr "Üt. tempó"
+
+msgid "Freq:"
+msgstr "Frek:"
+
+msgid "\nMessage:"
+msgstr "\nÜzenet:"
+
+msgid "clipping"
+msgstr "levágás"
+
+msgid "Last seq.:"
+msgstr "Utolsó #:"
+
+msgid "Invalid input"
+msgstr "Hibás beadás"
+
+msgid "Please enter digits only"
+msgstr "Csak számokat adj meg"
+
+msgid "wait"
+msgstr "várj"
+
+msgid "Modulation:"
+msgstr "Moduláció:"
+
+msgid "Loop:"
+msgstr "Ism.:"
+
+msgid "TX will last"
+msgstr "Adás ennyi"
+
+msgid "Off"
+msgstr "Ki"
+
+msgid "5 sec"
+msgstr "5 mp"
+
+msgid "10 sec"
+msgstr "10 mp"
+
+msgid "30 sec"
+msgstr "30 mp"
+
+msgid "Manual trans."
+msgstr "Kézi adás"
+
+msgid "Call sign"
+msgstr "Hívójel"
+
+msgid "loop"
+msgstr "ism."
+
+msgid "Wait time: "
+msgstr "Várakozás: "
+
+msgid "Last seq:"
+msgstr "Utolsó #:"
+
+msgid "Sent Message:"
+msgstr "Küldött üz.:"
+
+msgid "Synced."
+msgstr "Szinkr."
+
+msgid "Image arriving."
+msgstr "Kép érkezik."
+
+msgid "Waiting for signal."
+msgstr "Jelre várunk."
+
+msgid "Save WAV too"
+msgstr "WAV is ments"
+
+msgid "OOKEditor"
+msgstr "OOKszerk."
+
+msgid "Loaded: "
+msgstr "Betölt: "
+
+msgid "Primary Step"
+msgstr "Fő lépés"
+
+msgid "Secondary Step"
+msgstr "Más. lépés"
+
+msgid "Start Position:"
+msgstr "Kezdő pozíció:"
+
+msgid "Stop Position:"
+msgstr "Záró pozíció:"
+
+msgid "Encoder Type:"
+msgstr "Kódoló típ.:"
+
+msgid "Input Start Pos"
+msgstr "Kezdő poz. be"
+
+msgid "Input Stop Pos"
+msgstr "Záró poz. be"
+
+msgid "PlaylistEdit"
+msgstr "Lista szerk"
+
+msgid "open file"
+msgstr "fájl nyit"
+
+msgid "Highlight an entry"
+msgstr "Válassz egy elemet"
+
+msgid "No entry"
+msgstr "Üres"
+
+msgid "No playlist file loaded"
+msgstr "Nincs betöltve lista"
+
+msgid "List is empty"
+msgstr "A lista üres"
+
+msgid "empty"
+msgstr "üres"
+
+msgid "Browse"
+msgstr "Tallóz"
+
+msgid "Input Delay"
+msgstr "Késl. beír"
+
+msgid "New"
+msgstr "Új"
+
+msgid "Open a PPL file"
+msgstr "Nyiss PPL fájlt"
+
+msgid "Open PPL"
+msgstr "PPL nyit"
+
+msgid "Edit Item"
+msgstr "Elemszerk"
+
+msgid "Ins. After"
+msgstr "Besz. után"
+
+msgid "Save PPL"
+msgstr "PPL ment"
+
+msgid "Bad address"
+msgstr "Hibás cím"
+
+msgid "Address only"
+msgstr "Csak cím"
+
+msgid "Numeric only"
+msgstr "Csak szám"
+
+msgid "Alphanumeric"
+msgstr "Alfanum."
+
+msgid "Address:"
+msgstr "Cím:"
+
+msgid "Function:"
+msgstr "Funkció:"
+
+msgid "Polarity:"
+msgstr "Polarit.:"
+
+msgid "Zoom: "
+msgstr "Nagy: "
+
+msgid "Shift: "
+msgstr "Eltol: "
+
+msgid "wait seeds buffer full"
+msgstr "várj, a puffer tele"
+
+msgid "then press generate"
+msgstr "majd nyomd: generál"
+
+msgid "generate failed,"
+msgstr "nem sikerült,"
+
+msgid "select at least 1 type"
+msgstr "válassz 1 típust"
+
+msgid "digits:"
+msgstr "számok:"
+
+msgid "method:"
+msgstr "mód:"
+
+msgid "Show seed"
+msgstr "Mag mutat"
+
+msgid "Auto send"
+msgstr "Auto küld"
+
+msgid "Send pwd"
+msgstr "Küld jsz"
+
+msgid "Generate"
+msgstr "Generál"
+
+msgid "Document"
+msgstr "Dokum."
+
+msgid "Radio Text:"
+msgstr "Rádiószöv.:"
+
+msgid "Delete?"
+msgstr "Törlöm?"
+
+msgid "    Delete this button?"
+msgstr "    Töröljem a gombot?"
+
+msgid "Couldn't make new remote file."
+msgstr "Nem jött létre az új fájl."
+
+msgid " already exists"
+msgstr " már létezik"
+
+msgid "Bad capture file."
+msgstr "Hibás felv. fájl."
+
+msgid "Edit Button"
+msgstr "Gomb szerk."
+
+msgid "Name:"
+msgstr "Név:"
+
+msgid "Icon:"
+msgstr "Ikon:"
+
+msgid "FG Color:"
+msgstr "FG szín:"
+
+msgid "BG Color:"
+msgstr "BG szín:"
+
+msgid "Button preview"
+msgstr "Gomb előnézet"
+
+msgid "Shift:"
+msgstr "Eltol:"
+
+msgid "Scanner"
+msgstr "Keresgél"
+
+msgid "FORWARD"
+msgstr "ELŐRE"
+
+msgid "SEARCHING..."
+msgstr "KERESÉS..."
+
+msgid "SRCH START"
+msgstr "KERES KEZD"
+
+msgid "SEARCH END"
+msgstr "KERES VÉGE"
+
+msgid "SWITCH"
+msgstr "VÁLTÁS"
+
+msgid "ADD FQ"
+msgstr "FREK+"
+
+msgid "DEL FQ"
+msgstr "FREK-"
+
+msgid "Wipe SD card"
+msgstr "SD törlése"
+
+msgid "Warning !"
+msgstr "Vigyázz!"
+
+msgid "Wipe FAT of SD card?"
+msgstr "Töröljem az SD-t?"
+
+msgid "Wipe SD Card"
+msgstr "SD törlés"
+
+msgid "Working..."
+msgstr "Munka..."
+
+msgid "Invalid rolling/fixed code"
+msgstr "Hibás kód (roll/fix)"
+
+msgid "Fixed:"
+msgstr "Fix:"
+
+msgid "Rolling:"
+msgstr "Gördülő:"
+
+msgid "Learn"
+msgstr "Tanul"
+
+msgid "Autosave"
+msgstr "Automent"
+
+msgid "Required WAV files found"
+msgstr "Megvan a kellő WAV"
+
+msgid "Missing required WAV files"
+msgstr "Hiányzik a kellő WAV"
+
+msgid "Stop after"
+msgstr "Megáll"
+
+msgid "Pseudo Noise"
+msgstr "Pszeudózaj"
+
+msgid "Shape:"
+msgstr "Alak:"
+
+msgid "MODE: SINGLE"
+msgstr "MÓD: EGYES"
+
+msgid "Target"
+msgstr "Cél"
+
+msgid "Freqs"
+msgstr "Frekv"
+
+msgid "RECORDING!"
+msgstr "FELVESZ!"
+
+msgid "SD ERROR"
+msgstr "SD HIBA"
+
+msgid "HUNTING..."
+msgstr "KERESÉS..."
+
+msgid "IDLE"
+msgstr "ÜRES"
+
+msgid "Restart HUNT after change"
+msgstr "Újrakezd váltásnál"
+
+msgid "LOAD FILE"
+msgstr "FÁJL BE"
+
+msgid "CLEAR"
+msgstr "TÖRL"
+
+msgid "Energy Threshold:"
+msgstr "Energia küszöb:"
+
+msgid "Snake"
+msgstr "Kígyó"
+
+msgid "USE THE D-PAD TO MOVE"
+msgstr "HASZNÁLD A D-PADOT"
+
+msgid "EAT THE RED SQUARES TO GROW"
+msgstr "EDD A PIROS NÉGYZETET"
+
+msgid "DON'T HIT THE WALLS OR SELF"
+msgstr "NE ÜTKÖZZ FALNAK SE"
+
+msgid "PRESS SELECT TO RESTART"
+msgstr "NYOMD A SELECTET ÚJRA"
+
+msgid "Page: "
+msgstr "Old.: "
+
+msgid "Empty directory !"
+msgstr "Üres mappa !"
+
+msgid " ROTARY: MOVE SHIP"
+msgstr " ROTARY: HAJÓ MOZD"
+
+msgid " SELECT: FIRE"
+msgstr " SELECT: TŰZ"
+
+msgid " DEFEND EARTH!"
+msgstr " VÉDD A FÖLDET"
+
+msgid "TOP ROW = 30 PTS"
+msgstr "FELSŐ SOR = 30 P"
+
+msgid "MID ROW = 20 PTS"
+msgstr "KÖZÉP SOR = 20 P"
+
+msgid "BOT ROW = 10 PTS"
+msgstr "ALSÓ SOR = 10 P"
+
+msgid "HIGH SCORE:"
+msgstr "LEGJOBB:"
+
+msgid "Image"
+msgstr "Kép"
+
+msgid "Load Image ..."
+msgstr "Kép betölt ..."
+
+msgid "Spectrum"
+msgstr "Spektrum"
+
+msgid "Avg count"
+msgstr "Átl. szám"
+
+msgid "Display line"
+msgstr "Kijelző sor"
+
+msgid "Spectrum Analyzer"
+msgstr "Spektrum elemző"
+
+msgid "Average"
+msgstr "Átlag"
+
+msgid "Upper sideband"
+msgstr "Felső oldalsáv"
+
+msgid "Both sidebands"
+msgstr "Két oldalsáv"
+
+msgid "Start"
+msgstr "Indít"
+
+msgid "Stop"
+msgstr "Állj"
+
+msgid "Scale"
+msgstr "Skála"
+
+msgid "Window"
+msgstr "Ablak"
+
+msgid "No files"
+msgstr "Üres"
+
+msgid "File:"
+msgstr "Fájl:"
+
+msgid "Stopwatch"
+msgstr "Stopper"
+
+msgid "LAP"
+msgstr "KÖR"
+
+msgid "TOTAL:"
+msgstr "ÖSSZ:"
+
+msgid "LAP:"
+msgstr "KÖR:"
+
+msgid "EXIT"
+msgstr "VÉGE"
+
+msgid "UNLOCK"
+msgstr "NYIT"
+
+msgid "LOCK"
+msgstr "ZÁR"
+
+msgid "PANIC"
+msgstr "PÁNIK"
+
+msgid "Encrypted"
+msgstr "Titkos"
+
+msgid "Rise"
+msgstr "Fel"
+
+msgid "Fall"
+msgstr "Le"
+
+msgid "Saved"
+msgstr "Kész"
+
+msgid "Temperature:"
+msgstr "Hőmérséklet:"
+
+msgid "Count:"
+msgstr "Szám:"
+
+msgid "Unknown signal type"
+msgstr "Ismeretlen jeltípus"
+
+msgid "STOP TX"
+msgstr "TX ÁLLJ"
+
+msgid "START TX"
+msgstr "TX INDUL"
+
+msgid "Transmission complete"
+msgstr "Az adás befejeződött"
+
+msgid "Pressure"
+msgstr "Nyomás"
+
+msgid "Type not TX-supported"
+msgstr "Típus nem TX-képes"
+
+msgid "Error reading file"
+msgstr "Olvasási hiba"
+
+msgid "Error opening file"
+msgstr "Megnyitási hiba"
+
+msgid "Error saving file"
+msgstr "Mentési hiba"
+
+msgid "Load"
+msgstr "Tölt"
+
+msgid "Tuner"
+msgstr "Hangoló"
+
+msgid "Instrument:"
+msgstr "Hangszer:"
+
+msgid "Note:"
+msgstr "Hang:"
+
+msgid "Note Frequency:"
+msgstr "Hang frekv.:"
+
+msgid "Note Octave Shift:"
+msgstr "Oktáv eltolás:"
+
+msgid "Guitar"
+msgstr "Gitár"
+
+msgid "Violin"
+msgstr "Hegedű"
+
+msgid "Pitch Fork"
+msgstr "Hangvilla"
+
+msgid "Stopped."
+msgstr "Leállt."
+
+msgid "Done."
+msgstr "Kész."
+
+msgid "Custom"
+msgstr "Egyéni"
+
+msgid "Timing:"
+msgstr "Idő:"
+
+msgid "Slot: "
+msgstr "Hely: "
+
+msgid "Running"
+msgstr "Fut"
+
+msgid "Idle"
+msgstr "Üres"
+
+msgid "Status:"
+msgstr "Áll.:"
+
+msgid "Decoder:"
+msgstr "Dekód.:"
+
+msgid "Calibration:"
+msgstr "Kalibráció:"
+
+msgid "Pending"
+msgstr "Függő"
+
+msgid "Ident:"
+msgstr "Azon.:"
+
+msgid "No GeoTagged captures found"
+msgstr "Nincs GPS-es felvétel"
+
+msgid "No profile file loaded"
+msgstr "Nincs betöltve profil"
+
+msgid "write failed"
+msgstr "Nem sikerült"
+
+msgid "create file err"
+msgstr "létrehozás hiba"
+
+msgid "Color Picker"
+msgstr "Színválasztó"
+
+msgid "Blue"
+msgstr "Kék"
+
+msgid "Title:"
+msgstr "Cím:"
+
+msgid "Duration:"
+msgstr "Időtart.:"
+
+msgid "Cursor A:"
+msgstr "Kurzor A:"
+
+msgid "Cursor B:"
+msgstr "Kurzor B:"
+
+msgid "Gas detector"
+msgstr "Gázérzékelő"
+
+msgid "Breaker (electricity)"
+msgstr "Megszakító (áram)"
+
+msgid "Valve (gas/water)"
+msgstr "Szelep (gáz/víz)"
+
+msgid "Customer unit (display)"
+msgstr "Ügyfélegység (kijelző)"
+
+msgid "Waste water"
+msgstr "Szennyvíz"
+
+msgid "Garbage"
+msgstr "Szemét"
+
+msgid "Radio converter"
+msgstr "Rádió konverter"
+
+msgid "Heat (volumetric)"
+msgstr "Hő (térfogat)"
+
+msgid "Heat (compact)"
+msgstr "Hő (kompakt)"
+
+msgid "Electricity"
+msgstr "Áram"
+
+msgid "Gas"
+msgstr "Gáz"
+
+msgid "Heat (out)"
+msgstr "Hő (ki)"
+
+msgid "Steam"
+msgstr "Gőz"
+
+msgid "Hot water"
+msgstr "Meleg víz"
+
+msgid "Water"
+msgstr "Víz"
+
+msgid "Heat cost allocator"
+msgstr "Hőköltség mérő"
+
+msgid "Compressed air"
+msgstr "Sűrített lev."
+
+msgid "Cooling (out)"
+msgstr "Hűtés (ki)"
+
+msgid "Cooling (in)"
+msgstr "Hűtés (be)"
+
+msgid "Heat (in)"
+msgstr "Hő (be)"
+
+msgid "Heat/cooling"
+msgstr "Hő/hűtés"
+
+msgid "Unknown medium"
+msgstr "Ism. közeg"
+
+msgid "Cold water"
+msgstr "Hideg víz"
+
+msgid "Dual water"
+msgstr "Dupla víz"
+
+msgid "Smoke detector"
+msgstr "Füstérzékelő"
+
+msgid "Room sensor"
+msgstr "Szoba érz."
+
+msgid "disk error"
+msgstr "lemezhiba"
+
+msgid "SD card not ready"
+msgstr "az SD nem kész"
+
+msgid "invalid name"
+msgstr "hibás név"
+
+msgid "denied"
+msgstr "tiltva"
+
+msgid "timeout"
+msgstr "lejárt"
+
+msgid "locked"
+msgstr "zárolt"
+
+msgid "disk full"
+msgstr "tele van"
+
+msgid "Frequency"
+msgstr "Frekv."
+
+msgid "Longitude"
+msgstr "Hosszúság"
+
+msgid "Direction"
+msgstr "Irány"
+
+msgid "Can't load BMP"
+msgstr "BMP hiba"
+
+msgid "< PREV"
+msgstr "< ELŐZ"
+
+msgid "NEXT >"
+msgstr "KÖV. >"
+
+msgid "Empty Category"
+msgstr "Üres kategória"
+
+msgid "Map view"
+msgstr "Térkép"
+
+msgid "QR code"
+msgstr "QR kód"
+
+msgid "Save MHz"
+msgstr "Ment MHz"
+
+msgid "Done MHz"
+msgstr "Kész MHz"
+
+msgid "Text entry"
+msgstr "Szövegbeír"
+
+msgid "Error"
+msgstr "Hiba"
+
+msgid "Unable to download app."
+msgstr "Nem sikerült letölteni"
+
+msgid "Unable to run downloaded app."
+msgstr "Nem futtatható az app"
+
+msgid "Receive"
+msgstr "Vétel"
+
+msgid "Transmit"
+msgstr "Adás"
+
+msgid "Transceiver"
+msgstr "Adóvevő"
+
+msgid "Capture"
+msgstr "Felvétel"
+
+msgid "Replay"
+msgstr "Lejátszás"
+
+msgid "Utilities"
+msgstr "Eszközök"
+
+msgid "Games"
+msgstr "Játékok"
+
+msgid "Settings"
+msgstr "Beáll."
+
+msgid "Audio"
+msgstr "Hang"
+
+msgid "Analog TV"
+msgstr "Analóg TV"
+
+msgid "Search"
+msgstr "Keresés"
+
+msgid "Weather"
+msgstr "Időjárás"
+
+msgid "Mic"
+msgstr "Mikrofon"
+
+msgid "File Manager"
+msgstr "Fájlkezelő"
+
+msgid "Freq. Manager"
+msgstr "Frek. kezelő"
+
+msgid "IQ Trim"
+msgstr "IQ vágás"
+
+msgid "Notepad"
+msgstr "Jegyzet"
+
+msgid "Debug"
+msgstr "Hibakeresés"
+
+msgid "Flash Utility"
+msgstr "Flash eszköz"
+
+msgid "No matching app found."
+msgstr "Nincs találat app."
+
+msgid "Stealth"
+msgstr "Rejtett"
+
+msgid "CHARGING"
+msgstr "TÖLTÉS"
+
+msgid "Bias voltage"
+msgstr "Táp.fesz."
+
+msgid "Notice"
+msgstr "Infó"
+
+msgid "Not Yet Implemented"
+msgstr "Még nincs kész"
+
+msgid "Bummer"
+msgstr "Pech"
+
+msgid "Cycles"
+msgstr "Ciklus"
+
+msgid "TIMED OUT"
+msgstr "LEJÁRT"
+
+msgid "Resume"
+msgstr "Folyt."
+
+msgid "Show QR"
+msgstr "QR kód"
+
+msgid "Open File"
+msgstr "Fájl nyit"
+
+msgid "Save File"
+msgstr "Fájl ment"

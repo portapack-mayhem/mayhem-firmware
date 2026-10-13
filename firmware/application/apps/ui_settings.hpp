@@ -970,6 +970,37 @@ class SetMenuColorView : public View {
     };
 };
 
+class SetLanguageView : public View {
+   public:
+    SetLanguageView(NavigationView& nav);
+
+    void focus() override;
+
+    std::string title() const override { return "Language"; };
+
+   private:
+    std::vector<std::string> pack_files{};  // index 0 is English
+
+    Labels labels{
+        {{1 * 8, 1 * 16}, "Select a language.", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 2 * 16}, "Restart PP to fully apply!", Theme::getInstance()->fg_light->foreground}};
+
+    OptionsField options{
+        {UI_POS_X(0), 4 * 16},
+        (size_t)(screen_width / 8),
+        {},
+        true};
+
+    Button button_save{
+        {UI_POS_X_CENTER(12) - UI_POS_WIDTH(8), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), UI_POS_HEIGHT(2)},
+        "Save"};
+
+    Button button_cancel{
+        {UI_POS_X_CENTER(12) + UI_POS_WIDTH(8), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), UI_POS_HEIGHT(2)},
+        "Cancel",
+    };
+};
+
 class SetThemeView : public View {
    public:
     SetThemeView(NavigationView& nav);

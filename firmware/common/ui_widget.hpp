@@ -256,6 +256,8 @@ class Labels : public Widget {
     void getWidgetName(std::string& result) override;
 
    private:
+    void translate_labels();
+
     std::vector<Label> labels_;
 };
 

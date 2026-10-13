@@ -44,6 +44,7 @@ extern const std::filesystem::path remotes_dir;
 extern const std::filesystem::path repeat_rec_path;
 extern const std::filesystem::path samples_dir;
 extern const std::filesystem::path screenshots_dir;
+extern const std::filesystem::path i18n_dir;
 extern const std::filesystem::path settings_dir;
 extern const std::filesystem::path spectrum_dir;
 extern const std::filesystem::path splash_dir;
