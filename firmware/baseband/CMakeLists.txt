@@ -677,6 +677,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PTST test)
 
+### RF-independent audio playback experiment
+set(MODE_CPPSRC
+    proc_audio_playback.cpp
+    audio_playback_output.cpp
+)
+DeclareTargets(PAPL audio_playback)
+
 ### Audio Beep
 
 set(MODE_CPPSRC

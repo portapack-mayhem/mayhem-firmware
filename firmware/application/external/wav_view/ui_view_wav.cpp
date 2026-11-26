@@ -22,337 +22,183 @@
  */
 
 #include "ui_view_wav.hpp"
-#include "ui_fileman.hpp"
 #include "audio.hpp"
 #include "baseband_api.hpp"
-#include "radio.hpp"
+#include "portapack.hpp"
+#include "portapack_shared_memory.hpp"
 #include "string_format.hpp"
 
 using namespace portapack;
-using namespace ui;
-
 namespace ui::external_app::view_wav {
 
-void ViewWavView::update_scale(int32_t new_scale) {
-    scale = new_scale;
-    ns_per_pixel = (1000000000UL / wav_reader->sample_rate()) * scale;
-    refresh_waveform();
-    refresh_measurements();
+ViewWavView::ViewWavView(NavigationView&) {
+    add_children({&labels_, &status_, &stage_, &reason_, &elapsed_, &config_before_,
+                  &bits_before_, &config_fault_, &bits_fault_, &dao_, &state_, &i2s_,
+                  &counts_, &errors_, &timing_, &button_play_, &field_volume_});
+    button_play_.on_select = [this](Button&) {
+        if (active_)
+            stop(StopReason::User);
+        else
+            start();
+    };
+}
+ViewWavView::~ViewWavView() {
+    stop(StopReason::Exit);
+}
+void ViewWavView::focus() {
+    button_play_.focus();
 }
 
-void ViewWavView::refresh_waveform() {
-    // NB: We can't read from the file to update the waveform when playback is in progress, so defer til playback done.
-    // (This only happens if the user messes with position or scale fields while playback is occurring)
-    if (playback_in_progress) {
-        waveform_update_needed = true;
-        return;
-    }
-
-    uint8_t bits_per_sample = wav_reader->bits_per_sample();
-
-    for (size_t i = 0; i < screen_width; i++) {
-        wav_reader->data_seek(position + (i * scale));
-        if (bits_per_sample == 8) {
-            uint8_t sample;
-            wav_reader->read(&sample, 1);
-            waveform_buffer[i] = (sample - 0x80) * 256;
-        } else {
-            wav_reader->read(&waveform_buffer.data()[i], 2);
-        }
-    }
-
-    waveform.set_dirty();
-
-    // Window
-    uint64_t w_start = (position * screen_width) / wav_reader->sample_count();
-    uint64_t w_width = (scale * screen_width) / (wav_reader->sample_count() / screen_width);
-    display.fill_rectangle({0, 10 * 16 + 1, screen_width, 16}, Theme::getInstance()->bg_darkest->background);
-    display.fill_rectangle({(Coord)w_start, 21 * 8, (Dim)w_width + 1, 8}, Theme::getInstance()->bg_darkest->foreground);
-    display.draw_line({0, 10 * 16 + 1}, {(Coord)w_start, 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
-    display.draw_line({screen_width - 1, 10 * 16 + 1}, {(Coord)(w_start + w_width), 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
-}
-
-void ViewWavView::refresh_measurements() {
-    uint64_t span_ns = ns_per_pixel * abs(field_cursor_b.value() - field_cursor_a.value());
-
-    if (span_ns)
-        text_delta.set(unit_auto_scale(span_ns, 0, 3) + "s (" + to_string_dec_uint(1000000000UL / span_ns) + "Hz)");
-    else
-        text_delta.set("0us ?Hz");
-}
-
-void ViewWavView::paint(Painter& painter) {
-    // Waveform limits
-    painter.draw_hline({0, 6 * 16 - 1}, screen_width, Theme::getInstance()->bg_medium->background);
-    painter.draw_hline({0, 10 * 16}, screen_width, Theme::getInstance()->bg_medium->background);
-
-    // Overall amplitude view, 0~127 to 0~255 color index
-    for (size_t i = 0; i < screen_width; i++)
-        painter.draw_vline({(Coord)i, 11 * 16}, 8, spectrum_rgb2_lut[amplitude_buffer[i] << 1]);
-}
-
-void ViewWavView::on_pos_time_changed() {
-    position = (uint64_t)((field_pos_seconds.value() * 1000) + field_pos_milliseconds.value()) * wav_reader->sample_rate() / 1000;
-    field_pos_milliseconds.set_range(0, ((uint32_t)field_pos_seconds.value() == wav_reader->ms_duration() / 1000) ? wav_reader->ms_duration() % 1000 : 999);
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_samples.set_value(position);
-        updating_position = false;
-    }
-    refresh_waveform();
-}
-
-void ViewWavView::on_pos_sample_changed() {
-    position = field_pos_samples.value();
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_seconds.set_value(field_pos_samples.value() / wav_reader->sample_rate());
-        field_pos_milliseconds.set_value((field_pos_samples.value() * 1000ull / wav_reader->sample_rate()) % 1000);
-        updating_position = false;
-    }
-    refresh_waveform();
-}
-
-void ViewWavView::load_wav(std::filesystem::path file_path) {
-    uint32_t average;
-
-    wav_file_path = file_path;
-
-    text_filename.set(file_path.filename().string());
-    auto ms_duration = wav_reader->ms_duration();
-    text_duration.set(unit_auto_scale(ms_duration, 2, 3) + "s");
-
-    wav_reader->rewind();
-
-    text_samplerate.set(to_string_dec_uint(wav_reader->sample_rate()) + "Hz");
-    text_bits_per_sample.set(to_string_dec_uint(wav_reader->bits_per_sample(), 2));
-    text_title.set(wav_reader->title());
-
-    // Fill amplitude buffer, world's worst downsampling
-    uint64_t skip = wav_reader->sample_count() / (screen_width * subsampling_factor);
-    uint8_t bits_per_sample = wav_reader->bits_per_sample();
-
-    for (size_t i = 0; i < screen_width; i++) {
-        average = 0;
-
-        for (size_t s = 0; s < subsampling_factor; s++) {
-            wav_reader->data_seek(((i * subsampling_factor) + s) * skip);
-            if (bits_per_sample == 8) {
-                uint8_t sample;
-                wav_reader->read(&sample, 1);
-                average += sample / 2;
-            } else {
-                int16_t sample;
-                wav_reader->read(&sample, 2);
-                average += (abs(sample) >> 8);
-            }
-        }
-
-        amplitude_buffer[i] = average / subsampling_factor;
-    }
-
-    reset_controls();
-    update_scale(1);
-}
-
-void ViewWavView::reset_controls() {
-    field_scale.set_value(1);
-    field_pos_seconds.set_value(0);
-    field_pos_samples.set_value(0);
-    field_cursor_a.set_value(0);
-    field_cursor_b.set_value(0);
-    field_pos_seconds.set_range(0, wav_reader->ms_duration() / 1000);
-    field_pos_milliseconds.set_range(0, (wav_reader->ms_duration() < 1000) ? wav_reader->ms_duration() % 1000 : 999);
-    field_pos_samples.set_range(0, wav_reader->sample_count() - 1);
-    field_scale.set_range(1, std::min(99999ul, wav_reader->sample_count() / screen_width));
-}
-
-bool ViewWavView::is_active() {
-    return (bool)replay_thread;
-}
-
-void ViewWavView::stop() {
-    if (is_active())
-        replay_thread.reset();
-
-    audio::output::stop();
-
-    button_play.set_bitmap(&bitmap_play);
-    ready_signal = false;
-    progressbar.set_value(0);
-
-    // Playback complete - now it's safe to update waveform view
-    playback_in_progress = false;
-    if (waveform_update_needed) {
-        waveform_update_needed = false;
-        refresh_waveform();
-    }
-}
-
-void ViewWavView::handle_replay_thread_done(const uint32_t return_code) {
-    stop();
-
-    if (return_code == ReplayThread::READ_ERROR)
-        file_error();
-}
-
-void ViewWavView::set_ready() {
-    ready_signal = true;
-}
-
-void ViewWavView::file_error() {
-    nav_.display_modal("Error", "File read error.");
-}
-
-void ViewWavView::start_playback() {
-    uint32_t sample_rate;
-    uint8_t bits_per_sample;
-
-    auto reader = std::make_unique<WAVFileReader>();
-
-    stop();
-
-    if (!reader->open(wav_file_path)) {
-        file_error();
-        return;
-    }
-
-    playback_in_progress = true;
-
-    button_play.set_bitmap(&bitmap_stop);
-
-    sample_rate = reader->sample_rate();
-    bits_per_sample = reader->bits_per_sample();
-
-    progressbar.set_max(reader->sample_count());
-
-    replay_thread = std::make_unique<ReplayThread>(
-        std::move(reader),
-        read_size, buffer_count,
-        &ready_signal,
-        [](uint32_t return_code) {
-            ReplayThreadDoneMessage message{return_code};
-            EventDispatcher::send_message(message);
-        });
-
-    baseband::set_audiotx_config(
-        1536000 / 20,     // Rate of sending progress updates
-        0,                // Transmit BW = 0 = not transmitting
-        0,                // Gain - unused
-        8,                // shift_bits_s16, default 8 bits - unused
-        bits_per_sample,  // bits_per_sample
-        0,                // tone key disabled
-        false,            // AM
-        false,            // DSB
-        false,            // USB
-        false             // LSB
-    );
-    baseband::set_sample_rate(sample_rate);
-    transmitter_model.set_sampling_rate(1536000);
-
+void ViewWavView::start() {
+    stop(StopReason::Restart);
+    // A new Play attempt is the only operation that clears the retained fault.
+    diagnostics_ = {};
+    first_fault_ = {};
+    first_fault_valid_ = false;
+    stop_reason_ = StopReason::None;
+    // FIX A and FIX C: physical audio and restored gain, with output stopped.
     audio::set_rate(audio::Rate::Hz_48000);
     audio::headphone::set_volume(receiver_model.headphone_volume());
-    audio::output::start();
+    previous_performance_request_ = shared_memory.request_m4_performance_counter;
+    shared_memory.request_m4_performance_counter = 1;
+    shared_memory.m4_performance_counter = 0;
+    // No RF clock setter/model enable, BasebandThread or SGPIO producer.
+    baseband::run_image(spi_flash::image_tag_audio_playback);
+    active_ = true;  // Scratch may only be read after this image's ready handshake.
+    if (snapshot() && diagnostics_.fault == 0 && diagnostics_.running) {
+        audio::output::start();
+        status_.set("Running");
+        button_play_.set_text("Stop");
+    } else {
+        status_.set("Initialization fault");
+        stop(StopReason::InitFault);
+    }
+    last_update_ = chTimeNow() - MS2ST(250);
+    update_diagnostics();
 }
 
-void ViewWavView::on_playback_progress(const uint32_t progress) {
-    progressbar.set_value(progress);
-    field_pos_samples.set_value(progress);
+void ViewWavView::stop(StopReason reason) {
+    // Preserve the initiating reason even if shutdown itself encounters a fault.
+    if (stop_reason_ == StopReason::None) stop_reason_ = reason;
+    audio::output::stop();
+    if (active_) {
+        baseband::shutdown();  // Destructor detaches IRQ notification and joins worker.
+        snapshot();            // Final stable snapshot, before another image can own it.
+        shared_memory.request_m4_performance_counter = previous_performance_request_;
+        active_ = false;
+    }
+    button_play_.set_text("Play");
+    status_.set(diagnostics_.fault ? "Fault " + to_string_dec_uint(diagnostics_.fault) : "Stopped");
 }
 
-ViewWavView::ViewWavView(
-    NavigationView& nav)
-    : nav_(nav) {
-    waveform_buffer.resize(screen_width);
-    amplitude_buffer.resize(screen_width);
-    waveform.set_length(screen_width);
-    waveform.set_data((int16_t*)waveform_buffer.data());
-    for (auto& v : waveform_buffer) v = 0;
-    for (auto& v : amplitude_buffer) v = 0;
-#if defined(HACKRF_ONE)
-    // Establish the producer clock before AudioTX starts SGPIO streaming.
-    radio::set_baseband_rate(1536000);
-#endif
-    baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
-    wav_reader = std::make_unique<WAVFileReader>();
-
-    add_children({&labels,
-                  &text_filename,
-                  &text_samplerate,
-                  &text_title,
-                  &text_duration,
-                  &text_bits_per_sample,
-                  &button_open,
-                  &button_play,
-                  &waveform,
-                  &progressbar,
-                  &field_pos_seconds,
-                  &field_pos_milliseconds,
-                  &field_pos_samples,
-                  &field_scale,
-                  &field_cursor_a,
-                  &field_cursor_b,
-                  &text_delta,
-                  &field_volume});
-
-    reset_controls();
-
-    button_open.on_select = [this, &nav](Button&) {
-        auto open_view = nav.push<FileLoadView>(".WAV");
-        open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
-            // Can't show new dialogs in an on_changed handler, so use continuation.
-            nav.set_on_pop([this, &nav, file_path]() {
-                if (!wav_reader->open(file_path)) {
-                    file_error();
-                    return;
-                }
-                if ((wav_reader->channels() != 1) || ((wav_reader->bits_per_sample() != 8) && (wav_reader->bits_per_sample() != 16))) {
-                    nav_.display_modal("Error", "Wrong format.\nWav viewer only accepts\n8 or 16-bit mono files.");
-                    return;
-                }
-                load_wav(file_path);
-                field_pos_seconds.focus();
-            });
-        };
-    };
-
-    button_play.on_select = [this, &nav](ImageButton&) {
-        if (this->is_active())
-            stop();
-        else
-            start_playback();
-    };
-
-    field_scale.on_change = [this](int32_t value) {
-        update_scale(value);
-    };
-    field_pos_seconds.on_change = [this](int32_t) {
-        on_pos_time_changed();
-    };
-    field_pos_milliseconds.on_change = [this](int32_t) {
-        on_pos_time_changed();
-    };
-    field_pos_samples.on_change = [this](int32_t) {
-        on_pos_sample_changed();
-    };
-
-    field_cursor_a.on_change = [this](int32_t v) {
-        waveform.set_cursor(0, v);
-        refresh_measurements();
-    };
-    field_cursor_b.on_change = [this](int32_t v) {
-        waveform.set_cursor(1, v);
-        refresh_measurements();
-    };
+bool ViewWavView::snapshot() {
+    static_assert(offsetof(SharedMemory, bb_data) % alignof(audio::playback::Diagnostics) == 0,
+                  "Diagnostic scratch alignment");
+    const auto& source = *reinterpret_cast<const volatile audio::playback::Diagnostics*>(shared_memory.bb_data.data);
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        const uint32_t before = source.sequence;
+        if (before & 1) continue;
+        __DMB();
+        audio::playback::Diagnostics copy{};
+        auto dst = reinterpret_cast<uint32_t*>(&copy);
+        const auto src = reinterpret_cast<const volatile uint32_t*>(&source);
+        for (size_t i = 1; i < sizeof(copy) / 4; ++i) dst[i] = src[i];
+        __DMB();
+        if (before != source.sequence) continue;
+        if (copy.magic != audio::playback::diagnostics_magic ||
+            copy.version != audio::playback::diagnostics_version || copy.bytes != sizeof(copy)) return false;
+        copy.sequence = before;
+        if (copy.fault && !first_fault_valid_) {
+            first_fault_ = copy;
+            first_fault_valid_ = true;
+        }
+        // A later cleanup snapshot must not erase or replace the original fault.
+        diagnostics_ = first_fault_valid_ ? first_fault_ : copy;
+        return true;
+    }
+    return false;
 }
 
-void ViewWavView::focus() {
-    button_open.focus();
+// Keep diagnostic string selection out of resident CSWTCH pointer tables:
+// their pointers into this relocatable external app cannot be relocated there.
+__attribute__((optimize("no-tree-switch-conversion")))
+const char*
+ViewWavView::stop_reason_name(StopReason reason) {
+    switch (reason) {
+        case StopReason::None:
+            return "None";
+        case StopReason::User:
+            return "User";
+        case StopReason::Restart:
+            return "Restart";
+        case StopReason::InitFault:
+            return "InitFault";
+        case StopReason::ObservedFault:
+            return "ObservedFault";
+        case StopReason::Exit:
+            return "Exit";
+    }
+    return "Unknown";
 }
 
-ViewWavView::~ViewWavView() {
-    stop();
-    baseband::shutdown();
+__attribute__((optimize("no-tree-switch-conversion"))) void ViewWavView::update_diagnostics() {
+    if (chTimeNow() - last_update_ < MS2ST(250)) return;
+    last_update_ = chTimeNow();
+    if (active_ && snapshot() && diagnostics_.fault) stop(StopReason::ObservedFault);
+    const auto& d = diagnostics_;
+    const auto& h = d.first_halt;
+    const char* site = "None";
+    switch (h.site) {
+        case audio::playback::HaltSite::None:
+            break;
+        case audio::playback::HaltSite::PrepareWait:
+            site = "PrepareWait";
+            break;
+        case audio::playback::HaltSite::SubmitWait:
+            site = "SubmitWait";
+            break;
+        case audio::playback::HaltSite::SubmitCopy:
+            site = "SubmitCopy";
+            break;
+        case audio::playback::HaltSite::SubmitResume:
+            site = "SubmitResume";
+            break;
+        case audio::playback::HaltSite::StopWait:
+            site = "StopWait";
+            break;
+        case audio::playback::HaltSite::ContinuousPrecheck:
+            site = "Precheck";
+            break;
+        case audio::playback::HaltSite::ContinuousPostcheck:
+            site = "Postcheck";
+            break;
+        case audio::playback::HaltSite::ContinuousCommit:
+            site = "CopyBudget";
+            break;
+    }
+    auto pair = [](uint32_t a, uint32_t b) {
+        return to_string_dec_uint(a) + "/" + to_string_dec_uint(b);
+    };
+    auto bits = [](uint32_t config) {
+        return std::string("E/H/A: ") + ((config & 1) ? "1/" : "0/") +
+               ((config & (1U << 18)) ? "1/" : "0/") + ((config & (1U << 17)) ? "1" : "0");
+    };
+    stage_.set(std::string("At: ") + site);
+    reason_.set(std::string("M0: ") + stop_reason_name(stop_reason_));
+    elapsed_.set("Cycles: " + to_string_dec_uint(h.elapsed_cycles) +
+                 " CPU: " + to_string_dec_uint(shared_memory.m4_performance_counter) + "%");
+    config_before_.set("Before: " + to_string_hex(h.config_before, 8));
+    bits_before_.set(bits(h.config_before));
+    config_fault_.set("Fault: " + to_string_hex(h.config_at_fault, 8));
+    bits_fault_.set(bits(h.config_at_fault));
+    dao_.set("DAO: " + to_string_hex(h.i2s_dao, 8));
+    state_.set("STATE: " + to_string_hex(h.i2s_state, 8));
+    i2s_.set("STOP: " + to_string_dec_uint((h.i2s_dao >> 3) & 1) +
+             " TX FIFO: " + to_string_dec_uint((h.i2s_state >> 16) & 15));
+    counts_.set("C/S: " + pair(d.completions, d.submissions));
+    errors_.set("P:" + to_string_dec_uint(d.position_rejections) +
+                " D/U:" + pair(d.missed_deadlines, d.underruns) +
+                " O/E:" + pair(d.ownership_errors, d.dma_errors));
+    timing_.set("Copy/Commit: " + pair(d.max_copy_cycles, d.max_commit_cycles));
 }
-
-} /* namespace ui::external_app::view_wav */
+}  // namespace ui::external_app::view_wav
