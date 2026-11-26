@@ -25,6 +25,7 @@
 #include "ui_fileman.hpp"
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "radio.hpp"
 #include "string_format.hpp"
 
 using namespace portapack;
@@ -249,6 +250,8 @@ void ViewWavView::start_playback() {
     baseband::set_sample_rate(sample_rate);
     transmitter_model.set_sampling_rate(1536000);
 
+    audio::set_rate(audio::Rate::Hz_48000);
+    audio::headphone::set_volume(receiver_model.headphone_volume());
     audio::output::start();
 }
 
@@ -266,6 +269,10 @@ ViewWavView::ViewWavView(
     waveform.set_data((int16_t*)waveform_buffer.data());
     for (auto& v : waveform_buffer) v = 0;
     for (auto& v : amplitude_buffer) v = 0;
+#if defined(HACKRF_ONE)
+    // Establish the producer clock before AudioTX starts SGPIO streaming.
+    radio::set_baseband_rate(1536000);
+#endif
     baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
     wav_reader = std::make_unique<WAVFileReader>();
 
@@ -308,8 +315,6 @@ ViewWavView::ViewWavView(
             });
         };
     };
-
-    field_volume.set_value(field_volume.value());
 
     button_play.on_select = [this, &nav](ImageButton&) {
         if (this->is_active())
