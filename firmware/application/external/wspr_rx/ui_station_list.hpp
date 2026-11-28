@@ -43,7 +43,6 @@
 
 namespace ui::external_app::wspr_rx {
 
-using stations::StationRecord;
 using stations::StationTable;
 
 /* Shared, host-compilable application geometry. The firmware view
@@ -65,7 +64,6 @@ constexpr Dim app_width = 240;
 constexpr Dim physical_height = 320;
 constexpr Dim system_status_height = 16;
 constexpr Dim app_viewport_height = physical_height - system_status_height;  // 304
-constexpr Dim app_origin_y = system_status_height;                           // physical y of local 0
 
 /* Upper control bands. */
 constexpr Dim radio_y = 0;

@@ -95,10 +95,6 @@ class Session {
         return generation_.load(std::memory_order_acquire);
     }
 
-    uint16_t ack_id() const {
-        return view().ack;
-    }
-
     /* Consistent pair (seqlock read). The retry loop makes progress only while
      * the writer completes a commit; it is NOT an unconditional bounded wait.
      * In this firmware the only writer is the capture thread, which commits at
@@ -171,10 +167,6 @@ class UiGate {
     }
 
     bool pending() const { return pending_; }
-    bool accepting() const { return accepting_; }
-    bool session_known() const { return session_known_; }
-    uint32_t session_id() const { return session_id_; }
-    uint16_t expected_ack() const { return expected_ack_; }
 
    private:
     uint16_t expected_ack_{0};

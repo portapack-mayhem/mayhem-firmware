@@ -33,7 +33,7 @@ namespace ui::external_app::wspr_rx {
 
 /* The status channel is considered dead after this long without a status
  * message; the 1 Hz tick then replaces the line with an explicit NO STATUS +
- * age. Two full WSPR windows plus margin. Both builds use it. */
+ * age. Two full WSPR transmissions plus margin. */
 static constexpr uint32_t STATUS_STALE_TIMEOUT_S = 300;
 
 void WSPRRxView::focus() {
@@ -50,8 +50,7 @@ WSPRRxView::~WSPRRxView() {
 WSPRRxView::WSPRRxView(NavigationView& nav)
     : nav_{nav}
 {
-    // The 1 Hz UI tick runs in BOTH configurations: the
-    // last-packet line and the status staleness override all need it.
+    // Check for stale receiver status once a second.
     tick_token_ = rtc_time::signal_tick_second += [this]() {
         this->on_tick_second();
     };
@@ -234,14 +233,8 @@ void WSPRRxView::on_status(const WSPRRxStatusMessage* message) {
 }
 
 void WSPRRxView::on_tick_second() {
-    /* Details line carries the selected record's age, so it is refreshed once
-     * a second (change-gated Text::set). The standard table's own ages are
-     * rendered by the table. */
-
-    /* STATUS-line staleness: a quiet band produces no status message, so an
-     * old word must not stay on screen forever. After
-     * STATUS_STALE_TIMEOUT_S without a status the line degrades to an explicit
-     * NO STATUS + age; a fresh status clears the override in on_status. */
+    // Warn once when the baseband stops sending status. A fresh status
+    // clears the warning.
     if (!status_stale_shown_) {
         const systime_t now = chTimeNow();
         const uint32_t status_age_s = (now - status_last_tick_) / CH_FREQUENCY;

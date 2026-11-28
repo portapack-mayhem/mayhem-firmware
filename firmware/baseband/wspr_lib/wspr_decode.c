@@ -28,37 +28,10 @@
 
 #include <string.h>
 
-/*
- * Decode pipeline:
- *
- * 1. Coarse sync scan over (time offset, tone-0 column) with the known sync
- *    bits: symbol n's tone sits at base + sync[n] + 2*data[n], so the sum of
- *    the better bin of the pair {base+sync[n], base+sync[n]+2} peaks sharply
- *    at the true alignment. No drift on this pass; it is a two-dimensional
- *    scan of only (num_rows - 162) * num_bins positions. The scan runs once
- *    per sub-row bank: each bank is a full view of the window on its own row
- *    grid (time_osr banks half a symbol apart cover every sub-row phase to
- *    within a quarter symbol).
- * 2. Drift refinement of the strongest coarse positions over a small linear
- *    drift grid.
- * 3. Soft demodulation: with the sync bit known, the data bit of symbol n is
- *    carried by the energy difference between the two bins of its pair.
- * 4. Stack sequential decoding of the K=32 rate-1/2 code. 2^31 Viterbi
- *    states are out of the question and no CRC guards the payload, so the
- *    decoder walks the best paths first under a Fano-style bias and keeps
- *    the best full path a bounded search can reach; the payload then has to
- *    survive wspr_unpack_message to be reported.
- * 5. Slot-aligned weight accumulation: every ring candidate's soft weights
- *    fold into the SLOT-ALIGNED track of its frequency column (a station
- *    repeats the same message across 2-minute slots, and each slot's weights
- *    are transmission-aligned in symbol order by the snapshot), and a track
- *    holding two or more slots decodes ONCE on its accumulated weights
- *    through the same gates - the sensitivity extension that reaches
- *    stations below the per-window threshold. Per-window decodes of the ring
- *    path are never reported: a single slot at low SNR decodes into
- *    unreliable payloads (impostors), so only the integrated decode is
- *    evidence.
- */
+/* Scan the published ring for time, frequency and drift candidates. Freeze
+ * each candidate before demodulation, then decode the soft weights with a
+ * bounded sequential search. Compatible transmissions can be combined.
+ * An early result must also pass the neighboring-tone consistency check. */
 
 // 128 nodes x 10 bytes: store only the 50-bit payload, not the zero tail.
 // The bounded frontier shares the 88 KiB M4 RAM with
@@ -72,11 +45,6 @@
 // each other for six slots, so the weaker true peaks never reach the decode.
 #define WSPR_DRIFT_MIN (-3)
 #define WSPR_DRIFT_MAX 3
-
-// Require positive contrast against the opposite sync parity. Equal weighting
-// removes the built-in noise/CW bias; weak candidates still need the zero-tail,
-// unpack, path-metric and re-encoding gates before becoming reports.
-#define WSPR_CANDIDATE_MIN_EXCESS 1
 
 // Sequential decoding without a CRC completes a path on pure noise roughly
 // one window in six (14% of random payloads unpack as structurally valid
@@ -102,12 +70,7 @@ typedef struct {
 
 // The node pool and the decoded weights live in .bss: the decode thread's
 // 4 KiB stack cannot hold them.
-// Search nodes are dead once stack_decode returns. Reuse that storage for
-// the SNR noise histogram, so the quality estimate costs no additional RAM.
-static union {
-    wspr_stack_node_t nodes[WSPR_STACK_NODES];
-    uint16_t noise_histogram[64];
-} search_workspace;
+static wspr_stack_node_t search_nodes[WSPR_STACK_NODES];
 static int node_count;
 static int8_t bit_weight[WSPR_CODED_BITS];
 static int8_t sym_weight[WSPR_CODED_BITS];
@@ -215,7 +178,6 @@ static int16_t suffix_gain[WSPR_SOURCE_BITS + 1];
 typedef struct {
     int16_t weight[WSPR_CODED_BITS];  // accumulated soft weights, symbol order
                                       // (plain adds; T09-C1 invariant on the fold)
-    uint32_t anchor_start_br;         // absolute start of the first slot
     uint32_t last_slot_br;            // absolute start of the newest slot
     int16_t col0;                     // anchor tone-0 column (track identity)
     int16_t last_sync_score;          // newest slot's drift-refined excess
@@ -466,31 +428,31 @@ static void path_registers(const uint8_t* path, int depth, uint32_t* reg0, uint3
 static void heap_replace_min(int16_t metric, uint8_t depth, const uint8_t* path) {
     int mi = 0;
     for (int i = 1; i < node_count; i++) {
-        if (search_workspace.nodes[i].metric < search_workspace.nodes[mi].metric) mi = i;
+        if (search_nodes[i].metric < search_nodes[mi].metric) mi = i;
     }
-    if (search_workspace.nodes[mi].metric >= metric) return;
-    search_workspace.nodes[mi].metric = metric;
-    search_workspace.nodes[mi].depth = depth;
-    memcpy(search_workspace.nodes[mi].path, path, WSPR_NODE_PATH_BYTES);
+    if (search_nodes[mi].metric >= metric) return;
+    search_nodes[mi].metric = metric;
+    search_nodes[mi].depth = depth;
+    memcpy(search_nodes[mi].path, path, WSPR_NODE_PATH_BYTES);
     int i = mi;
     while (i > 0) {
         const int parent = (i - 1) / 2;
-        if (search_workspace.nodes[parent].metric >= search_workspace.nodes[i].metric) break;
-        const wspr_stack_node_t tmp = search_workspace.nodes[parent];
-        search_workspace.nodes[parent] = search_workspace.nodes[i];
-        search_workspace.nodes[i] = tmp;
+        if (search_nodes[parent].metric >= search_nodes[i].metric) break;
+        const wspr_stack_node_t tmp = search_nodes[parent];
+        search_nodes[parent] = search_nodes[i];
+        search_nodes[i] = tmp;
         i = parent;
     }
     while (true) {
         int best = i;
         const int l = 2 * i + 1;
         const int r = 2 * i + 2;
-        if (l < node_count && search_workspace.nodes[l].metric > search_workspace.nodes[best].metric) best = l;
-        if (r < node_count && search_workspace.nodes[r].metric > search_workspace.nodes[best].metric) best = r;
+        if (l < node_count && search_nodes[l].metric > search_nodes[best].metric) best = l;
+        if (r < node_count && search_nodes[r].metric > search_nodes[best].metric) best = r;
         if (best == i) break;
-        const wspr_stack_node_t tmp = search_workspace.nodes[best];
-        search_workspace.nodes[best] = search_workspace.nodes[i];
-        search_workspace.nodes[i] = tmp;
+        const wspr_stack_node_t tmp = search_nodes[best];
+        search_nodes[best] = search_nodes[i];
+        search_nodes[i] = tmp;
         i = best;
     }
 }
@@ -501,35 +463,35 @@ static void heap_push(int16_t metric, uint8_t depth, const uint8_t* path) {
         return;
     }
     int i = node_count++;
-    search_workspace.nodes[i].metric = metric;
-    search_workspace.nodes[i].depth = depth;
-    memcpy(search_workspace.nodes[i].path, path, WSPR_NODE_PATH_BYTES);
+    search_nodes[i].metric = metric;
+    search_nodes[i].depth = depth;
+    memcpy(search_nodes[i].path, path, WSPR_NODE_PATH_BYTES);
     while (i > 0) {
         const int parent = (i - 1) / 2;
-        if (search_workspace.nodes[parent].metric >= search_workspace.nodes[i].metric) break;
-        const wspr_stack_node_t tmp = search_workspace.nodes[parent];
-        search_workspace.nodes[parent] = search_workspace.nodes[i];
-        search_workspace.nodes[i] = tmp;
+        if (search_nodes[parent].metric >= search_nodes[i].metric) break;
+        const wspr_stack_node_t tmp = search_nodes[parent];
+        search_nodes[parent] = search_nodes[i];
+        search_nodes[i] = tmp;
         i = parent;
     }
 }
 
 static void heap_pop(wspr_stack_node_t* out) {
-    *out = search_workspace.nodes[0];
+    *out = search_nodes[0];
     node_count--;
     if (node_count == 0) return;
-    search_workspace.nodes[0] = search_workspace.nodes[node_count];
+    search_nodes[0] = search_nodes[node_count];
     int i = 0;
     while (true) {
         int best = i;
         const int l = 2 * i + 1;
         const int r = 2 * i + 2;
-        if (l < node_count && search_workspace.nodes[l].metric > search_workspace.nodes[best].metric) best = l;
-        if (r < node_count && search_workspace.nodes[r].metric > search_workspace.nodes[best].metric) best = r;
+        if (l < node_count && search_nodes[l].metric > search_nodes[best].metric) best = l;
+        if (r < node_count && search_nodes[r].metric > search_nodes[best].metric) best = r;
         if (best == i) break;
-        const wspr_stack_node_t tmp = search_workspace.nodes[best];
-        search_workspace.nodes[best] = search_workspace.nodes[i];
-        search_workspace.nodes[i] = tmp;
+        const wspr_stack_node_t tmp = search_nodes[best];
+        search_nodes[best] = search_nodes[i];
+        search_nodes[i] = tmp;
         i = best;
     }
 }
@@ -659,13 +621,6 @@ static int reencode_agreement(const uint8_t* source) {
 
 static int8_t estimate_snr_snapshot(const wspr_snapshot_t* snap, const uint8_t* source);
 
-/*
- * Candidate-path shared internals. The window decoder's stage 2 and the
- * snapshot candidate API (below) run the SAME refinement, demodulation,
- * decode, gates, SNR and accumulation code, which is what makes the two
- * paths bit-identical for one candidate.
- */
-
 // Column of symbol n's 4-bin block: col(n) = col0 + drift*n/161. Integer
 // division truncates toward zero, matching the encoder of estimate_snr's
 // exclusion band and the historical demod expression.
@@ -695,10 +650,6 @@ static void quantize_pair(int e0, int e1, int sigma, int8_t* out) {
     *out = (int8_t)w;
 }
 
-// Soft demodulation straight from the matrix: the window decoder's stage-2
-// demod, factored out so the snapshot path and the tests read the exact same
-// code. Returns false if the drifting pair walk leaves the matrix.
-
 // Soft demodulation from the snapshot's frozen 4-bin symbol rows: e0 is the
 // sync-selected bit-0 bin, e1 the bit-1 bin - the same bytes the matrix demod
 // would read, so the weights are bit-identical by construction (the test
@@ -720,20 +671,6 @@ static bool demod_weights_snapshot(const wspr_snapshot_t* snap, int8_t* sym_weig
     }
     return true;
 }
-
-/*
- * The candidate pipeline AFTER demodulation (sym_weight holds the candidate's
- * weights): pre-gate, deinterleave, stack decode, re-encode agreement,
- * unpack, SNR (matrix or snapshot), then the report metric gate. Returns true
- * and fills *out when the candidate becomes a report. `snap != NULL` selects
- * the snapshot SNR source and ignores the matrix arguments.
- *
- * This is the WINDOW decoder's per-candidate path only. The ring path never
- * reports a per-window decode: its candidates feed the slot-aligned track
- * accumulator instead (see wspr_agg_track_contribute below).
- *
- * Test-only: compiled only when the window decoder (also test-only) is.
- */
 
 // Magnitudes use byte = 20*log10(power) + 240. Convert relative to byte 255
 // without pulling libm into the external image. All exponents are -43..0.
@@ -765,11 +702,8 @@ static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* h
 // symbol (integer division truncates toward zero for negative drift, the
 // same expression in the matrix path and in the snapshot fill, so both
 // exclude exactly the same bins).
-// Test-only: only the test-only window candidate pipeline calls it.
 
-// Shared median/noise-power tail of estimate_snr. The snapshot path calls it
-// with the tone sum read from the frozen tone bytes and the histogram
-// accumulated at snapshot time - identical inputs, identical result.
+// Estimate SNR from the frozen candidate’s tone power and noise histogram.
 static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* histogram) {
     if (!noise_count) return -50;
     // Median rejects other WSPR stations and their skirts. For complex Gaussian
@@ -893,7 +827,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
         if (t->age > WSPR_AGG_TRACK_MAX_AGE) {
             agg_reset_track(t);
             t->col0 = col;
-            t->anchor_start_br = start_br;
         }
     } else if (near != NULL) {
         // A col-matching track exists, but none can absorb this candidate
@@ -1006,7 +939,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
         t = &agg_tracks[best];
         agg_reset_track(t);
         t->col0 = col;
-        t->anchor_start_br = start_br;
     }
     // t != NULL here means the slot MERGES into its station's track (or
     // re-opens a TTL-expired one after the reset above): fall through to the
@@ -1314,7 +1246,7 @@ int wspr_ring_scan_start(const uint8_t* mag,
     // any row of the packet span could have been overwritten or torn (cursor -
     // start_br > block_rows - 1, the same ring_row_safe window the snapshot's
     // guarded copies use), the col/excess/drift results above describe rewritten
-    // bytes: return -1 and let the caller discard the whole scan (stale_scans)
+    // bytes: return -1 and let the caller discard the whole scan
     // BEFORE it can become a pending/secondary candidate. This closes the read
     // window with the proven single-core publication protocol; the HONEST residual
     // assumption is that a healthy scan finishes well inside one block-row (~341 ms)
@@ -1476,7 +1408,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
                         void* cursor_ctx,
                         uint32_t* out_start_br,
                         int16_t* out_col,
-                        int16_t* out_excess,
                         int8_t* out_drift) {
     if (mag == NULL || st == NULL || num_bins < 8 || block_rows == 0) return 0;
     if (block_rows < (uint32_t)WSPR_RING_MIN_BLOCK_ROWS) return 0;  // OSR1 ring: rejected
@@ -1508,7 +1439,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
                 st->pending_valid = false;
                 if (out_start_br) *out_start_br = st->pending_br;
                 if (out_col) *out_col = st->pending_col;
-                if (out_excess) *out_excess = st->pending_excess;
                 if (out_drift) *out_drift = st->pending_drift;
                 return 1;
             }
@@ -1537,7 +1467,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
                 st->secondary[WSPR_RING_MAX_SECONDARY - 1].valid = false;
                 if (out_start_br) *out_start_br = emit.br;
                 if (out_col) *out_col = emit.col;
-                if (out_excess) *out_excess = emit.excess;
                 if (out_drift) *out_drift = emit.drift;
                 return 1;
             }
@@ -1626,7 +1555,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
             // hold this one as the next window's seed.
             const uint32_t emit_br = st->pending_br;
             const int16_t emit_col = st->pending_col;
-            const int16_t emit_excess = st->pending_excess;
             const int8_t emit_drift = st->pending_drift;
             st->pending_br = s;
             st->pending_col = col;
@@ -1634,7 +1562,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
             st->pending_drift = drift;
             if (out_start_br) *out_start_br = emit_br;
             if (out_col) *out_col = emit_col;
-            if (out_excess) *out_excess = emit_excess;
             if (out_drift) *out_drift = emit_drift;
             return 1;
         }
@@ -1644,7 +1571,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
         if (ring_col_gap(col, st->pending_col) >= 3) {
             const uint32_t emit_br = st->pending_br;
             const int16_t emit_col = st->pending_col;
-            const int16_t emit_excess = st->pending_excess;
             const int8_t emit_drift = st->pending_drift;
             st->pending_br = s;
             st->pending_col = col;
@@ -1652,7 +1578,6 @@ int wspr_ring_scan_poll(const uint8_t* mag,
             st->pending_drift = drift;
             if (out_start_br) *out_start_br = emit_br;
             if (out_col) *out_col = emit_col;
-            if (out_excess) *out_excess = emit_excess;
             if (out_drift) *out_drift = emit_drift;
             return 1;
         }

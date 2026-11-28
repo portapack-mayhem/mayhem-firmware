@@ -29,7 +29,7 @@ WSPR protocol encoding and decoding for PortaPack Mayhem. Protocol references:
 
 - Sync vector: two independent published copies compared bit by bit (162
   entries, 63 ones).
-- End-to-end: `wspr_encode_message("K1ABC", "FN20", 37)` synthesized into a
+- End-to-end: the local test fixture synthesized `K1ABC FN20 37` into a
   12 kHz WAV (phase-continuous 4-FSK at 1500 Hz) decodes as `K1ABC FN20 37`
   with the canonical wsprd decoder, compiled and run as a black-box oracle;
   this is a synthetic protocol compatibility test, not an RF sensitivity benchmark.

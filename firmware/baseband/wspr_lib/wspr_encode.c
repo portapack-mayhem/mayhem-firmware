@@ -67,24 +67,11 @@ void wspr_interleave(const uint8_t s[WSPR_CODED_BITS], uint8_t d[WSPR_CODED_BITS
     // Exactly as the G4JNT document describes: walk the 8-bit bit-reversal of
     // every address 0..255, keep the ones below 162, and feed the source bits
     // in natural order through a counter that only advances on kept entries.
-    // Bit reversal restricted to 162 entries is NOT its own inverse because of
-    // that compaction, which is why wspr_deinterleave exists.
     int p = 0;
     for (unsigned i = 0; i < 256; i++) {
         const unsigned j = bit_reverse_8((uint8_t)i);
         if (j < WSPR_CODED_BITS) {
             d[j] = s[p++];
-        }
-    }
-}
-
-void wspr_deinterleave(const uint8_t d[WSPR_CODED_BITS], uint8_t s[WSPR_CODED_BITS]) {
-    // Inverse of wspr_interleave: same walk, reading the source back out.
-    int p = 0;
-    for (unsigned i = 0; i < 256; i++) {
-        const unsigned j = bit_reverse_8((uint8_t)i);
-        if (j < WSPR_CODED_BITS) {
-            s[p++] = d[j];
         }
     }
 }

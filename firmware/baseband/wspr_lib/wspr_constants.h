@@ -39,18 +39,12 @@
 #define WSPR_SAMPLE_RATE 12000
 // One 4-FSK symbol is 8192 samples: tone spacing = 12000/8192 = 1.46484375 Hz.
 #define WSPR_SAMPLES_PER_SYMBOL 8192
-#define WSPR_NUM_SYMBOLS 162
 // 162 symbols at 0.682667 s each: a transmission lasts about 110.6 s.
-#define WSPR_SYMBOL_SECONDS_NUMERATOR 8192
-#define WSPR_SYMBOL_SECONDS_DENOMINATOR 12000
 
 // Message payload: 28-bit callsign + 15-bit locator + 5-bit power + 2-bit type.
 #define WSPR_PAYLOAD_BITS 50
-#define WSPR_CALLSIGN_BITS 28
-#define WSPR_LOCATOR_BITS 15
 // The power field is 7 bits of which the top bit marks a standard message;
 // Wikipedia splits the same field into 5 power bits + 2 type bits.
-#define WSPR_POWER_FIELD_BITS 7
 
 // Rate 1/2, constraint length K = 32, non-recursive convolutional code.
 // nsym = (50 + K - 1) * 2 = 162 coded bits; 31 zero tail bits flush the state.
@@ -60,8 +54,7 @@
 #define WSPR_CODED_BITS 162
 #define WSPR_SOURCE_BYTES ((WSPR_SOURCE_BITS + 7) / 8)  // 11
 
-// Generator polynomials (G4JNT / Hackaday), also used as the initial shift
-// register states by the documented encoding process.
+// Convolutional generator polynomials. The shift registers start at zero.
 #define WSPR_POLY_0 0xF2D05351u
 #define WSPR_POLY_1 0xE4613C47u
 

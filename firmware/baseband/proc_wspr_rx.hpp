@@ -112,16 +112,11 @@ class WSPRRxProcessor : public BasebandProcessor {
     // Consistent (generation, ack) snapshot; the decode thread uses ONE view
     // per adoption so a status can never pair an old session with a new ack.
     wspr::session::Session::View session_view() const { return session_.view(); }
-    // Request id acknowledged by the latest completed reset (0xFFFF = none).
-    uint16_t session_ack() const { return session_.ack_id(); }
 
    private:
     static constexpr size_t baseband_fs = 3072000;
 
     // 3.072 MHz -> 384 kHz -> 48 kHz -> 24 kHz, the same chain AFSK RX and FT8 RX use.
-    static constexpr size_t decim_0_output_fs = baseband_fs / 8;
-    static constexpr size_t decim_1_output_fs = decim_0_output_fs / 8;
-    static constexpr size_t audio_fs = 24000;
 
     std::array<complex16_t, 512> dst{};
     const buffer_c16_t dst_buffer{

@@ -21,7 +21,7 @@ WSPR channel and lists the stations it decodes.
 
 ## Station table
 
-Each row represents one callsign. Scroll the table to see more stations.
+Each row represents one callsign. The table holds up to 12 stations.
 
 | Field | Meaning |
 | --- | --- |
@@ -63,7 +63,7 @@ A matching repeat raises confidence. Stations may transmit only occasionally.
 | `FILLING` | Collecting the first full receive buffer, typically after opening the app or restarting capture. |
 | `RECEIVING` | The buffer is ready and capture is active. The decoder is idle between passes. |
 | `DECODING` | A scan or decode pass is running. A decoded station appears separately in the table when a report is accepted. |
-| `NO STATUS 301s` | The interface has gone more than 300 seconds without a status message from the baseband. The number shows the age of the last status. |
+| `NO STATUS 301s` | The interface has gone more than 300 seconds without a status message from the baseband. The number shows how long the last status had been missing when the warning appeared. |
 
 The counter following the receiver state (for example, `r123/351`) shows
 the current row position in the circular receive buffer. It wraps as capture

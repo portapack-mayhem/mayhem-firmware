@@ -78,9 +78,6 @@ struct StationKey {
         }
         return true;
     }
-    constexpr bool operator!=(const StationKey& other) const {
-        return !(*this == other);
-    }
 };
 
 struct StationRecord {

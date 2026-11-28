@@ -34,12 +34,8 @@ extern "C" {
 
 // The documented bit-reversal interleave (G4JNT): walk addresses 0..255,
 // keep bit-reversed destinations below 162, feed source bits through a
-// counter advancing only on kept entries. The compaction breaks self-inverse
-// symmetry, so the decoder needs the separate wspr_deinterleave.
+// counter advancing only on kept entries.
 void wspr_interleave(const uint8_t s[WSPR_CODED_BITS], uint8_t d[WSPR_CODED_BITS]);
-
-// Inverse of wspr_interleave; this is the direction the decoder uses.
-void wspr_deinterleave(const uint8_t d[WSPR_CODED_BITS], uint8_t s[WSPR_CODED_BITS]);
 
 // Encode 81 source bits (50 payload + 31 zero tail, MSB-first) into the 162
 // interleaved coded bits.

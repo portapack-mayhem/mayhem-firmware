@@ -95,7 +95,7 @@ void WSPRDecodeThread::run() {
     // Session this thread's scan/results currently belong to. The producer
     // increments the generation only AFTER it has finished its in-place reset,
     // so adopting a new value here is the decode-thread half of the boundary.
-    uint32_t session = processor_->session_generation();
+    uint32_t session = 0;
     uint16_t session_ack = 0xFFFF;
     bool session_known = false;
     bool skip_wait = false;
@@ -139,11 +139,10 @@ void WSPRDecodeThread::run() {
         // counter fresh per iteration keeps both gates honest; rows completed while
         // we worked are picked up either by this drain or by the next signal.
         bool restart = false;
-        uint32_t total_br = wspr_portapack_total_br(state_);
+        uint32_t total_br;
         do {
             uint32_t start_br = 0;
             int16_t col = 0;
-            int16_t excess = 0;
             int8_t drift = 0;
             while (true) {
                 // Session/termination boundary: never start another scan job or
@@ -162,7 +161,7 @@ void WSPRDecodeThread::run() {
                                          total_br, &scan_,
                                          WSPR_RING_SCAN_MAX_STARTS_PER_POLL,
                                          wspr_ring_live_cursor, state_,
-                                         &start_br, &col, &excess, &drift))
+                                         &start_br, &col, &drift))
                     break;
                 // Freeze the candidate out of the published ring (wrap- and seam-safe),
                 // then run the stage-2 snapshot decode on the frozen copy. The ring
@@ -243,12 +242,11 @@ void WSPRDecodeThread::run() {
                     (void)pushed;
                 }
 
-                const bool status_pushed = shared_memory.application_queue.push(WSPRRxStatusMessage{
+                (void)shared_memory.application_queue.push(WSPRRxStatusMessage{
                     processor_->sync_state_code(),
                     processor_->ring_rows(),
                     session,
                     session_ack});
-                (void)status_pushed;
             }
             // Re-read the counter: rows completed while we scanned/decoded.
             total_br = wspr_portapack_total_br(state_);
@@ -283,12 +281,11 @@ void WSPRDecodeThread::run() {
             // absolutely from each track's newest contribution).
             wspr_agg_age_to(wspr_portapack_total_br(state_));
             // Heartbeat status snapshot for a quiet band.
-            const bool hb_pushed = shared_memory.application_queue.push(WSPRRxStatusMessage{
+            (void)shared_memory.application_queue.push(WSPRRxStatusMessage{
                 processor_->sync_state_code(),
                 processor_->ring_rows(),
                 session,
                 session_ack});
-            (void)hb_pushed;
         }
     }
 }
@@ -388,8 +385,6 @@ void WSPRRxProcessor::process_wspr_audio(const buffer_f32_t& audio) {
         decimate_phase_ = !decimate_phase_;
         if (!decimate_phase_) continue;
 
-        // Inf passes the NaN check, since Inf == Inf holds.
-        if (sample != sample || sample > 1e15f || sample < -1e15f) sample = 0.0f;
 
         // Continuous capture: every sample that reaches this function feeds
         // the ring; the feed path itself drops none. A completed block-row

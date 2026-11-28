@@ -40,7 +40,7 @@
  *
  * Every completed block-row yields exactly ONE new start hypothesis (S = total_br - 323
  * at the moment of completion), so the sync correlation runs on one start per row
- * instead of the window decoder's full (rows x columns) sweep. Ring addressing uses the
+ * instead of rescanning the full ring. Ring addressing uses the
  * producer's own raw uint32 id arithmetic (slot = id % block_rows, computed on the
  * natural wrapping uint32); id COMPARISONS use only the signed difference
  * (int32_t)(a - b). See wspr_portapack.h for the once-per-2^32-rows wrap seam.
@@ -147,7 +147,7 @@ typedef struct {
                                                         * anchor scans normally, so 4 covers crowded phases) */
     /* Held best-of-window candidate: the scan compares every candidate with the ones
      * at +-2 block-rows (the same packet seen one symbol row off) and only releases
-     * the sharpest, mirroring the window decoder's excess ranking. Same-TX ghost
+     * the sharpest by sync excess. Same-TX ghost
      * candidates beyond that window are rejected by the slot accumulator's
      * slot-window acceptance, not here. */
     uint32_t pending_br;
@@ -159,14 +159,6 @@ typedef struct {
      * onset), excess-ranked, emitted before new starts are scanned. */
     wspr_ring_secondary_t secondary[WSPR_RING_MAX_SECONDARY];
 } wspr_ring_scan_state_t;
-
-/* Sync-probe acquisition: the full decode only finds transmissions starting
- * in rows 0..14 (the packet must fit inside the 176-row window); the probe
- * extends the sync correlation to later start rows with fewer than all 162
- * symbols available, so the tracker can steer the NEXT window onto the packet
- * even when this one cannot decode it. Rows beyond WSPR_PROBE_MAX_ROW leave
- * fewer symbols than this and are not scanned. */
-/* The start row the tracker steers a probe-anchored NEXT window onto. */
 
 typedef struct {
     char callsign[13];     // up to 12 characters plus terminator
@@ -329,12 +321,11 @@ void wspr_ring_scan_init(wspr_ring_scan_state_t* st);
 /*
  * Incremental scan: process the next pending start hypothesis. Returns 1 and writes
  * *out_start_br (the absolute block-row id of symbol 0), *out_col (tone-0 column) and
- * *out_excess (mean sync-bin excess) when a candidate is RELEASED; the caller then
+ * the drift when a candidate is released. The caller then
  * snapshots and decodes it, and MUST call wspr_ring_scan_mark_decoded() on a successful
  * DECODE. Returns 0 when the scan is caught up. Call once per completed block-row (or
  * whenever the producer moved): a released candidate is the best of its +-2 block-row
- * window, so a packet's candidates are compared the way the window decoder ranked its
- * pool and only the sharpest alignment reaches the decode.
+ * window, so only the sharpest alignment reaches the decoder.
  *
  * Skipped (not scanned): starts whose packet is truncated at the head of the stream,
  * starts past the overwrite deadline, and starts suppressed
@@ -389,25 +380,12 @@ int wspr_ring_scan_poll(const uint8_t* mag,
                         void* cursor_ctx,
                         uint32_t* out_start_br,
                         int16_t* out_col,
-                        int16_t* out_excess,
                         int8_t* out_drift);
 
 /* Record a decoded packet at absolute start `start_br` (tone-0 column `col0`) as the
  * scan's dedup anchor and clear any held candidate. Call once per REPORTED decode. */
 void wspr_ring_scan_mark_decoded(wspr_ring_scan_state_t* st, uint32_t start_br, int16_t col0);
 
-/*
- * Sync-correlate ONE start hypothesis across all columns (full 162 symbols), the
- * single pass the incremental scan spends per start. Every (column, drift)
- * hypothesis' excess is already computed there, so the ranked top-K output is free:
- * results are the up to `max_results` strongest columns with excess >= min_excess
- * after +-2-column non-maximum suppression (one transmission's sync plateau spans
- * several columns; two STATIONS 3+ columns apart are kept side by side, excess
- * descending), written to out_cols/out_excess/out_drifts. Returns the count (>= 1
- * when the old single-best form returned 1; 0 when nothing clears the gate).
- * `total_br` bounds the packet: the caller must ensure
- * total_br > start_br + 2 * (162 - 1).
- */
 /*
  * Sync-correlate ONE start hypothesis across all columns (full 162 symbols), the
  * single pass the incremental scan spends per start. Every (column, drift)
