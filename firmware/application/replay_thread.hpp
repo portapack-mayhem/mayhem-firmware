@@ -35,6 +35,9 @@
 #include <utility>
 
 class BufferExchange;
+namespace audio::playback {
+struct PcmReplayConfig;
+}
 
 class ReplayThread {
    public:
@@ -46,7 +49,8 @@ class ReplayThread {
         std::function<void(uint32_t return_code)> terminate_callback,
         // Opt into IQ sample alignment and EOF drain; does not select DSP filtering.
         bool iq_reconstruction = false,
-        bool input_is_c8 = false);
+        bool input_is_c8 = false,
+        audio::playback::PcmReplayConfig* pcm = nullptr);
     ~ReplayThread();
 
     ReplayThread(const ReplayThread&) = delete;
@@ -66,6 +70,8 @@ class ReplayThread {
 
    private:
     ReplayConfig config;
+    audio::playback::PcmReplayConfig* const pcm;
+    uint32_t run_pcm(BufferExchange& exchange);
     std::unique_ptr<stream::Reader> reader;
     bool* ready_sig;
     std::function<void(uint32_t return_code)> terminate_callback;

@@ -110,6 +110,8 @@ class WAVFileReader : public FileReader {
     virtual ~WAVFileReader() = default;
 
     bool open(const std::filesystem::path& path);
+    // Strict opt-in PCM parser; legacy open() remains unchanged.
+    bool open_pcm(const std::filesystem::path& path);
     void data_seek(const uint64_t Offset);
     void rewind();
     uint32_t ms_duration();

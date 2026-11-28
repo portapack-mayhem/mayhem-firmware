@@ -21,34 +21,69 @@
 
 #include "proc_audio_playback.hpp"
 #include "event_m4.hpp"
-
-namespace {
-// round(16384 * sin(2*pi*n/48)), n=0..47. Unsaturated signed 16-bit PCM.
-// One exact period at nominal 48 ksps; 96 bytes, no runtime trigonometry.
-constexpr int16_t sine_1khz[48] = {
-    0, 2139, 4240, 6270, 8192, 9974, 11585, 12998,
-    14189, 15137, 15826, 16244, 16384, 16244, 15826, 15137,
-    14189, 12998, 11585, 9974, 8192, 6270, 4240, 2139,
-    0, -2139, -4240, -6270, -8192, -9974, -11585, -12998,
-    -14189, -15137, -15826, -16244, -16384, -16244, -15826, -15137,
-    -14189, -12998, -11585, -9974, -8192, -6270, -4240, -2139};
-}  // namespace
+#include "portapack_shared_memory.hpp"
+#include <new>
 
 AudioPlaybackProcessor::AudioPlaybackProcessor() {
-    output_.start();  // Prime all four descriptors before EventDispatcher signals ready.
+    new (shared_memory.bb_data.data) audio::playback::Diagnostics{};
+}
+
+void AudioPlaybackProcessor::on_message(const Message* message) {
+    if (message->id == Message::ID::ReplayConfig) {
+        output_.reset();  // Stop, detach and join before releasing StreamOutput.
+        stream_.reset();
+        config_ = static_cast<audio::playback::PcmReplayConfig*>(
+            static_cast<const ReplayConfigMessage*>(message)->config);
+        drain_ = {};
+        if (config_) {
+            new (shared_memory.bb_data.data) audio::playback::Diagnostics{};
+            if (config_->read_size != 2048 || config_->buffer_count != 3 ||
+                !audio::pcm::valid_format(config_->sample_rate, config_->bits_per_sample) ||
+                !resampler_.reset(config_->sample_rate, config_->source_samples)) {
+                config_->fault = uint32_t(audio::playback::Fault::Source);
+                return;
+            }
+            stream_ = std::make_unique<StreamOutput>(config_);
+        }
+    } else if (message->id == Message::ID::FIFOData && config_ && stream_ && !output_) {
+        output_ = std::make_unique<audio::playback::AudioPlaybackOutput>(fill, this);
+        output_->start();  // Source prefilled; prime stopped DMA before starting.
+        __DMB();
+        config_->started = 1;
+    }
+}
+
+bool AudioPlaybackProcessor::next_sample(int16_t& value) {
+    uint8_t bytes[2];
+    const size_t count = config_->bits_per_sample / 8;
+    if (stream_->read(bytes, count) != count) return false;
+    value = audio::pcm::decode(bytes, config_->bits_per_sample);
+    return true;
 }
 
 bool AudioPlaybackProcessor::fill(void* context, audio::sample_t* frames, size_t count) {
     auto& self = *static_cast<AudioPlaybackProcessor*>(context);
-    for (size_t i = 0; i < count; ++i) {
-        frames[i].left = frames[i].right = sine_1khz[self.phase_];
-        if (++self.phase_ == 48) self.phase_ = 0;
+    // Block k is first retired at completion k+1. One further complete 32-frame
+    // block drains the <=16-frame combined DMA/I2S/shifter pipeline. This also
+    // covers EOF in initial priming and a final partially populated descriptor.
+    // Completion is checked by the worker; the validated DMA mechanism is intact.
+    if (self.drain_.complete(audio::dma::sync_tx_status().completions, self.config_->producer_eof)) {
+        __DMB();
+        self.config_->playback_done = 1;
     }
+    for (size_t i = 0; i < count; ++i) {
+        int16_t sample = 0;
+        auto result = self.resampler_.next(sample, [&self](int16_t& value) { return self.next_sample(value); });
+        if (result == audio::pcm::Result::Starved) return false;  // Latches Source; never reuse stale PCM.
+        frames[i].left = frames[i].right = sample;
+    }
+    self.config_->consumed_samples = self.resampler_.consumed();
+    self.drain_.queued(!self.resampler_.remaining());
     return true;
 }
 
 int main() {
     EventDispatcher dispatcher{std::make_unique<AudioPlaybackProcessor>()};
     dispatcher.run();
-    return 0;  // Processor destruction stops DMA, detaches notification and joins worker.
+    return 0;
 }

@@ -23,6 +23,7 @@
 
 #include "io_wave.hpp"
 #include "utility.hpp"
+#include "audio_pcm.hpp"
 
 bool WAVFileReader::open(const std::filesystem::path& path) {
     size_t i = 0;
@@ -110,6 +111,29 @@ bool WAVFileReader::open(const std::filesystem::path& path) {
     } else {
         return false;
     }
+}
+
+bool WAVFileReader::open_pcm(const std::filesystem::path& path) {
+    file_.close();
+    last_path = {};
+    sample_rate_ = bytes_per_sample = data_size_ = 0;
+    title_string.clear();
+    if (file_.open(path).is_valid()) return false;
+    audio::pcm::WaveInfo info;
+    if (!audio::pcm::parse_wave(file_.size(), [this](uint64_t offset, void* data, size_t bytes) {
+            if (file_.seek(offset).is_error()) return false;
+            const auto result = file_.read(data, bytes);
+            return result.is_ok() && result.value() == bytes; }, info)) return false;
+    // Position NumberFields use signed 32-bit values.
+    if (info.data_bytes / (info.bits / 8) > 0x7fffffffU) return false;
+    header.fmt.nChannels = 1;
+    header.fmt.wBitsPerSample = info.bits;
+    sample_rate_ = info.rate;
+    bytes_per_sample = info.bits / 8;
+    data_start = info.data_offset;
+    data_size_ = info.data_bytes;
+    title_string = info.title;
+    return file_.seek(data_start).is_ok();
 }
 
 void WAVFileReader::rewind() {

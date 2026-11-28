@@ -25,6 +25,9 @@
 #include "baseband_api.hpp"
 #include "buffer_exchange.hpp"
 #include "portapack.hpp"
+#include "audio_playback_config.hpp"
+#include "audio_pcm.hpp"
+#include "lpc43xx_cpp.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -55,14 +58,17 @@ ReplayThread::ReplayThread(
     bool* ready_signal,
     std::function<void(uint32_t return_code)> terminate_callback,
     bool iq_reconstruction,
-    bool input_is_c8)
+    bool input_is_c8,
+    audio::playback::PcmReplayConfig* pcm)
     : config{read_size, buffer_count, input_is_c8},
+      pcm{pcm},
       reader{std::move(reader)},
       ready_sig{ready_signal},
       terminate_callback{std::move(terminate_callback)},
       iq_reconstruction{iq_reconstruction} {
     // Need significant stack for FATFS
     thread = chThdCreateFromHeap(NULL, 1024, NORMALPRIO + 10, ReplayThread::static_fn, this);
+    if (!thread && pcm && this->terminate_callback) this->terminate_callback(READ_ERROR);
 }
 
 ReplayThread::~ReplayThread() {
@@ -85,8 +91,11 @@ msg_t ReplayThread::static_fn(void* arg) {
 }
 
 uint32_t ReplayThread::run() {
-    BasebandReplay replay{&config};
-    BufferExchange exchange{&config, buffers};
+    if (pcm && !audio::pcm::valid_format(pcm->sample_rate, pcm->bits_per_sample)) return READ_ERROR;
+    ReplayConfig* selected = pcm ? pcm : &config;
+    BasebandReplay replay{selected};
+    BufferExchange exchange{selected, buffers};
+    if (pcm) return run_pcm(exchange);
 
     // ReplayThread also serves audio/GPS and legacy IQ callers.
     // Preserve their existing reader/lifecycle behavior unless explicitly opted in.
@@ -203,5 +212,53 @@ uint32_t ReplayThread::run() {
         if (chThdShouldTerminate()) return TERMINATED;
         chThdSleepMilliseconds(1);
     }
+    return END_OF_FILE;
+}
+
+// PCM only: publish exact valid bytes and retain the config until codec drain.
+// No change to legacy or IQ reconstruction branches above.
+uint32_t ReplayThread::run_pcm(BufferExchange& exchange) {
+    audio::pcm::Input input;
+    if (!audio::pcm::valid_format(pcm->sample_rate, pcm->bits_per_sample) ||
+        !input.reset(pcm->source_samples * (pcm->bits_per_sample / 8), pcm->bits_per_sample / 8)) return READ_ERROR;
+    auto fill = [&](StreamBuffer* buffer) {
+        size_t used = 0;
+        const auto status = input.fill(static_cast<uint8_t*>(buffer->data()), buffer->capacity(), used, [this](void* data, size_t count, size_t& actual) {
+                auto result = reader->read(data, count);
+                if (result.is_error()) return false;
+                actual = result.value();
+                return true; }, [] { return chThdShouldTerminate(); });
+        if (status != audio::pcm::FillResult::Ready) return false;
+        align_replay_buffer(buffer->data(), buffer->capacity(), used);
+        buffer->set_size(used);
+        return true;
+    };
+    // Including zero-length buffers is intentional: even a one-sample file
+    // fully primes the existing exchange before the worker/DMA is started.
+    while (!exchange.empty()) {
+        if (chThdShouldTerminate()) return TERMINATED;
+        auto* buffer = exchange.get_prefill();
+        if (!buffer || !fill(buffer)) return chThdShouldTerminate() ? TERMINATED : READ_ERROR;
+        if (!exchange.put(buffer)) return READ_ERROR;
+    }
+    if (!input.remaining()) {
+        __DMB();
+        pcm->producer_eof = 1;
+    }
+    if (chThdShouldTerminate()) return TERMINATED;
+    baseband::set_fifo_data(nullptr);  // PAPL starts only after complete prefill.
+    while (input.remaining()) {
+        auto* buffer = exchange.get();  // Existing cancellable sleep/wakeup path.
+        if (!buffer || chThdShouldTerminate()) return TERMINATED;
+        if (!fill(buffer)) return chThdShouldTerminate() ? TERMINATED : READ_ERROR;
+        if (!exchange.put(buffer)) return READ_ERROR;
+    }
+    __DMB();
+    pcm->producer_eof = 1;
+    while (!pcm->playback_done) {
+        if (chThdShouldTerminate()) return TERMINATED;
+        chThdSleepMilliseconds(1);
+    }
+    __DMB();
     return END_OF_FILE;
 }

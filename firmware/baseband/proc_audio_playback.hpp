@@ -24,15 +24,26 @@
 
 #include "baseband_processor.hpp"
 #include "audio_playback_output.hpp"
+#include "audio_playback_config.hpp"
+#include "audio_pcm.hpp"
+#include "stream_output.hpp"
 
 class AudioPlaybackProcessor : public BasebandProcessor {
    public:
     AudioPlaybackProcessor();
-    void execute(const buffer_c8_t&) override {}  // No IQ execution or BasebandThread.
+    AudioPlaybackProcessor(const AudioPlaybackProcessor&) = delete;
+    AudioPlaybackProcessor& operator=(const AudioPlaybackProcessor&) = delete;
+    void execute(const buffer_c8_t&) override {}  // No IQ producer.
+    void on_message(const Message* message) override;
 
    private:
     static bool fill(void* context, audio::sample_t* frames, size_t count);
-    uint32_t phase_{0};
-    audio::playback::AudioPlaybackOutput output_{fill, this};
+    bool next_sample(int16_t& value);
+    audio::playback::PcmReplayConfig* config_{};
+    std::unique_ptr<StreamOutput> stream_{};
+    audio::pcm::Zoh resampler_{};
+    audio::pcm::Drain drain_{};
+    // Destroy/join the worker before its source and configuration are released.
+    std::unique_ptr<audio::playback::AudioPlaybackOutput> output_{};
 };
 #endif
