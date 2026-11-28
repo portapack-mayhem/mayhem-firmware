@@ -339,7 +339,7 @@ void WSPRRxProcessor::request_session_restart(uint16_t request_id) {
 }
 
 void WSPRRxProcessor::execute(const buffer_c8_t& buffer) {
-    if (!configured) return;
+    if (!configured || buffer.count > dma_transfer_samples) return;
 
     // Producer-side session boundary. The event thread only records a request;
     // this thread (the sole writer of decoder_state/matrix and the sole caller

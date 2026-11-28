@@ -118,7 +118,10 @@ class WSPRRxProcessor : public BasebandProcessor {
 
     // 3.072 MHz -> 384 kHz -> 48 kHz -> 24 kHz, the same chain AFSK RX and FT8 RX use.
 
-    std::array<complex16_t, 512> dst{};
+    // Baseband DMA supplies 2048 complex samples per transfer. The first
+    // decimator divides that by eight; all later stages fit in the same buffer.
+    static constexpr size_t dma_transfer_samples = 2048;
+    std::array<complex16_t, dma_transfer_samples / dsp::decimate::FIRC8xR16x24FS4Decim8::decimation_factor> dst{};
     const buffer_c16_t dst_buffer{
         dst.data(),
         dst.size()};
