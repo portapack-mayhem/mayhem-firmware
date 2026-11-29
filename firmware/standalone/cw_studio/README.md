@@ -39,3 +39,5 @@ python firmware/standalone/cw_studio/tests/test_ppmp.py build-cw/cw_studio.ppmp 
 ```
 
 On a device, check all six tiles with the touchscreen and encoder, enter an A using Select, then generate a short track and play it through WAV Viewer. Include the firmware revision and PortaPack model with physical test results.
+
+To check WAV export during USB access, select `CQ CQ DE HL1ABC` at 18/12 WPM, tap **Write WAV**, and run `ls /` repeatedly in the Mayhem USB shell while the file is being written. After **Saved**, read the file from the card. The expected size is 116,422 bytes and its SHA-256 is `11b9956c77be71bb1e3b9f346eab74a8d94946d4aa39c85990be09dc9709a395`.

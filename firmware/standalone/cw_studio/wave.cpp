@@ -47,13 +47,27 @@ void WaveExport::start(const standalone_application_api_t& services, const char*
     total = duration / 125;  // 8 kHz; carry fractional samples across symbol boundaries.
     sequence.reset(message);
     slot = written = carry = remaining = position = phase = 0;
+    pending_size = pending_samples = retries = 0;
     file_error = 0;
     status = ExportStatus::FindName;
 }
-bool WaveExport::write(const void* data, unsigned size) {
+bool WaveExport::retry_handle(FRESULT result) {
+    // FatFs on v2.4.0 also reports INVALID_OBJECT while another SD operation
+    // has the driver busy. Let the next frame retry the very same open handle.
+    constexpr unsigned max_retries = 32;
+    if (result != FR_INVALID_OBJECT || retries >= max_retries) return false;
+    ++retries;
+    return true;
+}
+bool WaveExport::flush_pending() {
     UINT count = 0;
-    FRESULT r = api->f_write(&file, data, size, &count);
-    if (r == FR_OK && count == size) return true;
+    const auto r = api->f_write(&file, buffer, pending_size, &count);
+    if (r == FR_OK && count == pending_size) {
+        written += pending_samples;
+        pending_size = pending_samples = retries = 0;
+        return true;
+    }
+    if (count == 0 && retry_handle(r)) return false;
     const auto cleanup = discard_open_file();
     file_error = r != FR_OK ? int(r) : (cleanup != FR_OK ? int(cleanup) : -1);
     status = ExportStatus::Failed;
@@ -84,7 +98,9 @@ bool WaveExport::open_next() {
                                   1, 0, 8, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0};
             le32(header + 4, 36 + total + (total & 1));
             le32(header + 40, total);
-            if (write(header, sizeof(header))) status = ExportStatus::Writing;
+            for (unsigned i = 0; i < sizeof(header); ++i) buffer[i] = header[i];
+            pending_size = sizeof(header);
+            status = ExportStatus::Writing;
             return true;
         }
     }
@@ -107,27 +123,29 @@ void WaveExport::tick() {
         return;
     }
     if (status != ExportStatus::Writing) return;
-    unsigned count = 0;
-    while (count < sizeof(buffer) && (remaining || load_span())) {
-        int value = 0;
-        if (mark) {
-            // Four ms edges keep local practice audio free of sharp clicks.
-            unsigned ramp = position < remaining - 1 ? position : remaining - 1;
-            if (ramp > 32) ramp = 32;
-            value = sine[phase] * int(ramp) / 32;
-            phase = (phase + 3) % 40;  // 600 Hz at 8000 samples/s.
+    if (!pending_size && written < total) {
+        while (pending_samples < sizeof(buffer) && (remaining || load_span())) {
+            int value = 0;
+            if (mark) {
+                // Four ms edges keep local practice audio free of sharp clicks.
+                unsigned ramp = position < remaining - 1 ? position : remaining - 1;
+                if (ramp > 32) ramp = 32;
+                value = sine[phase] * int(ramp) / 32;
+                phase = (phase + 3) % 40;  // 600 Hz at 8000 samples/s.
+            }
+            buffer[pending_samples++] = uint8_t(128 + value);
+            ++position;
+            --remaining;
         }
-        buffer[count++] = uint8_t(128 + value);
-        ++position;
-        --remaining;
+        pending_size = pending_samples;
+        // All preceding chunks have even length, so an odd final chunk has room for its pad.
+        if (written + pending_samples == total && (total & 1)) buffer[pending_size++] = 0;
     }
-    if (count && !write(buffer, count)) return;
-    written += count;
+    if (pending_size && !flush_pending()) return;
     if (written != total) return;
-    const uint8_t pad = 0;
-    if ((total & 1) && !write(&pad, 1)) return;
     // f_close flushes file data and metadata before it invalidates the handle.
     auto r = api->f_close(&file);
+    if (retry_handle(r)) return;
     opened = false;
     if (r == FR_OK) r = api->f_rename(temporary, final_name);
     if (r != FR_OK) {

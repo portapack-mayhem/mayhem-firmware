@@ -21,12 +21,14 @@ class WaveExport {
     const char* message = "";
     TCHAR temporary[10]{}, final_name[10]{};
     unsigned slot = 0, remaining = 0, position = 0, carry = 0, phase = 0;
+    unsigned pending_size = 0, pending_samples = 0, retries = 0;
     bool mark = false, opened = false;
     uint8_t buffer[512]{};
 
     void names();
     FRESULT discard_open_file();
-    bool write(const void* data, unsigned size);
+    bool retry_handle(FRESULT result);
+    bool flush_pending();
     bool open_next();
     bool load_span();
 

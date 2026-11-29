@@ -2,6 +2,7 @@
 """Run the shipped Thumb image, emulating the v4 standalone API, 240x320 LCD and FatFs."""
 
 import argparse
+import hashlib
 import io
 import itertools
 import re
@@ -80,6 +81,8 @@ class Device:
         self.files = {}
         self.open_file = None
         self.short_write = False
+        self.write_faults = {}
+        self.busy_closes = 0
         self.close_error = self.rename_error = self.unlink_error = 0
         self.call(0, ABI)
         self.frames(1)
@@ -149,11 +152,19 @@ class Device:
                 self.open_file = name
                 self.files[name] = bytearray()
         elif ix == 21:
-            self.open_file = None
-            result = self.close_error
+            if self.busy_closes:
+                self.busy_closes -= 1
+                result = 9
+            else:
+                self.open_file = None
+                result = self.close_error
         elif ix == 23:
             assert self.open_file is not None
             count = c - 1 if self.short_write else c
+            faults = self.write_faults.get(len(self.files[self.open_file]))
+            if faults:
+                result, count = faults.pop(0)
+                assert count <= c
             self.files[self.open_file].extend(uc.mem_read(b, count))
             uc.mem_write(d, struct.pack("<I", count))
         elif ix == 26:
@@ -406,6 +417,41 @@ def check_input_and_media_errors(image, sdk):
     )
 
 
+def check_concurrent_sd_export(image, sdk):
+    dev = Device(image, sdk)
+    dev.enter(5)
+    # Fail before the header, in the middle of the audio and on the last chunk.
+    # Each rejected write accepted zero bytes. FatFs also revalidates on close.
+    dev.write_faults = {pos: [(9, 0)] * 3 for pos in (0, 5164, 116268)}
+    dev.busy_closes = 3
+    dev.tap(30, 277)
+    dev.frames(320)
+    assert not any(dev.write_faults.values()) and dev.busy_closes == 0
+    assert dev.row(145) == "Saved" and set(dev.files) == {"/CW00.WAV"}
+    assert hashlib.sha256(dev.files["/CW00.WAV"]).hexdigest() == (
+        "11b9956c77be71bb1e3b9f346eab74a8d94946d4aa39c85990be09dc9709a395"
+    )
+
+    # A partial write must never be replayed. A persistently invalid handle
+    # must stop, including when the card changed and closing the handle fails.
+    dev.write_faults = {44: [(9, 17)]}
+    dev.tap(30, 277)
+    dev.frames(8)
+    assert dev.row(145) == "SD error9" and set(dev.files) == {"/CW00.WAV"}
+    dev.write_faults = {44: [(9, 0)] * 100}
+    dev.close_error = 9
+    dev.tap(30, 277)
+    dev.frames(80)
+    assert dev.row(145) == "SD error9" and "/CW01.WAV" not in dev.files
+    assert "/CW01.TMP" in dev.files and dev.write_faults[44]
+
+    dev.write_faults.clear()
+    dev.tap(30, 277)
+    dev.frames(320)
+    assert dev.row(145) == "SD error9" and "/CW02.WAV" not in dev.files
+    assert "/CW02.TMP" in dev.files
+
+
 def check_large_screen(image, sdk):
     dev = Device(image, sdk, (320, 480))
     assert dev.display.getpixel((319, 479)) == rgb(0x0863)
@@ -452,6 +498,7 @@ def check_lamp_timing(image, sdk):
 def run(image, sdk, out):
     check_lamp_timing(image.read_bytes(), sdk)
     check_input_and_media_errors(image.read_bytes(), sdk)
+    check_concurrent_sd_export(image.read_bytes(), sdk)
     check_large_screen(image.read_bytes(), sdk)
     check_codebook_and_speed_limits(image.read_bytes(), sdk)
     dev = Device(image.read_bytes(), sdk)
