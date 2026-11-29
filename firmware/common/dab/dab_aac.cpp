@@ -655,10 +655,11 @@ constexpr Cplx twiddle_quadrant(size_t m) {
     return {aac::kTwiddleQuadrant[m][0], aac::kTwiddleQuadrant[m][1]};
 }
 
-/* Compile time only: the two tables below are its whole call graph. Do not
- * call it from the transform; at -Os it is a real call with a udiv. */
-constexpr Cplx twiddle_raw(size_t m) {
-    m %= kFftMax;
+/* exp(+2*pi*i*m/480) for m < 480, by symmetry from the quadrant. Read at run
+ * time instead of a full 480-entry table, which cost 3,840 bytes of the code
+ * bank for a few instructions per lookup. The values are exactly the table's:
+ * the same quadrant entries, negated, and negation is exact. */
+DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     if (m <= kQuadrant)
         return twiddle_quadrant(m);
     if (m <= 2 * kQuadrant) {
@@ -673,9 +674,15 @@ constexpr Cplx twiddle_raw(size_t m) {
     return {q.re, -q.im};
 }
 
-/* Built at compile time: 3,960 bytes of flash, no RAM. kW15 copies every 32nd
- * kW480 entry rather than striding: the fifteen-point DFT reads it ~7,200 times
- * a unit, and 120 contiguous bytes stay in the flash accelerator's line. */
+/* Compile time only: kW15 is its whole call graph. Do not call it from the
+ * transform; at -Os it is a real call with a udiv. */
+constexpr Cplx twiddle_raw(size_t m) {
+    return w480(m % kFftMax);
+}
+
+/* Built at compile time: 120 bytes of flash, no RAM. kW15 copies every 32nd
+ * entry of the 480 rather than striding: the fifteen-point DFT reads it ~7,200
+ * times a unit, and 120 contiguous bytes stay in the flash accelerator's line. */
 template <size_t N, size_t Stride>
 struct TwiddleTable {
     Cplx w[N];
@@ -686,7 +693,6 @@ struct TwiddleTable {
     }
 };
 
-constexpr TwiddleTable<kFftMax, 1> kW480{};
 constexpr TwiddleTable<kRadix1, kFftMax / kRadix1> kW15{};
 
 DAB_AAC_INLINE Cplx cmul(const Cplx& a, const Cplx& b) {
@@ -735,13 +741,13 @@ void fft_pow2(Cplx* x, size_t n) {
     }
     for (size_t len = 2; len <= n; len <<= 1) {
         const size_t half = len / 2;
-        /* twiddle(k*(n/len), n) is kW480[k * kFftMax/len] whatever n is, and
-         * k < len/2 keeps the index inside the table: no modulo needed. */
+        /* twiddle(k*(n/len), n) is w480(k * kFftMax/len) whatever n is, and
+         * k < len/2 keeps the index below kFftMax: no modulo needed. */
         const size_t wstep = kFftMax / len;
         for (size_t i = 0; i < n; i += len) {
             size_t wi = 0;
             for (size_t k = 0; k < half; k++) {
-                const Cplx w = kW480.w[wi];
+                const Cplx w = w480(wi);
                 wi += wstep;
                 const Cplx u = x[i + k];
                 const Cplx v = cmul(x[i + k + half], w);
@@ -805,7 +811,7 @@ void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
 void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
     const size_t n2 = n / kRadix1;
 
-    /* twiddle((c*k) % n, n) is kW480[(c*k*stride) % kFftMax] since
+    /* twiddle((c*k) % n, n) is w480((c*k*stride) % kFftMax) since
      * stride * n == kFftMax, so the index walks by c*stride. */
     const size_t stride = kFftMax / n;
     /* One fifteen-point DFT per column, twiddled on the way out. */
@@ -816,7 +822,7 @@ void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
         const size_t out_step = c * stride;
         size_t out_idx = 0;
         for (size_t k = 0; k < kRadix1; k++) {
-            scratch[k * n2 + c] = cmul(col[k], kW480.w[out_idx]);
+            scratch[k * n2 + c] = cmul(col[k], w480(out_idx));
             out_idx += out_step;
             if (out_idx >= kFftMax)
                 out_idx -= kFftMax;
