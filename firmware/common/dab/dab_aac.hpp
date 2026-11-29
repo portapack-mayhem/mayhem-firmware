@@ -21,9 +21,9 @@
 
 /* AAC-LC core decoder for DAB+ (ISO/IEC 14496-3), 960-sample frames, mono out.
  * Core only: FAAD2 is 97 KB against 25 KB free in the code bank, and SBR/PS
- * would add 51 KB, so HE-AAC plays as its 24 kHz core. SCE, or a CPE's first
- * channel (M/S downmixed); all codebooks, pulses, TNS, both window shapes.
- * Not: a CPE's second channel, LTP, main prediction, PNS, SSR, error resilience. */
+ * would add 51 KB, so HE-AAC plays as its 24 kHz core. SCE, or a CPE mixed to
+ * (L+R)/2 (M/S, intensity); all codebooks, pulses, TNS, both window shapes.
+ * Not: LTP, main prediction, PNS, SSR, error resilience. */
 
 #ifndef __DAB_AAC_H__
 #define __DAB_AAC_H__
@@ -40,8 +40,9 @@ constexpr size_t kAacMaxWindowGroups = 8;
 
 class AacLcDecoder {
    public:
-    /* Borrowed, not owned: only the transform uses it, so the receiver's FFT
-     * buffer serves and 7.7 KB stays off a 25 KB heap. */
+    /* Borrowed, not owned and only inside decode() (a pair's second channel,
+     * then the transform), so the receiver's FFT buffer serves and 7.7 KB
+     * stays off a 25 KB heap. */
     static constexpr size_t kScratchFloats = 2 * kAacFrameLength;
 
     /* `sample_rate` is the *core* rate: 24000 for a 48 kHz service with SBR. */
@@ -111,10 +112,11 @@ class AacLcDecoder {
     bool decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_gain);
     bool decode_pulse_data(BitReader& br, const Ics& ics);
     bool decode_tns_data(BitReader& br, Ics& ics);
-    bool decode_spectral_data(BitReader& br, const Ics& ics);
-    bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info);
-    void apply_pulses(const Ics& ics);
-    void apply_tns(const Ics& ics);
+    bool decode_spectral_data(BitReader& br, const Ics& ics, float* spec);
+    bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
+    void apply_pulses(const Ics& ics, float* spec);
+    void apply_tns(const Ics& ics, float* spec);
+    void mix_pair(const Ics& right, float* right_spec, BitReader ms, uint8_t ms_mask_present);
     void filterbank(const Ics& ics, int16_t* pcm);
 
     bool configured_{false};

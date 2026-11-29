@@ -1705,8 +1705,9 @@ void DabProcessor::advance_audio_decode() {
     if (shared_memory.m4_buffer_missed > kAudioBacklogDry)
         return;
 
-    /* filterbank() borrows fft_ as scratch, safe only while nothing is staged
-     * there by the deferred MSC, FIC and PRS transforms. */
+    /* decode() borrows fft_ as scratch (a pair's second channel, then the
+     * transform), safe only while nothing is staged there by the deferred MSC,
+     * FIC and PRS transforms. */
     if (staged_fft_ != kStageEmpty)
         return;
 

@@ -36,6 +36,7 @@
 #include "dab_aac_tables.hpp"
 #include <cmath>
 #include <cstring>
+#include <new>
 
 namespace dab {
 
@@ -46,7 +47,7 @@ constexpr uint8_t kIdSce = 0, kIdCpe = 1, kIdDse = 4, kIdFil = 6, kIdEnd = 7;
 
 constexpr uint8_t kOnlyLong = 0, kLongStart = 1, kEightShort = 2, kLongStop = 3;
 
-constexpr uint8_t kZeroHcb = 0, kNoiseHcb = 13, kIntensityHcb2 = 14, kIntensityHcb = 15;
+constexpr uint8_t kZeroHcb = 0, kNoiseHcb = 13, kIntensityHcb2 = 14; /* 15: INTENSITY_HCB */
 
 /* Errors, reported through last_error(). */
 enum : uint8_t {
@@ -336,6 +337,7 @@ bool AacLcDecoder::decode_section_data(BitReader& br, Ics& ics) {
 bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_gain) {
     int32_t sf = global_gain;
     int32_t noise = int32_t(global_gain) - 90;
+    int32_t position = 0; /* intensity, a pair's second channel only */
     bool noise_started = false;
 
     for (uint8_t g = 0; g < ics.num_window_groups; g++) {
@@ -345,25 +347,11 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
                 ics.scale_factor[g][sfb] = 0;
                 continue;
             }
-            if (cb == kIntensityHcb || cb == kIntensityHcb2) {
-                /* Intensity stereo cannot occur in a single channel element. */
-                error_ = kErrScaleFactor;
-                return false;
-            }
-            if (cb == kNoiseHcb) {
-                /* Perceptual noise substitution: the first band carries a
-                 * 9-bit absolute level, later ones a Huffman-coded delta. */
-                if (!noise_started) {
-                    noise += int32_t(br.read(9));
-                    noise_started = true;
-                } else {
-                    const int32_t d = decode_symbol(br, kScaleFactorBook);
-                    if (d < 0) {
-                        error_ = kErrHuffman;
-                        return false;
-                    }
-                    noise += d - 60;
-                }
+            /* Perceptual noise substitution: the first band carries a 9-bit
+             * absolute level, later ones a Huffman-coded delta. */
+            if (cb == kNoiseHcb && !noise_started) {
+                noise += int32_t(br.read(9));
+                noise_started = true;
                 ics.scale_factor[g][sfb] = int16_t(noise);
                 continue;
             }
@@ -371,6 +359,12 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
             if (d < 0) {
                 error_ = kErrHuffman;
                 return false;
+            }
+            if (cb >= kNoiseHcb) {
+                int32_t& acc = (cb == kNoiseHcb) ? noise : position;
+                acc += d - 60;
+                ics.scale_factor[g][sfb] = int16_t(acc);
+                continue;
             }
             sf += d - 60;
             if (sf < 0 || sf > 255) {
@@ -429,8 +423,8 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     return true;
 }
 
-bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics) {
-    std::memset(spec_, 0, sizeof(spec_));
+bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* spec) {
+    std::memset(spec, 0, kAacFrameLength * sizeof(float));
 
     const uint16_t window_len = (ics.window_sequence == kEightShort) ? uint16_t(kAacShortLength)
                                                                      : uint16_t(kAacFrameLength);
@@ -454,7 +448,7 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics) {
             const float gain = exp2_quarter(int32_t(ics.scale_factor[g][sfb]) - 100);
 
             for (uint8_t w = 0; w < group_windows; w++) {
-                float* out = &spec_[size_t(window_base + w) * window_len];
+                float* out = &spec[size_t(window_base + w) * window_len];
                 for (uint16_t k = lo; k < hi; k += info.values) {
                     const int32_t sym = decode_symbol(br, book);
                     if (sym < 0 || br.overrun()) {
@@ -510,7 +504,7 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics) {
 
 /* Pulses adjust the quantised magnitude of at most four coefficients: undoing
  * and redoing the power law is cheaper than keeping every quantised value. */
-void AacLcDecoder::apply_pulses(const Ics& ics) {
+void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
     if (!pulse_present_ || ics.window_sequence == kEightShort)
         return;
     uint16_t k = ics.swb_offset[pulse_start_sfb_];
@@ -524,17 +518,17 @@ void AacLcDecoder::apply_pulses(const Ics& ics) {
         const float gain = exp2_quarter(int32_t(ics.scale_factor[0][sfb]) - 100);
         if (gain <= 0.0f)
             continue;
-        const float scaled = spec_[k] / gain;
+        const float scaled = spec[k] / gain;
         const float mag = scaled < 0 ? -scaled : scaled;
         int32_t q = int32_t(std::lround(pow34(mag)));
         if (scaled < 0)
             q = -q;
         q = (q > 0) ? q + pulse_amp_[i] : q - pulse_amp_[i];
-        spec_[k] = pow43(q) * gain;
+        spec[k] = pow43(q) * gain;
     }
 }
 
-void AacLcDecoder::apply_tns(const Ics& ics) {
+void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     const bool is_short = ics.window_sequence == kEightShort;
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
     const uint8_t max_band = is_short ? kTnsMaxBandsShort24 : kTnsMaxBandsLong24;
@@ -584,7 +578,7 @@ void AacLcDecoder::apply_tns(const Ics& ics) {
 
             /* All-pole synthesis over the band. */
             float state[kTnsMaxOrderLong] = {0.0f};
-            float* s = &spec_[size_t(w) * window_len];
+            float* s = &spec[size_t(w) * window_len];
             for (uint16_t i = 0; i < size; i++) {
                 float y = s[at];
                 for (uint8_t j = 0; j < order; j++)
@@ -597,6 +591,49 @@ void AacLcDecoder::apply_tns(const Ics& ics) {
             }
         }
     }
+}
+
+/* spec_ (channel 0) and `rs` (channel 1) of a common-window pair to (L+R)/2,
+ * in FAAD2's order: M/S (not where the right band is intensity or the left is
+ * noise), intensity, then each channel's own TNS. `ms` is at the M/S mask. */
+void AacLcDecoder::mix_pair(const Ics& r, float* rs, BitReader ms, uint8_t ms_mask_present) {
+    const Ics& l = ics_;
+    const unsigned window_len = (l.window_sequence == kEightShort) ? kAacShortLength : kAacFrameLength;
+    unsigned window_base = 0;
+    for (unsigned g = 0; g < l.num_window_groups; g++) {
+        for (unsigned sfb = 0; sfb < l.max_sfb; sfb++) {
+            const bool ms_bit = ms_mask_present == 1 && ms.read(1);
+            const uint8_t cb = r.sfb_cb[g][sfb];
+            const bool intensity = cb >= kIntensityHcb2;
+            float scale = 0.0f;
+            if (intensity) {
+                scale = exp2_quarter(-int32_t(r.scale_factor[g][sfb]));
+                if ((cb == kIntensityHcb2) != ms_bit)
+                    scale = -scale;
+            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[g][sfb] == kNoiseHcb) {
+                continue;
+            }
+            for (unsigned w = window_base; w < window_base + l.window_group_length[g]; w++) {
+                float* a = &spec_[w * window_len];
+                float* b = &rs[w * window_len];
+                for (unsigned k = l.swb_offset[sfb]; k < l.swb_offset[sfb + 1]; k++) {
+                    const float m = a[k], s = b[k];
+                    if (intensity) {
+                        b[k] = m * scale;
+                    } else {
+                        a[k] = m + s;
+                        b[k] = m - s;
+                    }
+                }
+            }
+        }
+        window_base += l.window_group_length[g];
+    }
+    /* With tns_present 0 every tns_n_filt is 0 and this is a no-op. */
+    apply_tns(l, spec_);
+    apply_tns(r, rs);
+    for (size_t k = 0; k < kAacFrameLength; k++)
+        spec_[k] = 0.5f * (spec_[k] + rs[k]);
 }
 
 namespace {
@@ -965,7 +1002,7 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
 }
 
 /* ics_info is read here unless a CPE's common window supplied it. */
-bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info) {
+bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec) {
     const uint8_t global_gain = uint8_t(br.read(8));
     if (read_info && !decode_ics_info(br, ics))
         return false;
@@ -984,7 +1021,10 @@ bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info
         error_ = kErrGainControl;
         return false;
     }
-    return decode_spectral_data(br, ics);
+    if (!decode_spectral_data(br, ics, spec))
+        return false;
+    apply_pulses(ics, spec);
+    return true;
 }
 
 size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool* ok) {
@@ -999,6 +1039,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     Ics& ics = ics_;
     ics = Ics{};
     bool got_channel = false;
+    bool mixed = false;
 
     for (;;) {
         const uint8_t id = uint8_t(br.read(3));
@@ -1015,36 +1056,50 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 return 0;
             }
             br.skip(4);  // element_instance_tag
-            if (!decode_channel_stream(br, ics, true))
+            if (!decode_channel_stream(br, ics, true, spec_))
                 return 0;
             got_channel = true;
             continue;
         }
 
         if (id == kIdCpe) {
-            /* Played as its first channel: M = (L + R) / 2 in an M/S band, L
-             * otherwise. Intensity bands live in channel 1, which is never
-             * needed, so parsing stops before it. */
+            /* Mixed to (L+R)/2. Without a common window (no M/S, rare) the
+             * first channel plays, as it does if the second does not parse. */
             if (got_channel) {
                 error_ = kErrElement;
                 return 0;
             }
             br.skip(4);  // element_instance_tag
             const bool common_window = br.read(1) != 0;
+            uint8_t ms_mask_present = 0;
+            BitReader ms = br;
             if (common_window) {
                 if (!decode_ics_info(br, ics))
                     return 0;
-                const uint32_t ms_mask_present = br.read(2);
+                ms_mask_present = uint8_t(br.read(2));
                 if (ms_mask_present == 3) {
                     error_ = kErrElement;
                     return 0;
                 }
+                ms = br;
                 if (ms_mask_present == 1)
                     br.bit += size_t(ics.num_window_groups) * ics.max_sfb;
             }
-            if (!decode_channel_stream(br, ics, !common_window))
+            if (!decode_channel_stream(br, ics, !common_window, spec_))
                 return 0;
             got_channel = true;
+            if (common_window) {
+                /* In scratch_, free until filterbank(): its spectrum, then its Ics. */
+                static_assert(sizeof(Ics) <= kAacFrameLength * sizeof(float), "Ics outgrew scratch");
+                float* const rs = scratch_;
+                Ics& r = *new (scratch_ + kAacFrameLength) Ics(ics);
+                if (decode_channel_stream(br, r, false, rs)) {
+                    mix_pair(r, rs, ms, ms_mask_present);
+                    mixed = true;
+                } else {
+                    error_ = kErrNone;
+                }
+            }
             break;
         }
 
@@ -1093,9 +1148,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     last_window_shape_ = ics.window_shape;
     last_had_tns_ = ics.tns_present != 0;
 
-    apply_pulses(ics);
-    if (ics.tns_present)
-        apply_tns(ics);
+    if (!mixed)
+        apply_tns(ics, spec_);
     filterbank(ics, pcm);
 
     if (ok != nullptr)
