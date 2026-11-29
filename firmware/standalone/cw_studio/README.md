@@ -15,6 +15,12 @@ Character speed ranges from 8 to 30 WPM. Effective speed ranges from 5 WPM to th
 
 To count the flashes in **B**, select B in Codebook, tap Flash once and watch the wide bar beneath the printed code. After the lead-in, it lights once for a dash and three times for a dit. At 18 character WPM each dit and each dark gap lasts about 67 ms. To see the individual marks more easily, set **Timing lab → Char -** to 10 WPM. The dash then lasts 360 ms and each dit and gap lasts 120 ms. Effective WPM sets the spacing between letters and words.
 
+## App format
+
+Mayhem loads two kinds of apps from the SD card's `/APPS` directory. Morse Practice and WAV Viewer use the usual external-app layout. Their `.ppma` builds use Mayhem's native views, and the SD menu checks the app's firmware version tag. Pacman and Digital Rain use the standalone `.ppmp` format. Its menu entry declares the standalone API version the app needs. [SD menu loader](https://github.com/portapack-mayhem/mayhem-firmware/blob/47b395d662d9802858c9645e2f2e32ca853d36fa/firmware/application/ui_external_items_menu_loader.cpp#L224-L316) · [Standalone build targets](https://github.com/portapack-mayhem/mayhem-firmware/blob/47b395d662d9802858c9645e2f2e32ca853d36fa/firmware/standalone/CMakeLists.txt)
+
+CW Studio uses the v4 standalone drawing, input and SD callbacks. This lets the same practice app run from SD on the tested v2.4.0 device. The app draws the lamp and keying bar and handles focus inside its view. The contribution wiki welcomes standalone apps, while the repository guidelines direct new apps toward the external layout and standard UI positioning. That leaves a design question for review. Adopting the external layout would involve porting the view and input handling to native widgets, registering it in the external build and retesting timing, navigation and SD export. [Contributing Guidelines](https://github.com/portapack-mayhem/mayhem-firmware/wiki/Contributing-Guidelines) · [Repository guidelines](https://github.com/portapack-mayhem/mayhem-firmware/blob/47b395d662d9802858c9645e2f2e32ca853d36fa/AGENT.md)
+
 ## Development and verification
 
 The normal `standalone_apps` target includes `cw_studio_app`. You can also build just the latter from a Mayhem checkout with CMake, Ninja and the Arm GNU toolchain on PATH.
