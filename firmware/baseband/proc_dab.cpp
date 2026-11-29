@@ -102,6 +102,19 @@ __attribute__((section(".ram2"))) std::array<uint8_t, dab::kViterbiMaxPayloadBit
 __attribute__((section(".ram2"))) decltype(DabProcessor::fic_soft_) DabProcessor::fic_soft_;
 
 namespace {
+/* floor(n / d) for a quotient known to be below 2^bits, by restoring division:
+ * libgcc's 64-bit divide would cost ~750 bytes of the code bank. */
+uint32_t udiv64_small(uint64_t n, uint64_t d, unsigned bits) {
+    uint32_t q = 0;
+    for (unsigned b = bits; b-- > 0;) {
+        if (n >= (d << b)) {
+            n -= d << b;
+            q |= 1u << b;
+        }
+    }
+    return q;
+}
+
 /* The audio DMA interrupt's view of the processor. */
 dab::AudioRing* volatile audio_ring_isr = nullptr;
 
@@ -700,9 +713,10 @@ void DabProcessor::measure_spectrum(uint16_t& dc_out, uint16_t& used_out, uint16
     const uint64_t total = dc + used + unused;
     if (total == 0)
         return;
-    dc_out = static_cast<uint16_t>(dc * 1000 / total);
-    used_out = static_cast<uint16_t>(used * 1000 / total);
-    unused_out = static_cast<uint16_t>(unused * 1000 / total);
+    /* Each part is at most the total, so each quotient is at most 1000. */
+    dc_out = static_cast<uint16_t>(udiv64_small(dc * 1000, total, 10));
+    used_out = static_cast<uint16_t>(udiv64_small(used * 1000, total, 10));
+    unused_out = static_cast<uint16_t>(udiv64_small(unused * 1000, total, 10));
 }
 
 void DabProcessor::transform_symbol() {
@@ -801,10 +815,11 @@ void DabProcessor::prs_inverse() {
         }
     }
     const uint32_t mean = static_cast<uint32_t>(total / dab::kFftSize);
-    /* Peak over mean in tenths, saturated. */
-    uint32_t ratio = mean > 0 ? static_cast<uint32_t>((static_cast<uint64_t>(peak) * 10) / mean) : 0;
-    if (ratio > 65535)
-        ratio = 65535;
+    /* Peak over mean in tenths, saturated at 65535. */
+    const uint64_t tenths = static_cast<uint64_t>(peak) * 10;
+    uint32_t ratio = 0;
+    if (mean > 0)
+        ratio = tenths >= (static_cast<uint64_t>(mean) << 16) ? 65535 : udiv64_small(tenths, mean, 16);
 
     if (ratio > prs_sweep_best_) {
         prs_sweep_best_ = static_cast<uint16_t>(ratio);
