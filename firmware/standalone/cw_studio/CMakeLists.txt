@@ -19,7 +19,7 @@ target_include_directories(cw_studio.elf PRIVATE
     "${sdk}/chibios-portapack/os/hal/platforms/LPC43xx_M0"
     "${sdk}/chibios-portapack/os/hal/platforms/LPC43xx"
     "${sdk}/chibios/os/ports/common/ARMCMx/CMSIS/include"
-    "${overlay_root}/firmware/common" "${sdk}/standalone/digitalrain"
+    "${sdk}/standalone/digitalrain"
     "${sdk}/standalone/common/ui" "${sdk}/common")
 target_compile_options(cw_studio.elf PRIVATE -mcpu=cortex-m0 -mthumb -Os
     -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti

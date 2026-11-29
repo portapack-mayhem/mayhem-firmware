@@ -1,7 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Copyright (C) 2015 Jared Boone, ShareBrained Technology, Inc.
+ * Copyright (C) 2016 Furrtek
+ *
+ * This file is part of PortaPack.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; see the file COPYING.  If not, write to
+ * the Free Software Foundation, Inc., 51 Franklin Street,
+ * Boston, MA 02110-1301, USA.
+ */
+
 #pragma once
 
-#include "morse_alphabet.hpp"
 #include <cstdint>
 
 namespace cw {
@@ -36,10 +57,64 @@ class FrameClock {
     }
 };
 
-constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,?/=+@";
-constexpr int glyph_count = sizeof(alphabet) - 1;
+struct Glyph {
+    char symbol;
+    uint16_t bits;
+};
+
+// Subset of the ITU table in firmware/common/morse.hpp, in Codebook order.
+// The high bits store dashes and the low nibble stores the element count.
+inline constexpr Glyph alphabet[] = {
+    {'A', 0b0100000000000010},  // .-
+    {'B', 0b1000000000000100},  // -...
+    {'C', 0b1010000000000100},  // -.-.
+    {'D', 0b1000000000000011},  // -..
+    {'E', 0b0000000000000001},  // .
+    {'F', 0b0010000000000100},  // ..-.
+    {'G', 0b1100000000000011},  // --.
+    {'H', 0b0000000000000100},  // ....
+    {'I', 0b0000000000000010},  // ..
+    {'J', 0b0111000000000100},  // .---
+    {'K', 0b1010000000000011},  // -.-
+    {'L', 0b0100000000000100},  // .-..
+    {'M', 0b1100000000000010},  // --
+    {'N', 0b1000000000000010},  // -.
+    {'O', 0b1110000000000011},  // ---
+    {'P', 0b0110000000000100},  // .--.
+    {'Q', 0b1101000000000100},  // --.-
+    {'R', 0b0100000000000011},  // .-.
+    {'S', 0b0000000000000011},  // ...
+    {'T', 0b1000000000000001},  // -
+    {'U', 0b0010000000000011},  // ..-
+    {'V', 0b0001000000000100},  // ...-
+    {'W', 0b0110000000000011},  // .--
+    {'X', 0b1001000000000100},  // -..-
+    {'Y', 0b1011000000000100},  // -.--
+    {'Z', 0b1100000000000100},  // --..
+    {'0', 0b1111100000000101},  // -----
+    {'1', 0b0111100000000101},  // .----
+    {'2', 0b0011100000000101},  // ..---
+    {'3', 0b0001100000000101},  // ...--
+    {'4', 0b0000100000000101},  // ....-
+    {'5', 0b0000000000000101},  // .....
+    {'6', 0b1000000000000101},  // -....
+    {'7', 0b1100000000000101},  // --...
+    {'8', 0b1110000000000101},  // ---..
+    {'9', 0b1111000000000101},  // ----.
+    {'.', 0b0101010000000110},  // .-.-.-
+    {',', 0b1100110000000110},  // --..--
+    {'?', 0b0011000000000110},  // ..--..
+    {'/', 0b1001000000000101},  // -..-.
+    {'=', 0b1000100000000101},  // -...-
+    {'+', 0b0101000000000101},  // .-.-.
+    {'@', 0b0110100000000110},  // .--.-.
+};
+constexpr int glyph_count = sizeof(alphabet) / sizeof(alphabet[0]);
 constexpr uint16_t code(char c) {
-    return c >= '!' && c <= '_' ? morse::morse_ITU[c - '!'] : 0;
+    for (const auto& glyph : alphabet) {
+        if (glyph.symbol == c) return glyph.bits;
+    }
+    return 0;
 }
 constexpr int elements(uint16_t bits) {
     return bits & 15;

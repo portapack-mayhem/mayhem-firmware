@@ -175,12 +175,12 @@ void finish_letter() {
     if (!mark_count && !overflow) return;
     decoded = '?';
     for (int i = 0; !overflow && i < glyph_count; ++i) {
-        uint16_t b = code(alphabet[i]);
+        uint16_t b = alphabet[i].bits;
         if (unsigned(elements(b)) != mark_count) continue;
         unsigned j = 0;
         while (j < mark_count && (marks[j] == '-') == dash(b, j)) ++j;
         if (j == mark_count) {
-            decoded = alphabet[i];
+            decoded = alphabet[i].symbol;
             break;
         }
     }
@@ -234,7 +234,7 @@ void activate(int i) {
             break;
         case Page::Book:
             if (i == 2) {
-                one[0] = alphabet[letter];
+                one[0] = alphabet[letter].symbol;
                 start(one);
             } else {
                 stop();
@@ -332,10 +332,10 @@ void paint() {
             text(10, 299, "Touch or dial + SELECT", muted);
             break;
         case Page::Book: {
-            char s[] = {alphabet[letter], 0};
+            char s[] = {alphabet[letter].symbol, 0};
             text(12, 62, letter < 26 ? "Letter" : (letter < 36 ? "Digit" : "Punctuation"), muted);
             text(12, 85, s, hot);
-            show_code(code(s[0]));
+            show_code(alphabet[letter].bits);
             rect({12, 178, 216, 20}, lamp ? hot : panel);
             break;
         }
