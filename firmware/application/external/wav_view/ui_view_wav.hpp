@@ -70,9 +70,6 @@ class ViewWavView : public View {
 
     std::filesystem::path wav_file_path{};
     std::unique_ptr<ReplayThread> replay_thread{};
-    bool ready_signal{false};
-    const size_t read_size{2048};
-    const size_t buffer_count{3};
     audio::playback::PcmReplayConfig pcm_{};
     audio::playback::Diagnostics diagnostics_{};
     volatile uint32_t replay_finished_{0}, replay_result_{0};

@@ -393,7 +393,6 @@ static bool sync_halt(playback::HaltSite site, uint32_t* before_out = nullptr) {
     return true;
 }
 
-
 bool sync_tx_prepare(SyncNotify notify, void* context) {
     chSysLock();
     sync_owned = true;
@@ -592,7 +591,6 @@ bool sync_tx_submit(const SyncToken& token, const sample_t* samples) {
     chSysUnlock();
     return true;
 }
-
 
 void sync_tx_fault(playback::Fault fault) {
     chSysLock();

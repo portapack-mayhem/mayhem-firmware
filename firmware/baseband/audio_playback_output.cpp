@@ -55,7 +55,6 @@ void AudioPlaybackOutput::start() {
     diagnostics_.magic = diagnostics_magic;
     diagnostics_.version = diagnostics_version;
     diagnostics_.bytes = sizeof(Diagnostics);
-    diagnostics_.core_clock_hz = hackrf::one::base_m4_clk_f;
     diagnostics_.worker_stack_bytes = sizeof(worker_area) - sizeof(Thread);
     if (!dma::sync_tx_prepare(notify, this)) {
         publish();
@@ -67,13 +66,11 @@ void AudioPlaybackOutput::start() {
             publish();
             return;
         }
-        diagnostics_.generated_frames += dma::sync_frames;
         if (!dma::sync_tx_prime(i, staging_)) {
             publish();
             return;
         }
     }
-    diagnostics_.running = 1;
     publish();
     thread_ = chThdCreateStatic(worker_area, sizeof(worker_area), NORMALPRIO + 10, thread_fn, this);
     dma::sync_tx_start();  // Any fault signals the worker, which publishes it.
@@ -91,7 +88,6 @@ void AudioPlaybackOutput::stop() {
         chThdWait(thread_);
         thread_ = nullptr;
     }
-    diagnostics_.running = 0;
     publish();  // Stable final snapshot until the next image owns scratch.
 }
 
@@ -132,11 +128,10 @@ void AudioPlaybackOutput::run() {
             if (latency > diagnostics_.max_latency_cycles) diagnostics_.max_latency_cycles = latency;
             if (!fill_(context_, staging_, dma::sync_frames)) {
                 dma::sync_tx_fault(Fault::Source);
-            } else if (dma::sync_tx_submit(token, staging_)) {
-                diagnostics_.generated_frames += dma::sync_frames;
+            } else {
+                dma::sync_tx_submit(token, staging_);
             }
             const uint32_t elapsed = DWT->CYCCNT - start;
-            diagnostics_.last_worker_cycles = elapsed;
             if (elapsed > diagnostics_.max_worker_cycles) diagnostics_.max_worker_cycles = elapsed;
         }
         const auto status = dma::sync_tx_status();
@@ -158,25 +153,15 @@ void AudioPlaybackOutput::publish() {
     const auto status = dma::sync_tx_status();
     diagnostics_.fault = static_cast<uint32_t>(status.fault);
     diagnostics_.first_halt = status.first_halt;
-    if (status.fault != Fault::None) diagnostics_.running = 0;
     diagnostics_.completions = status.completions;
     diagnostics_.submissions = status.submissions;
-    diagnostics_.descriptor = status.descriptor;
-    for (size_t i = 0; i < dma::sync_descriptors; ++i) diagnostics_.generation[i] = status.generation[i];
     diagnostics_.missed_deadlines = status.missed_deadlines;
     diagnostics_.underruns = status.underruns;
     diagnostics_.ownership_errors = status.ownership_errors;
     diagnostics_.dma_errors = status.dma_errors;
-    diagnostics_.irq_cycles = status.irq_cycles;
-    diagnostics_.max_irq_interval_cycles = status.max_irq_interval_cycles;
-    diagnostics_.max_halt_cycles = status.max_halt_cycles;
     diagnostics_.max_commit_cycles = status.max_commit_cycles;
     diagnostics_.max_copy_cycles = status.max_copy_cycles;
     diagnostics_.position_rejections = status.position_rejections;
-    diagnostics_.position_lli = status.position_lli;
-    diagnostics_.position_source = status.position_source;
-    diagnostics_.position_control = status.position_control;
-    diagnostics_.min_fifo_words = status.min_fifo_words;
     if (thread_) diagnostics_.worker_stack_free_bytes = free_stack_bytes();
     // Single writer: only this worker while alive, start before creation, stop after join.
     auto& target = published();

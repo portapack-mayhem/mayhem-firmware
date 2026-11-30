@@ -186,7 +186,6 @@ void ViewWavView::stop() {
     if (replay_thread) replay_thread.reset();  // Cancel waits, stop/join M4 worker.
     snapshot_diagnostics();                    // Keep the final first-fault/normal counters for DMA.
     button_play.set_bitmap(&bitmap_play);
-    ready_signal = false;
     replay_finished_ = 0;
     playback_in_progress = false;
     if (waveform_update_needed) {
@@ -228,11 +227,12 @@ void ViewWavView::start_playback() {
     button_play.set_bitmap(&bitmap_stop);
     progressbar.set_max(std::max<uint32_t>(1, pcm_.source_samples));
     progressbar.set_value(0);
-    // FIX A and C, with the previous playback fully stopped. No RF rate setter.
+    // Apply the physical audio rate and restored volume after stopping playback.
     audio::set_rate(audio::Rate::Hz_48000);
     audio::headphone::set_volume(receiver_model.headphone_volume());
+    // PCM prefill uses FIFOData rather than the legacy ready signal.
     replay_thread = std::make_unique<ReplayThread>(
-        std::move(reader), read_size, buffer_count, &ready_signal,
+        std::move(reader), pcm_.read_size, pcm_.buffer_count, nullptr,
         [this](uint32_t code) {
             replay_result_ = code;
             __DMB();
@@ -344,24 +344,20 @@ ViewWavView::ViewWavView(
         auto open_view = nav.push<FileLoadView>(".WAV");
         open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
             // Can't show new dialogs in an on_changed handler, so use continuation.
-            nav.set_on_pop([this, &nav, file_path]() {
+            nav.set_on_pop([this, file_path]() {
                 auto selected = std::make_unique<WAVFileReader>();
                 if (!selected->open_pcm(file_path)) {
                     file_error();
                     return;
                 }
                 wav_reader = std::move(selected);
-                if ((wav_reader->channels() != 1) || ((wav_reader->bits_per_sample() != 8) && (wav_reader->bits_per_sample() != 16))) {
-                    nav_.display_modal("Error", "Wrong format.\nWav viewer only accepts\n8 or 16-bit mono files.");
-                    return;
-                }
                 load_wav(file_path);
                 field_pos_seconds.focus();
             });
         };
     };
 
-    button_play.on_select = [this, &nav](ImageButton&) {
+    button_play.on_select = [this](ImageButton&) {
         if (this->is_active())
             stop();
         else
