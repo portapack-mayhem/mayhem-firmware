@@ -257,6 +257,19 @@ class DabProcessor : public BasebandProcessor {
     void measure_spectrum(uint16_t& dc_out, uint16_t& used_out, uint16_t& unused_out);
     uint8_t report_fib_errors() const;
     void restart_acquisition();
+
+    /* A DabConfigureMessage, latched by on_message() and applied by execute(). */
+    struct PendingConfig {
+        uint16_t start_cu{0};
+        uint16_t size_cu{0};
+        uint8_t protection_level{0};
+        bool protection_option_b{false};
+        bool is_dab_plus{false};
+        uint32_t carrier_hz{0};
+    };
+    void apply_configure(const PendingConfig& config);
+    PendingConfig pending_config_{};
+    volatile bool pending_config_valid_{false};
     static void enable_cycle_counter();
     static uint32_t cycle_count();
 
@@ -444,6 +457,8 @@ class DabProcessor : public BasebandProcessor {
      * nothing above 12 kHz until SBR exists. */
     dab::AacLcDecoder aac_lc_{};
     bool aac_lc_configured_{false};
+    uint32_t aac_core_rate_{0};
+    uint8_t aac_channels_{0};
     std::array<int16_t, 2 * dab::kAacFrameLength> aac_pcm_{};
     /* aac_pcm_ as two 24 kHz core slots, drained by the audio DMA interrupt. */
     dab::AudioRing audio_ring_{};

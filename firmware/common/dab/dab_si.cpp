@@ -353,6 +353,17 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
     const uint8_t extension = static_cast<uint8_t>(body[0] & 0x1F);
     const bool pd_long_sid = ((body[0] >> 5) & 1) != 0;
 
+    /* C/N set: the organisation after an announced reconfiguration, sent
+     * alongside the current one for seconds before the change. Taken now it
+     * would overwrite the layout that is still on air. */
+    const bool next_configuration = (body[0] & 0x80) != 0;
+    if (next_configuration && (extension == 1 || extension == 2 || extension == 8))
+        return;
+    /* OE set: about another ensemble, whose services are not in this one. */
+    const bool other_ensemble = (body[0] & 0x40) != 0;
+    if (other_ensemble && extension == 17)
+        return;
+
     const uint8_t* p = &body[1];
     const size_t remaining_total = length - 1;
 
@@ -567,6 +578,9 @@ void FigParser::parse_type1(const uint8_t* body, size_t length, FigSink& sink) {
 
     const uint8_t extension = static_cast<uint8_t>(body[0] & 0x07);
     const uint8_t charset = static_cast<uint8_t>(body[0] >> 4);
+    /* OE set: a label from another ensemble, not a service of this one. */
+    if ((body[0] & 0x08) != 0)
+        return;
     const uint8_t* p = &body[1];
     const size_t remaining_total = length - 1;
 
@@ -617,6 +631,7 @@ void EnsembleDatabase::clear() {
     ensemble_id_ = 0;
     has_ensemble_id_ = false;
     reconfiguration_ = false;
+    change_announced_ = false;
     ecc_ = 0;
 }
 
@@ -648,8 +663,14 @@ void EnsembleDatabase::apply_subchannel(DabService& service) {
         return;
 
     const Subchannel& sub = subchannels_[service.subch_id];
-    if (!sub.known)
+    if (!sub.known) {
+        /* Moved to a subchannel not seen yet: the old one's CUs would play
+         * the wrong subchannel. Unplayable until its FIG 0/1 arrives. */
+        service.start_cu = 0;
+        service.size_cu = 0;
+        service.bitrate = 0;
         return;
+    }
 
     service.start_cu = sub.start_cu;
     service.size_cu = sub.size_cu;
@@ -667,8 +688,11 @@ void EnsembleDatabase::apply_subchannel(DabService& service) {
 void EnsembleDatabase::on_ensemble(uint16_t eid, uint16_t /*cif_count*/, bool reconfiguration) {
     ensemble_id_ = eid;
     has_ensemble_id_ = true;
-    if (reconfiguration)
+    /* The change flags are set for up to ~6 s before the change, while the
+     * current layout is still on air; it has happened when they clear. */
+    if (change_announced_ && !reconfiguration)
         reconfiguration_ = true;
+    change_announced_ = reconfiguration;
 }
 
 void EnsembleDatabase::on_subchannel(uint8_t subch_id, uint16_t start_cu, uint16_t size_cu, const ProtectionProfile& protection) {

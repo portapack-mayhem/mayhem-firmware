@@ -159,6 +159,10 @@ class DabView : public View, private dab::XpadSink {
     bool audio_selected_{false};
     /* A pick refused while its service was still arriving; engaged once it can play. */
     uint32_t pending_sid_{0};
+    /* False when the baseband image did not start: nothing may be sent to it. */
+    bool image_ok_{true};
+    /* tune_block() setting field_frequency, not the user. */
+    bool tuning_block_{false};
 
     /* The pick, held to engage once locked and again after a lost lock.
      * audio_selected_: the user wants it; engage_.engaged(): the baseband is

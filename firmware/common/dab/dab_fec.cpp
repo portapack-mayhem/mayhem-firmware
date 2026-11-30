@@ -632,6 +632,9 @@ void ViterbiDecoder::reset() {
     /* The encoder starts from state 0. A competing path can gain at most
      * (K-1) branch metrics on it before the trellis forgets its start, so a
      * lead of kByteStart is enough; unreachable states sit at zero. */
+    /* Also stops a codeword in flight: finishing it on reset metrics would
+     * deliver stale bytes into the state the caller has just cleared. */
+    busy_ = false;
     metric_[0] = kByteStart;
     for (size_t s = 1; s < kStates; ++s)
         metric_[s] = 0;

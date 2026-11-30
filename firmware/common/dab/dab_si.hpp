@@ -219,8 +219,8 @@ class EnsembleDatabase : public FigSink {
      * leaves a block early on this, so unresolvable entries must not block it. */
     bool is_complete() const;
 
-    /* FIG 0/0 announced a change. The caller must rebuild: a stale start CU
-     * decodes to noise, not to an error. */
+    /* A change FIG 0/0 announced has happened (its change flags cleared). The
+     * caller must rebuild: a stale start CU decodes to noise, not to an error. */
     bool reconfiguration_pending() const { return reconfiguration_; }
     void acknowledge_reconfiguration() { reconfiguration_ = false; }
 
@@ -253,6 +253,7 @@ class EnsembleDatabase : public FigSink {
     uint16_t ensemble_id_{0};
     bool has_ensemble_id_{false};
     bool reconfiguration_{false};
+    bool change_announced_{false};
     uint8_t ecc_{0};
 };
 

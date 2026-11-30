@@ -404,6 +404,12 @@ bool SuperframeAssembler::try_parse(bool full) {
         ++parse_calls_;
     const size_t raw_bytes = logical_frame_bytes_ * kSuperframeLogicalFrames;
 
+    /* corrected_ is about to be rewritten, and the units point into it: if
+     * this parse fails, units still waiting to be decoded must not be read. */
+    for (auto& unit : units_)
+        unit.crc_ok = false;
+    unit_count_ = 0;
+
     const size_t superframe_bytes = rs_correct_superframe(buffer_, raw_bytes, corrected_, sizeof(corrected_), !full);
     if (superframe_bytes == 0) {
         if (rs_zero_ < 0xFFFF) ++rs_zero_;
