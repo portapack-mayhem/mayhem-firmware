@@ -594,7 +594,7 @@ class WSPRRxStatusMessage : public Message {
     }
 
     SyncState state;
-    uint16_t ring_rows;     // absolute stream position % 352 (0..351)
+    uint16_t ring_rows;  // absolute stream position % 352 (0..351)
     /* Capture-session generation this status belongs to (0 = first session of
      * the process launch). The producer increments it after an in-place reset. */
     uint32_t session_id;
@@ -602,6 +602,19 @@ class WSPRRxStatusMessage : public Message {
      * no restart has been acknowledged in this process. Repeated on ordinary
      * statuses so a queue drop of the first ACK cannot wedge the UI. */
     uint16_t restart_ack;
+};
+
+class WSPRRestartMessage : public Message {
+   public:
+    constexpr WSPRRestartMessage(uint16_t message_request_id = 0)
+        : Message{ID::WSPRRestart},
+          request_id{message_request_id} {
+    }
+
+    /* Monotonic M0 request id. The M4 echoes the id it actually serviced in
+     * WSPRRxStatusMessage::restart_ack; a status arriving for any other
+     * reason is NOT proof that a particular restart completed. */
+    uint16_t request_id;
 };
 
 class TPMSPacketMessage : public Message {
@@ -2410,17 +2423,5 @@ struct WMBusPacketMessage : public Message {
 
     uint16_t length = 0;
     uint8_t data[500] = {0};
-};
-class WSPRRestartMessage : public Message {
-   public:
-    constexpr WSPRRestartMessage(uint16_t message_request_id = 0)
-        : Message{ID::WSPRRestart},
-          request_id{message_request_id} {
-    }
-
-    /* Monotonic M0 request id. The M4 echoes the id it actually serviced in
-     * WSPRRxStatusMessage::restart_ack; a status arriving for any other
-     * reason is NOT proof that a particular restart completed. */
-    uint16_t request_id;
 };
 #endif /*__MESSAGE_H__*/

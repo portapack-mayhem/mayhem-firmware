@@ -43,7 +43,7 @@
 #define WSPR_RX_MATRIX_SIZE (WSPR_RX_BLOCK_ROWS * WSPR_RX_NUM_BINS)  // 48224 bytes
 
 /*
- * Ring capture (ring architecture, stage 3).
+ * Ring capture.
  *
  * The capture never stops and never resets: the 352-row magnitude buffer is a RING.
  * Block-rows complete strictly alternately — bank 0's row r closes at stream sample
@@ -69,9 +69,7 @@
  *     slot sequence teleports once at the wrap (from slot 2^32 % 352 - 1 to 0): rows
  *     written in the ~224 slots preceding the wrap have a reduced overwrite margin
  *     (down to ~128 rows) for that one cycle, so a packet anchored within ~100
- *     block-rows before the wrap cannot complete. Once in 46 years; the ring scan's
- *     dedup/expire counters simply ride through it. The near-wrap host tests
- *     exercise the id arithmetic and a packet anchored just after the wrap.
+ *     block-rows before the wrap cannot complete. Once in 46 years.
  */
 typedef struct {
     // Completed block-rows since init: the ring counter and the absolute id of the
@@ -80,7 +78,8 @@ typedef struct {
     // Audio samples accumulated into the row currently being built, per bank.
     uint32_t bank0_samples_in_row;
     uint32_t bank1_samples_in_row;
-    // Total audio samples fed since init (12 kHz, wraps after ~99.4 h); telemetry only.
+    // Total audio samples fed since init (12 kHz, wraps after ~99.4 h). It places the
+    // first row of bank 1 half a symbol after bank 0, until bank1_started latches.
     uint32_t total_samples;
     // One-shot: bank 1 begins accumulating at stream sample WSPR_RX_BANK1_OFFSET, once
     // per session. The flag (not a comparison against total_samples) is what keeps the
@@ -88,17 +87,10 @@ typedef struct {
     bool bank1_started;
 } wspr_portapack_state_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 // Zeroes the state and builds the coefficient table. The magnitude matrix and the
 // Goertzel banks are file-static, so they are cleared here too: a restart of the app must
 // not inherit magnitudes from the previous run.
 bool wspr_portapack_init(wspr_portapack_state_t* state);
-
-// Nothing is heap-allocated, so this only clears the state.
-void wspr_portapack_free(wspr_portapack_state_t* state);
 
 // Feed ONE 12 kHz audio sample. Returns true when this sample COMPLETED a block-row
 // (its bytes are published: total_br has been incremented past it). The caller wakes the
@@ -114,9 +106,5 @@ uint32_t wspr_portapack_valid_rows(const wspr_portapack_state_t* state);
 
 // Base address of the ring for the scan and snapshot reader.
 const uint8_t* wspr_portapack_matrix(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // _WSPR_PORTAPACK_H_

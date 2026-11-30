@@ -31,9 +31,7 @@ using namespace portapack;
 
 namespace ui::external_app::wspr_rx {
 
-/* The status channel is considered dead after this long without a status
- * message; the 1 Hz tick then replaces the line with an explicit NO STATUS +
- * age. Two full WSPR transmissions plus margin. */
+// Show NO STATUS after two WSPR slots plus a margin without a heartbeat.
 static constexpr uint32_t STATUS_STALE_TIMEOUT_S = 300;
 
 void WSPRRxView::focus() {
@@ -48,8 +46,7 @@ WSPRRxView::~WSPRRxView() {
 }
 
 WSPRRxView::WSPRRxView(NavigationView& nav)
-    : nav_{nav}
-{
+    : nav_{nav} {
     // Check for stale receiver status once a second.
     tick_token_ = rtc_time::signal_tick_second += [this]() {
         this->on_tick_second();
@@ -67,17 +64,13 @@ WSPRRxView::WSPRRxView(NavigationView& nav)
                   &button_restart,
                   &button_clear_list,
                   &text_status,
-                  &header_,
                   &station_list,
                   &text_empty,
                   &text_last_packet});
 
-    /* Standard recent-entries header: the CALL / N / GRID labels are painted
-     * by the framework at the same x positions the row renderer uses
-     * (0 / 80 / 112 px). Fixed row above the list. */
-    header_.set_parent_rect(
-        {0, wspr_layout::header_y, wspr_layout::app_width,
-         wspr_layout::header_height});
+    /* Before NavigationView assigns the real rect: lay out for the screen
+     * below the status strip. */
+    apply_layout(UI_POS_MAXWIDTH, UI_POS_HEIGHT_REMAINING(1));
 
     channel.set_overload_threshold(-3);
 
@@ -93,30 +86,17 @@ WSPRRxView::WSPRRxView(NavigationView& nav)
 
     button_clear_list.on_select = [this](Button&) {
         station_table_.reset();
-        /* Clear the last-packet line's snapshot too (CLEAR LIST owns it). */
-        last_report_valid_ = false;
-        last_report_call_[0] = '\0';
-        last_report_grid_[0] = '\0';
-        /* The model is empty: drop the standard table's selected key so no
-         * stale callsign survives (on_focus() runs the table's advance(0),
-         * which clears the key for an empty list without stealing focus). */
-        station_list.on_focus();
+        /* The list keeps its remembered selection: the stock view owns its
+         * table and offers no way to reset it. */
         station_list.set_dirty();
         update_empty_state();
-        update_last_packet();
+        last_line_.clear(text_last_packet);
     };
 
-    // Focus hand-off from the list: Left returns to the upper controls. The
-    // list itself would otherwise trap Left (it spans the full width).
+    // Focus hand-off from the list: Left returns to the upper controls.
     station_list.on_left = [this]() {
         button_clear_list.focus();
     };
-
-    /* Standard table over the one station model. No visibility threshold:
-     * the model shows every accepted REPORT; a stale saved "min_agr"
-     * setting is deliberately not bound anywhere. */
-    update_empty_state();
-    update_last_packet();
 
     field_frequency.set_step(100);
 
@@ -150,7 +130,33 @@ WSPRRxView::WSPRRxView(NavigationView& nav)
     receiver_model.enable();
 
     audio::output::start();
+}
 
+void WSPRRxView::set_parent_rect(Rect new_parent_rect) {
+    View::set_parent_rect(new_parent_rect);
+    apply_layout(new_parent_rect.width(), new_parent_rect.height());
+}
+
+void WSPRRxView::apply_layout(Dim width, Dim height) {
+    const auto l = wspr_layout::layout(width, height);
+
+    /* A child the layout left out stays hidden: Text and the header would
+     * still draw into an empty rect. */
+    const auto place = [](Widget& child, const Rect rect) {
+        child.set_parent_rect(rect);
+        child.hidden(rect.is_empty());
+    };
+
+    place(rssi, l.rssi);
+    place(channel, l.channel);
+    place(button_restart, l.button_restart);
+    place(button_clear_list, l.button_clear_list);
+    place(text_status, l.status);
+    place(station_list, l.stations);
+    place(text_last_packet, l.last);
+
+    text_empty.set_parent_rect(l.empty);
+    update_empty_state();
 }
 
 void WSPRRxView::request_session_restart() {
@@ -168,10 +174,10 @@ void WSPRRxView::on_packet(const WSPRPacketMessage* message) {
     if (message->callsign[0] == '\0')
         return;
 
-    /* Session gate (T05): while a restart is in flight, reports already queued
-     * from the old session are discarded. After the ACK, a report from any
-     * other generation is also discarded. This is independent of message
-     * adjacency or queue order. */
+    /* While a restart is in flight, reports already queued from the old
+     * session are discarded. After the ACK, a report from any other
+     * generation is discarded too. This is independent of message adjacency
+     * or queue order. */
     if (!session_gate_.packet_allowed(message->session_id))
         return;
 
@@ -182,19 +188,9 @@ void WSPRRxView::on_packet(const WSPRPacketMessage* message) {
                               message->early_report)) {
         station_list.set_dirty();
         update_empty_state();
-        /* Snapshot the accepted payload for the last-packet line (duplicates
-         * and ambiguous re-decodes never reach this branch). */
-        std::strncpy(last_report_call_, message->callsign,
-                     sizeof(last_report_call_) - 1);
-        last_report_call_[sizeof(last_report_call_) - 1] = '\0';
-        std::strncpy(last_report_grid_, message->grid,
-                     sizeof(last_report_grid_) - 1);
-        last_report_grid_[sizeof(last_report_grid_) - 1] = '\0';
-        last_report_dbm_ = message->dbm;
-        last_report_valid_ = true;
-        update_last_packet();
+        last_line_.report(text_last_packet, message->callsign, message->grid,
+                          message->dbm);
     }
-
 }
 
 void WSPRRxView::on_status(const WSPRRxStatusMessage* message) {
@@ -211,10 +207,10 @@ void WSPRRxView::on_status(const WSPRRxStatusMessage* message) {
             break;
     }
 
-    /* Compact 30-char STATUS line at y56: "RECEIVING r123/351". */
-    std::snprintf(status_buf_, sizeof(status_buf_), "%s r%u/351", state_name,
+    /* Compact STATUS line, e.g. "RECEIVING r123". */
+    std::snprintf(status_buf_, sizeof(status_buf_), "%s r%u", state_name,
                   (unsigned)message->ring_rows);
-    if (std::strcmp(status_buf_, status_prev_) != 0) {
+    if (status_stale_shown_ || std::strcmp(status_buf_, status_prev_) != 0) {
         std::strcpy(status_prev_, status_buf_);
         text_status.set(status_buf_);
     }
@@ -233,46 +229,20 @@ void WSPRRxView::on_status(const WSPRRxStatusMessage* message) {
 }
 
 void WSPRRxView::on_tick_second() {
-    // Warn once when the baseband stops sending status. A fresh status
-    // clears the warning.
-    if (!status_stale_shown_) {
-        const systime_t now = chTimeNow();
-        const uint32_t status_age_s = (now - status_last_tick_) / CH_FREQUENCY;
-        if (status_age_s > STATUS_STALE_TIMEOUT_S) {
-            status_stale_shown_ = true;
-            std::snprintf(status_buf_, sizeof(status_buf_), "NO STATUS %us",
-                          (unsigned)status_age_s);
-            if (std::strcmp(status_buf_, status_prev_) != 0) {
-                std::strcpy(status_prev_, status_buf_);
-                text_status.set(status_buf_);
-            }
-            text_status.set_style(Theme::getInstance()->fg_red);
-        }
+    if (status_stale_shown_)
+        return;
+
+    const uint32_t age_s = (chTimeNow() - status_last_tick_) / CH_FREQUENCY;
+    if (age_s > STATUS_STALE_TIMEOUT_S) {
+        status_stale_shown_ = true;
+        text_status.set("NO STATUS");
+        text_status.set_style(Theme::getInstance()->fg_red);
     }
 }
 
-/* Last accepted REPORT line: only UniqueUnconfirmed/UniqueConfirmed update
- * the snapshot, so a duplicate/ambiguous decode never refreshes this line.
- * Fixed buffer, change-gated, cleared by CLEAR LIST. */
-void WSPRRxView::update_last_packet() {
-    if (last_report_valid_) {
-        std::snprintf(last_packet_buf_, sizeof(last_packet_buf_),
-                      "LAST %s %s %ddBm", last_report_call_, last_report_grid_,
-                      (int)last_report_dbm_);
-    } else {
-        last_packet_buf_[0] = '\0';
-    }
-    if (std::strcmp(last_packet_buf_, last_packet_prev_) != 0) {
-        std::strcpy(last_packet_prev_, last_packet_buf_);
-        text_last_packet.set(last_packet_buf_);
-    }
-}
-
-/* The empty-state Text is hidden as soon as the one model is non-empty; the
- * standard table paints the rows. No per-paint allocation: hidden() only
- * dirties when the flag changes. */
+/* Called for every report: hidden() only dirties when the flag changes. */
 void WSPRRxView::update_empty_state() {
-    text_empty.hidden(station_table_.count() != 0);
+    text_empty.hidden(station_table_.count() != 0 || station_list.hidden());
 }
 
 }  // namespace ui::external_app::wspr_rx

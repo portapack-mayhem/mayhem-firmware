@@ -19,8 +19,8 @@
  * Boston, MA 02110-1301, USA.
  */
 
-/* WSPR uses the standard RecentEntries header and table. Its adapter
- * returns focus to the controls on Left. */
+/* Screen geometry of the WSPR RX view, its station list (the standard
+ * RecentEntries header and table) and the LAST line. */
 #ifndef __UI_STATION_LIST_H__
 #define __UI_STATION_LIST_H__
 
@@ -29,8 +29,6 @@
 #include "ui_painter.hpp"
 #include "ui_font_fixed_8x16.hpp"
 
-/* The standard recent-entries Header + Table (coordinator-owned) and the one
- * station model (T02). The table draws StationTable::entries() directly. */
 #include "recent_entries.hpp"
 #include "ui_station_table.hpp"
 
@@ -45,110 +43,123 @@ namespace ui::external_app::wspr_rx {
 
 using stations::StationTable;
 
-/* Shared, host-compilable application geometry. The firmware view
- * (ui_wspr_rx.hpp) and the host preview/tests consume these constants, so the
- * preview cannot drift from the real layout.
- *
- * Physical screen: 240 x 320. SystemView reserves physical y0..16 for its
- * status strip and gives the pushed application a 240 x 304 parent rect at
- * physical y16 (NavigationView::update_view). Therefore app-local y 0..304
- * maps to physical y 16..320, and NOTHING may paint below app-local 304.
- *
- * The fixed constants describe the verified 304-px viewport; the *_at()
- * helpers derive the same bands from an actual parent height so a shorter
- * host harness cannot paint outside its parent.
- */
+/* Geometry below the radio and band rows, derived from the parent rect
+ * NavigationView hands to the view (the screen, less its status strip). */
 namespace wspr_layout {
 
-constexpr Dim app_width = 240;
-constexpr Dim physical_height = 320;
-constexpr Dim system_status_height = 16;
-constexpr Dim app_viewport_height = physical_height - system_status_height;  // 304
+constexpr Dim row_height = UI_POS_HEIGHT(1);
 
-/* Upper control bands. */
-constexpr Dim radio_y = 0;
-constexpr Dim radio_height = 16;
-constexpr Dim settings_y = 16;
-constexpr Dim settings_height = 16;
-constexpr Dim buttons_y = 32;
-constexpr Dim buttons_height = 24;
-constexpr Dim status_y = 56;
-constexpr Dim status_height = 16;
+/* Fixed rows from the top: the buttons, the STATUS line, then the header of
+ * the station list. */
+constexpr Dim button_y = UI_POS_Y(2);
+constexpr Dim button_height = row_height + UI_POS_DEFAULT_HEIGHT_SMALL;
+constexpr Dim status_y = button_y + button_height;
+constexpr Dim header_y = status_y + row_height;
+constexpr Dim list_y = header_y + row_height;
 
-/* Standard header (CALL / N / GRID column labels). */
-constexpr Dim header_y = 72;
-constexpr Dim header_height = 16;
+/* RSSI above channel power: 4-px bars with a 1-px gap, as the other
+ * receivers draw them. */
+constexpr Dim meter_height = 4;
+constexpr Dim meter_gap = 1;
 
-constexpr Dim list_y = 88;
-constexpr Dim row_height = 16;
-constexpr Dim list_height = 200;
-constexpr size_t list_rows = list_height / row_height;
+struct Layout {
+    Rect rssi;
+    Rect channel;
+    Rect button_restart;
+    Rect button_clear_list;
+    Rect status;    // receiver state
+    Rect stations;  // header and table
+    Rect empty;     // "No reports yet", on the table's first row
+    Rect last;      // last accepted report, the bottom row
+};
 
-/* Last accepted REPORT line: the bottom line of the viewport. */
-constexpr Dim last_y = 288;
-constexpr Dim last_height = 16;
+/* Child rects for a parent of the given size. The LAST line is the parent's
+ * bottom row and everything else ends at or above it: the station list takes
+ * what is left. A child that does not fit gets an empty rect, which the view
+ * hides, since Text and the header would still draw into a rect without
+ * height. */
+inline Layout layout(const Dim width, const Dim height) {
+    // Half a character between the two buttons and around them.
+    constexpr Dim inset = UI_POS_WIDTH(1) / 2;
+    // 74 px, the width the FT8 receiver gives the same pair of bars.
+    constexpr Dim meter_width = UI_POS_WIDTH(9) + 2;
+    const Dim half = width / 2;
+    const Dim last_y = height - row_height;
 
-/* Viewport-relative derivations (same bands for the 304-px app viewport). */
-constexpr Dim last_y_at(Dim viewport_h) {
-    return (Dim)(viewport_h - last_height);
+    const auto fit = [width, last_y](const Rect r) -> Rect {
+        const bool inside = r.left() >= 0 && r.top() >= 0 &&
+                            r.right() <= width && r.bottom() <= last_y;
+        return inside && !r.is_empty() ? r : Rect{};
+    };
+
+    Layout l{};
+    const Dim meter_x = width - UI_POS_WIDTH(11) - inset;
+    l.rssi = fit({meter_x, UI_POS_Y(0), meter_width, meter_height});
+    l.channel = fit({meter_x, UI_POS_Y(0) + meter_height + meter_gap, meter_width, meter_height});
+
+    l.button_restart = fit({inset, button_y, half - 2 * inset, button_height});
+    l.button_clear_list = fit({half + inset, button_y, half - 2 * inset, button_height});
+    l.status = fit({UI_POS_X(0), status_y, width, row_height});
+
+    /* Only with room for the header and a row. */
+    if (last_y >= list_y + row_height)
+        l.stations = fit({UI_POS_X(0), header_y, width, last_y - header_y});
+    l.empty = fit({UI_POS_X(0), list_y, width, row_height});
+
+    l.last = last_y >= 0 ? Rect{UI_POS_X(0), last_y, width, row_height} : Rect{};
+    return l;
 }
-constexpr Dim list_height_at(Dim viewport_h) {
-    return (Dim)(last_y_at(viewport_h) - list_y);
-}
-
-static_assert(app_viewport_height == 304,
-              "SystemView status strip is 16 px on a 320-px screen");
-static_assert(radio_y + radio_height == settings_y, "radio row 0..16");
-static_assert(settings_y + settings_height == buttons_y, "settings row 16..32");
-static_assert(buttons_y + buttons_height == status_y, "buttons 32..56");
-static_assert(status_y + status_height == header_y, "status 56..72 meets header at 72");
-static_assert(header_y + header_height == list_y, "header 72..88 meets list at 88");
-static_assert(list_y + list_height == last_y);
-static_assert(last_y + last_height == app_viewport_height);
-static_assert(list_rows == 12);
-static_assert(list_height_at(app_viewport_height) == list_height,
-              "viewport-relative list height matches the constant");
 
 }  // namespace wspr_layout
 
-/* Bounded callsign field printed by the standard table. The CALL column is 9
- * characters wide; the marker occupies the first one and the callsign the
- * remaining 8 (8 characters is the widest protocol call; longer compound
- * calls are truncated in the row). */
-constexpr size_t wspr_row_marker_col = 0;
-constexpr size_t wspr_row_call_col = 1;
-constexpr size_t wspr_row_call_chars = 8;
-constexpr size_t wspr_row_n_col = 10;  // header x = 9*8 + 8 = 80 px = char 10
-constexpr size_t wspr_row_n_chars = 3;
-constexpr size_t wspr_row_grid_col = 14;  // header x = 80 + 3*8 + 8 = 112 px
-constexpr size_t wspr_row_grid_chars = 4;
-constexpr size_t wspr_row_pwr_col = 19;
-constexpr size_t wspr_row_snr_col = 24;
-constexpr size_t wspr_row_level_chars = 4;
-constexpr size_t wspr_row_chars = wspr_row_snr_col + wspr_row_level_chars;
-
-inline ui::RecentEntriesColumns station_columns() {
-    return {{"CALL", 9}, {"N", 3}, {"GRID", 4}, {"PWR", 4}, {"SNR", 4}};
-}
-static_assert(wspr_row_chars <= wspr_layout::app_width / 8);
-static_assert(wspr_row_call_col + wspr_row_call_chars == 9,
-              "CALL column is 9 chars: marker + 8-char callsign");
-static_assert(wspr_row_n_col == 10 && wspr_row_n_col + wspr_row_n_chars == 13,
-              "N column starts at char 10 (x80) and is 3 chars wide");
-static_assert(wspr_row_grid_col == 14,
-              "GRID column starts at char 14 (x112), one blank after N");
-
-class WsprStationTable : public ui::RecentEntriesTable<StationTable::Entries> {
+/* The LAST line: the most recent report the model accepted. Text::set always
+ * dirties its widget, so the line is handed over only when it differs from
+ * what the widget was last given. */
+class LastReportLine {
    public:
-    using Base = ui::RecentEntriesTable<StationTable::Entries>;
+    /* Capacity: "LAST " + callsign + " " + grid + " " + power + "dBm". */
+    static constexpr size_t text_chars = 5 + stations::WSPR_CALL_MAX + 1 + 4 + 1 + 4 + 3;
+
+    /* TextWidget is the widget that shows the line (ui::Text in the view). */
+    template <typename TextWidget>
+    void report(TextWidget& text, const char* callsign, const char* grid, const int8_t dbm) {
+        std::snprintf(text_, sizeof(text_), "LAST %s %s %ddBm", callsign, grid, dbm);
+        show_if_changed(text);
+    }
+
+    /* CLEAR LIST. */
+    template <typename TextWidget>
+    void clear(TextWidget& text) {
+        text_[0] = '\0';
+        show_if_changed(text);
+    }
+
+   private:
+    char text_[text_chars + 1]{};
+    char shown_[text_chars + 1]{};
+
+    template <typename TextWidget>
+    void show_if_changed(TextWidget& text) {
+        if (std::strcmp(text_, shown_) != 0) {
+            std::strcpy(shown_, text_);
+            text.set(text_);
+        }
+    }
+};
+
+/* The standard header and table. The view's constructor turns the 0-width
+ * column into "fill the remaining width". Left is taken here: the list spans
+ * the whole width, so the framework's focus search would find nothing to the
+ * left and fall back on the Back button, which leaves the app. */
+class WsprStationList : public ui::RecentEntriesView<StationTable::Entries> {
+   public:
+    using Base = ui::RecentEntriesView<StationTable::Entries>;
     using Base::Base;
 
-    /* Left is consumed here so the framework never runs its geometric focus
-     * search (nothing is left of a full-width list; the "stuck left" rule
-     * would focus the Back widget and exit the app). Up/Down/encoder/Select
-     * stay the standard table's. */
     std::function<void()> on_left{};
 
+    /* Key events bubble from the table up to here when the table does not
+     * use them. Up, Down, Select and the encoder stay the table's. */
     bool on_key(const ui::KeyEvent event) override {
         if (event == ui::KeyEvent::Left) {
             if (on_left)
@@ -157,68 +168,36 @@ class WsprStationTable : public ui::RecentEntriesTable<StationTable::Entries> {
         }
         return Base::on_key(event);
     }
-
-
 };
 
 }  // namespace ui::external_app::wspr_rx
 
 namespace ui {
 
-/* One-line standard row renderer for the WSPR station table. Fixed stack
- * buffer, no std::string, no allocation; the style passed by the table is
- * used unchanged (focused selection stays inverted). The line is padded with
- * spaces to the full row width so an inverted selection covers the whole row
- * (the same idiom the stock AIS/subcar renderers use). */
+// Keep the row aligned with RecentEntriesHeader, including the flexible
+// callsign column. Paint the full selection background, then each cell.
 template <>
 inline void RecentEntriesTable<ui::external_app::wspr_rx::StationTable::Entries>::draw(
     const Entry& entry,
-    const Rect& target_rect,
+    const Rect& rect,
     Painter& painter,
     const Style& style,
-    RecentEntriesColumns&) {
-    using namespace ui::external_app::wspr_rx;
+    RecentEntriesColumns& columns) {
+    char callsign[sizeof(entry.callsign) + 1];
+    std::snprintf(callsign, sizeof(callsign), "%c%s", entry.marker(), entry.callsign);
+    char count[6], power[5], snr[5];
+    std::snprintf(count, sizeof(count), "%3u", static_cast<unsigned>(entry.n_reports));
+    std::snprintf(power, sizeof(power), "%4d", static_cast<int>(entry.dbm));
+    std::snprintf(snr, sizeof(snr), "%4d", static_cast<int>(entry.snr_db));
+    const std::string_view cells[]{callsign, count, entry.grid, power, snr};
 
-    /* 240 px / 8 = 30 chars is the widest this viewport allows; the buffer is
-     * one larger for the NUL. */
-    char line[31];
-    size_t width_chars = (size_t)(target_rect.width() / 8);
-    if (width_chars > sizeof(line) - 1)
-        width_chars = sizeof(line) - 1;
-    if (width_chars < wspr_row_chars)
-        width_chars = wspr_row_chars;
-    std::memset(line, ' ', width_chars);
-    line[width_chars] = '\0';
-
-    /* Early single-slot reports use '?', ordinary first reports use '*'.
-     * An independent matching repeat clears the marker. */
-    line[wspr_row_marker_col] = entry.marker();
-
-    /* Callsign, bounded to the 8 chars left of the 9-char CALL column. */
-    for (size_t i = 0; i < wspr_row_call_chars && entry.callsign[i] != '\0'; i++)
-        line[wspr_row_call_col + i] = entry.callsign[i];
-
-    /* N right-aligned in chars 10..12 (N saturates at 999 in the model). */
-    char num[8];
-    std::snprintf(num, sizeof(num), "%u", (unsigned)entry.n_reports);
-    const size_t num_len = std::strlen(num);
-    const size_t shown = (num_len > wspr_row_n_chars) ? wspr_row_n_chars : num_len;
-    std::memcpy(line + wspr_row_n_col + (wspr_row_n_chars - shown),
-                num + (num_len - shown), shown);
-
-    /* GRID at chars 14..17. */
-    for (size_t i = 0; i < wspr_row_grid_chars && entry.grid[i] != '\0'; i++)
-        line[wspr_row_grid_col + i] = entry.grid[i];
-
-    std::snprintf(num, sizeof(num), "%4d", static_cast<int>(entry.dbm));
-    std::memcpy(line + wspr_row_pwr_col, num, wspr_row_level_chars);
-    std::snprintf(num, sizeof(num), "%4d", static_cast<int>(entry.snr_db));
-    std::memcpy(line + wspr_row_snr_col, num, wspr_row_level_chars);
-
-    painter.draw_string(
-        target_rect.location(),
-        style,
-        std::string_view{line, width_chars});
+    painter.fill_rectangle(rect, style.background);
+    auto pos = rect.location();
+    for (size_t i = 0; i < columns.size(); ++i) {
+        const auto width = columns.at(i).second;
+        painter.draw_string(pos, style, cells[i].substr(0, width));
+        pos += {UI_POS_WIDTH(width + 1), 0};
+    }
 }
 
 }  // namespace ui

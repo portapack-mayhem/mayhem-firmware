@@ -31,10 +31,9 @@
 // (956 * 12000/8192 = 1400.39 Hz).
 #define WSPR_RX_FIRST_BIN 956
 
-// The ring matrix and the banks are file-static in .bss: 48224 matrix bytes (352
-// block-rows, two interleaved banks) plus 3 x 600 bytes of shared coefficient bank and
-// 2 x (2 x 600) bytes of per-bank state, 55.4 KB — the same footprint the old window
-// matrix had. The ring never resets it: rows are simply overwritten in slot order.
+// The ring matrix and the Goertzel banks are file-static in .bss (about 50 KiB).
+// wspr_portapack_init() clears them; afterwards rows are simply overwritten in slot
+// order.
 static uint8_t magnitude[WSPR_RX_MATRIX_SIZE];
 static float goertzel_coeff[WSPR_RX_NUM_BINS];
 static float goertzel_s1[WSPR_RX_BANKS][WSPR_RX_NUM_BINS];
@@ -106,9 +105,7 @@ bool wspr_portapack_init(wspr_portapack_state_t* state) {
 
     memset((void*)state, 0, sizeof(*state));
 
-    // The table, the banks and the matrix are file-static, so a restart of the app has
-    // to clear them. This is the ONLY matrix clearing in the ring: there is no per-window
-    // reset any more, rows are overwritten in slot order.
+    // The table, the banks and the matrix are file-static, so every init clears them.
     const float two_pi_over_n = 2.0f * 3.14159265358979f / (float)WSPR_SAMPLES_PER_SYMBOL;
     for (int b = 0; b < WSPR_RX_NUM_BINS; b++) {
         const int k = WSPR_RX_FIRST_BIN + b;
@@ -120,13 +117,6 @@ bool wspr_portapack_init(wspr_portapack_state_t* state) {
     memset(goertzel_s2, 0, sizeof(goertzel_s2));
 
     return true;
-}
-
-void wspr_portapack_free(wspr_portapack_state_t* state) {
-    if (!state) return;
-    // Nothing to release: the matrix and the banks are file-static. The state is cleared
-    // so a stale pointer cannot keep reporting completed rows.
-    memset((void*)state, 0, sizeof(*state));
 }
 
 // One Goertzel pass over all bins for one bank. About 12 instructions per bin, the same

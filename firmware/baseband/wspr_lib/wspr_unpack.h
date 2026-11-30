@@ -42,10 +42,6 @@ typedef struct {
     int8_t dbm;
 } wspr_message_t;
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
  * Unpack the first 50 bits of bits[] (MSB-first bytes) into a message.
  * Returns false when the payload is not a valid standard message: wrong type
@@ -53,9 +49,5 @@ extern "C" {
  * structural rules (a digit in third position, letters/spaces after).
  */
 bool wspr_unpack_message(const uint8_t* bits, wspr_message_t* message);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // _WSPR_UNPACK_H_

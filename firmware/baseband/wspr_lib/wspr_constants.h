@@ -62,15 +62,4 @@
 // bins of one tone spacing. First analysed bin, bin spacing and count are set
 // by the receiver, not here.
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-// The 162-bit sync vector; symbol[n] = sync[n] + 2 * data[n], sync is the LSB.
-extern const uint8_t wspr_sync_vector[WSPR_CODED_BITS];
-
-#ifdef __cplusplus
-}
-#endif
-
 #endif  // _WSPR_CONSTANTS_H_

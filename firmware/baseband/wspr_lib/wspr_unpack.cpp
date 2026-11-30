@@ -23,7 +23,7 @@
 
 #include <string.h>
 
-// Same character table as the packer: '0'-'9' = 0..9, 'A'-'Z' = 10..35,
+// Character table of the callsign field: '0'-'9' = 0..9, 'A'-'Z' = 10..35,
 // space = 36.
 static char value_char(int v) {
     if (v <= 9) return (char)('0' + v);

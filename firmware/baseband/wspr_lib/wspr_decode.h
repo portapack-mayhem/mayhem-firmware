@@ -28,7 +28,7 @@
 #include "wspr_constants.h"
 
 /*
- * Ring architecture (stage 3): incremental scan + snapshot decode over the RING
+ * Ring architecture: incremental scan + snapshot decode over the RING
  * capture.
  *
  * The ring producer (wspr_portapack) keeps the last `block_rows` block-rows of the
@@ -46,13 +46,12 @@
  * (int32_t)(a - b). See wspr_portapack.h for the once-per-2^32-rows wrap seam.
  */
 
-/* Incremental-scan acceptance threshold: mean sync-bin excess, the same scale the
- * acquisition probe gates on but one unit above it. Calibration (host streaming
- * suite): a true -20 dB transmission scores 20-23 and on-air aligned signals 6-7,
- * while the ring's much larger per-slot start budget (324 starts x 134 columns, one
- * start per block-row, versus the probe's 29 x 133 x 2) surfaced noise completions
- * scoring exactly 4 that then complete into no-CRC impostors. Pure noise otherwise
- * stays below 4. */
+/* Incremental-scan acceptance threshold: mean sync-bin excess. Measured: a true
+ * -20 dB transmission scores 20-23 and on-air aligned signals 6-7, while the
+ * ring's much larger per-slot start budget (324 starts x 134 columns, one start
+ * per block-row, versus 29 x 133 x 2 for a single-window search) surfaced noise
+ * completions scoring exactly 4 that then complete into no-CRC impostors. Pure
+ * noise otherwise stays below 4, so the gate sits one unit above them. */
 #define WSPR_RING_MIN_EXCESS 5
 
 /* Scan/snapshot deadline margin, in block-rows: a start S is only scanned while
@@ -62,15 +61,15 @@
  * snapshot wall time so the snapshot can never race the writer into its rows. */
 #define WSPR_RING_DEADLINE_ROWS 12
 
-/* Upper bound on start hypotheses ONE wspr_ring_scan_poll() call may consume (scan,
- * skip or expire). The firmware drain loop and the host tests re-poll until the scan is
- * caught up, so the bound only has to keep ONE call - and therefore the response latency
- * of the decode thread before it re-reads the live cursor - finite even when a long
+/* Upper bound on start hypotheses ONE wspr_ring_scan_poll() call may consume
+ * (scan, skip or expire). Callers re-poll until the scan is caught up, so the
+ * bound only has to keep ONE call - and therefore the response latency of the
+ * decode thread before it re-reads the live cursor - finite even when a long
  * backlog accumulated behind a seconds-long FEC decode. */
 #define WSPR_RING_SCAN_MAX_STARTS_PER_POLL 8
 
 /*
- * Reader/producer memory protocol (single Cortex-M4 core, honest wording):
+ * Reader/producer memory protocol (single Cortex-M4 core):
  *
  * The producer (wspr_portapack finish_row) writes a row's bytes FIRST, then publishes
  * the row by incrementing the volatile counter LAST. Readers obtain the cursor ONLY
@@ -89,8 +88,8 @@
  */
 typedef uint32_t (*wspr_ring_cursor_fn)(void* ctx);
 
-/* Compiler barrier for the protocol above (GCC/Clang; the firmware and the host tests
- * both build with GCC-compatible compilers). */
+/* Compiler barrier for the protocol above (GCC/Clang; built with GCC-compatible
+ * compilers). */
 #if defined(__GNUC__)
 #define WSPR_RING_COMPILER_BARRIER() __asm__ __volatile__("" ::: "memory")
 #else
@@ -117,7 +116,7 @@ typedef uint32_t (*wspr_ring_cursor_fn)(void* ctx);
  * (distinct tone-0 columns, excess-ranked, +-2-column non-maximum suppression) of
  * the same start, so two stations transmitting with one onset both reach the
  * decode instead of the weaker one being silently swallowed by the single best
- * column (QR5). One extra sync scan already computed the columns; no second pass. */
+ * column. One extra sync scan already computed the columns; no second pass. */
 #define WSPR_RING_MAX_SECONDARY 3
 typedef struct {
     uint32_t br;    /* absolute start block-row of the candidate        */
@@ -161,19 +160,20 @@ typedef struct {
 } wspr_ring_scan_state_t;
 
 typedef struct {
-    char callsign[13];     // up to 12 characters plus terminator
-    char grid[5];          // 4 characters plus terminator
-    int8_t dbm;            // 0..60
-    int8_t snr_db;         // estimated SNR in a 2500 Hz reference bandwidth
+    char callsign[13];  // longest callsign the protocol field can hold; only
+                        // standard calls are unpacked
+    char grid[5];       // 4 characters plus terminator
+    int8_t dbm;         // 0..60
+    int8_t snr_db;      // estimated SNR in a 2500 Hz reference bandwidth
 } wspr_decode_result_t;
 
 /* Guarded snapshot of one complete candidate and its noise floor. */
 #define WSPR_NOISE_HIST_BINS 64
 
 typedef struct {
-    int16_t col0;           /* tone-0 column of the candidate            */
-    int16_t sync_score;     /* drift-refined excess, result scale        */
-    uint8_t valid_symbols;  /* symbols present; a full packet is 162     */
+    int16_t col0;          /* tone-0 column of the candidate            */
+    int16_t sync_score;    /* drift-refined excess, result scale        */
+    uint8_t valid_symbols; /* symbols present; a full packet is 162     */
 } wspr_snapshot_meta_t;
 
 typedef struct {
@@ -185,10 +185,6 @@ typedef struct {
     uint16_t noise_histogram[WSPR_NOISE_HIST_BINS];
     wspr_snapshot_meta_t meta;
 } wspr_snapshot_t;
-
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 /* Soft-demodulate a frozen candidate into symbol-order weights. */
 int wspr_snapshot_demod_weights(const wspr_snapshot_t* snap, int8_t* sym_weight);
@@ -229,7 +225,7 @@ int wspr_snapshot_demod_weights(const wspr_snapshot_t* snap, int8_t* sym_weight)
  * WSPR_AGG_COL_MATCH merge tolerance) charge the counter at most once, so a
  * single strong interference burst cannot evict a healthy integration; weak
  * candidates never charge it at all. OPENING a new track additionally requires sync
- * excess >= WSPR_AGG_OPEN_EXCESS_MIN (10; see wspr_decode.c): the
+ * excess >= WSPR_AGG_OPEN_EXCESS_MIN (10; see wspr_decode.cpp): the
  * incremental ring scan releases a flood of junk-grade excess-5..9
  * candidates, and a junk track shadows the real station's slots. KNOWN
  * LIMITATION: track and
@@ -263,7 +259,6 @@ enum {
     WSPR_CONTRIBUTION_NONE = 0,
     WSPR_CONTRIBUTION_REPORT = 1,
     WSPR_CONTRIBUTION_EARLY_REPORT = 2,
-    WSPR_CONTRIBUTION_ALREADY_REPORTED = 3,
 };
 
 /*
@@ -272,19 +267,13 @@ enum {
  * 162-entry symbol-order int8 demodulation of `snap` (see
  * wspr_snapshot_demod_weights), `start_br` the candidate's absolute start
  * block-row. Only REPORT and EARLY_REPORT fill *out for the consumer.
- * ALREADY_REPORTED marks a decoded scanner window sharing evidence
- * with a prior early packet.
+ * Repeated candidates of the same transmission are deduplicated by onset
+ * and column. An integrated report uses the newest contributing onset.
  */
 int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
                               const int8_t* sym_weight,
                               uint32_t start_br,
                               wspr_decode_result_t* out);
-
-#if defined(WSPR_RX_EARLY_REPORTS)
-/* Acknowledge a successfully enqueued EARLY_REPORT before the next
- * contribution. Without acknowledgement, a later matching report can publish. */
-void wspr_agg_ack_early_report(void);
-#endif
 
 /*
  * Age the track table in SLOT units against the stream position `now_br` (the
@@ -304,11 +293,11 @@ void wspr_agg_age_to(uint32_t now_br);
 void wspr_decode_reset_aggregation(void);
 
 /*
- * ---- Ring scan / ring snapshot API (ring architecture, stage 3) ----
+ * ---- Ring scan / ring snapshot API ----
  * All ids are ABSOLUTE block-row ids into the producer's ring; block_rows is the ring
  * depth (352 for the OSR2 receiver). The scan and the snapshot reader walk the ring
  * wrap-safe: (br % block_rows + 2n) % block_rows, so a packet straddling the physical
- * seam and counters near the uint32 wrap both read the correct slots.
+ * seam or the uint32 wrap reads the correct slots.
  *
  * Two interleaved banks publish two block-rows per symbol. The ring must
  * contain a complete packet plus the overwrite margin.
@@ -364,11 +353,10 @@ void wspr_ring_scan_init(wspr_ring_scan_state_t* st);
  * `total_br`, the same protocol as the snapshot's guarded reader). If the cursor at
  * scan end shows that any row of the span could have been overwritten or torn
  * (cursor - start_br > block_rows - 1), the whole scan result is DISCARDED before it
- * can become a pending/secondary candidate. HONEST
- * LIMIT: this closes the read window, but the residual assumption is that a healthy
- * scan finishes well inside one block-row (~341 ms) so it is never falsely stale -
- * that wall time is NOT yet measured on ARM; do not declare the race closed until
- * it is.
+ * can become a pending/secondary candidate. KNOWN LIMITATION: this closes the
+ * read window, but it assumes a healthy scan finishes well inside one block-row
+ * (~341 ms) so it is never falsely stale; this wall time has not been measured
+ * on the target.
  */
 int wspr_ring_scan_poll(const uint8_t* mag,
                         int num_bins,
@@ -401,9 +389,8 @@ void wspr_ring_scan_mark_decoded(wspr_ring_scan_state_t* st, uint32_t start_br, 
  * pass; if at scan end any row of the span could have been overwritten or torn
  * (cursor - start_br > block_rows - 1, the same publication-protocol guard as the
  * snapshot's guarded copies), the result describes rewritten bytes and the caller
- * must discard it. HONEST LIMIT: the
- * residual assumption is a scan wall time well inside one block-row (~341 ms),
- * unmeasured on ARM so far.
+ * must discard it. KNOWN LIMITATION: this assumes a scan wall time well inside
+ * one block-row (~341 ms); that wall time has not been measured on the target.
  * `total_br` bounds the packet: the caller must ensure
  * total_br > start_br + 2 * (162 - 1).
  */
@@ -448,9 +435,5 @@ int wspr_ring_snapshot_candidate(const uint8_t* mag,
                                  wspr_snapshot_t* snap,
                                  wspr_ring_cursor_fn cursor_fn,
                                  void* cursor_ctx);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif  // _WSPR_DECODE_H_

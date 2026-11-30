@@ -19,7 +19,7 @@
  * Boston, MA 02110-1301, USA.
  */
 
-/* WSPR RX capture-session boundary (T05).
+/* WSPR RX capture-session boundary.
  *
  * The M4 producer and the M0 UI do not share a lock. These two small state
  * objects are the whole handshake:
@@ -38,8 +38,11 @@
  *  queue ordering. Once accepted, packets must also match the accepted
  *  generation (defence in depth against an M4-side publish bug).
  *
- * Both objects are header-only and free of ChibiOS so the host tests can drive
- * the exact production logic through controlled interleavings. */
+ * Both objects are header-only and free of ChibiOS: this header is also
+ * compiled for the M0 (ui_wspr_rx.hpp) and by the host tests, which drive the
+ * exact production logic through controlled interleavings. The one critical
+ * section the handshake needs, around the two-word (generation, ack) pair, is
+ * supplied by the M4 owner of Session (WSPRRxProcessor); see snapshot(). */
 #ifndef __WSPR_SESSION_H__
 #define __WSPR_SESSION_H__
 
@@ -50,76 +53,81 @@
 namespace wspr {
 namespace session {
 
-/* M4 producer-side request/ack/generation state. */
+/* M4 producer-side request/ack/generation state.
+ *
+ * Callers: ChibiOS threads on one core, never an ISR (the DMA completion IRQ
+ * and the M0 event IRQ only wake their threads).
+ *   event thread    NORMALPRIO       request()
+ *   capture thread  NORMALPRIO + 20  take_reset(), commit_reset()
+ *   decode thread   NORMALPRIO - 10  snapshot(), generation() */
 class Session {
    public:
-    /* A consistent (generation, ack) pair. The producer commits both under a
-     * seqlock, so the decode thread can never pair an OLD generation with a
-     * NEWER ack id (which would let the UI accept a stale-session status). */
-    struct View {
+    /* A consistent (generation, ack) pair: the generation a reset produced
+     * and the request id it acknowledged. */
+    struct Snapshot {
         uint32_t generation;
         uint16_t ack;
     };
 
-    /* Event thread: post a restart request. Later requests overwrite this one
-     * if the producer has not consumed it yet; the ACK then carries the id
-     * that was actually pending at reset time. */
+    /* Event thread: post a restart request. A request the capture thread has
+     * not claimed yet is replaced, so the capture thread acknowledges the id
+     * that was pending at the buffer boundary. Any 16-bit id is valid: the
+     * pending state is a separate bit, not a reserved id. */
     void request(const uint16_t id) {
-        requested_id_.store(id, std::memory_order_relaxed);
-        pending_.store(true, std::memory_order_release);
+        request_.store(kPending | static_cast<uint32_t>(id), std::memory_order_relaxed);
     }
 
-    /* Capture thread, at a buffer boundary: claim the pending request. Returns
-     * false when there is none. The reset work follows, then commit_reset(). */
+    /* Capture thread, at a buffer boundary: claim the pending request, if any
+     * (false when there is none). Flag and id are claimed with ONE exchange:
+     * a request posted meanwhile is left pending for the next buffer, never
+     * taken together with the one just claimed. The reset work follows, then
+     * commit_reset(). */
     bool take_reset(uint16_t& id) {
-        if (!pending_.exchange(false, std::memory_order_acquire)) return false;
-        id = requested_id_.load(std::memory_order_acquire);
+        const uint32_t word = request_.exchange(0, std::memory_order_relaxed);
+        if ((word & kPending) == 0) return false;
+        id = static_cast<uint16_t>(word & kIdMask);
         return true;
     }
 
     /* Capture thread, after the in-place reset has completed: publish the new
      * generation and the acknowledged request id. Returns the new generation.
-     * Only this thread writes the pair; readers use view(). */
+     * The two stores are not atomic as a pair: call this, like snapshot(),
+     * with the scheduler locked out (thread context, WSPRRxProcessor). */
     uint32_t commit_reset(const uint16_t id) {
-        const uint32_t s = seq_.load(std::memory_order_relaxed);
-        seq_.store(s + 1u, std::memory_order_relaxed);  // odd = update in progress
-        std::atomic_thread_fence(std::memory_order_release);
         const uint32_t next = generation_.load(std::memory_order_relaxed) + 1u;
-        generation_.store(next, std::memory_order_relaxed);
+        // Release: the ring reset precedes this store, so the lock-free
+        // generation() readers see the cleared ring with the new generation.
+        generation_.store(next, std::memory_order_release);
         ack_id_.store(id, std::memory_order_relaxed);
-        seq_.store(s + 2u, std::memory_order_release);  // even = consistent
         return next;
     }
 
+    /* Decode thread: a consistent (generation, ack) pair. An OLD generation
+     * must never be published together with a NEWER ack id: the UI would take
+     * that as a stale-session status acknowledging its restart. Two words,
+     * copied with the scheduler locked out: bounded on both sides, no retry
+     * loop. */
+    Snapshot snapshot() const {
+        return Snapshot{generation_.load(std::memory_order_relaxed),
+                        ack_id_.load(std::memory_order_relaxed)};
+    }
+
+    /* Decode thread: one word, consistent by itself, no critical section. */
     uint32_t generation() const {
         return generation_.load(std::memory_order_acquire);
     }
 
-    /* Consistent pair (seqlock read). The retry loop makes progress only while
-     * the writer completes a commit; it is NOT an unconditional bounded wait.
-     * In this firmware the only writer is the capture thread, which commits at
-     * most once per buffer, so a reader that is preempted mid-read can spin
-     * until it is scheduled again. With the current priorities (the decode
-     * thread runs below baseband) that contention is short, but the loop's
-     * progress is a property of scheduling, not a guarantee of this object. */
-    View view() const {
-        for (;;) {
-            const uint32_t s1 = seq_.load(std::memory_order_acquire);
-            if (s1 & 1u) continue;
-            const uint32_t g = generation_.load(std::memory_order_relaxed);
-            const uint16_t a = ack_id_.load(std::memory_order_relaxed);
-            std::atomic_thread_fence(std::memory_order_acquire);
-            const uint32_t s2 = seq_.load(std::memory_order_relaxed);
-            if (s1 == s2) return View{g, a};
-        }
-    }
-
    private:
-    std::atomic<bool> pending_{false};
-    std::atomic<uint16_t> requested_id_{0};
-    std::atomic<uint32_t> seq_{0};
+    /* Pending restart request: bit 16 is the flag, bits 15:0 the request id.
+     * Nothing else travels with a request, so plain atomic access suffices. */
+    static constexpr uint32_t kPending = 1u << 16;
+    static constexpr uint32_t kIdMask = 0xFFFFu;
+
+    std::atomic<uint32_t> request_{0};
+    /* generation_ alone is also read lock-free; the pair as a whole only
+     * through commit_reset() and snapshot(). */
     std::atomic<uint32_t> generation_{0};
-    std::atomic<uint16_t> ack_id_{0xFFFF};
+    std::atomic<uint16_t> ack_id_{0xFFFF};  // no restart acknowledged yet
 };
 
 /* M0 UI-side acceptance gate. Not atomic: only the UI thread uses it, driven by
@@ -138,8 +146,15 @@ class UiGate {
     }
 
     /* Feed one WSPRRxStatusMessage. Returns true only when this status
-     * acknowledged the outstanding request AND reports a different (newer)
-     * generation than the one observed when the request was made. */
+     * acknowledged the outstanding request AND reports a generation different
+     * from the one seen when the request was made. 0xFFFF is also the ack of
+     * every launch-session status, so that id is told apart by the generation
+     * check alone.
+     *
+     * Statuses arrive in push order (the decode thread is their only producer,
+     * MessageQueue appends under one write mutex and drops instead of
+     * reordering, the UI thread is the only consumer), so a gate that is not
+     * pending simply follows their generations: they never go backwards. */
     bool on_status(const uint32_t session_id, const uint16_t restart_ack) {
         if (pending_) {
             if (restart_ack != expected_ack_) return false;

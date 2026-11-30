@@ -33,9 +33,10 @@
 namespace ui::external_app::wspr_rx {
 namespace stations {
 
-/* Fixed capacity, documented in the spec (section 4): 12 records. */
+/* Rows the list holds at most (README: "The table holds up to 12 stations"). */
 static constexpr size_t WSPR_STATION_MAX = 12;
-/* Max callsign length of a WSPR extended compound call; storage is +1 NUL. */
+/* Callsign storage: a compound call is the longest the protocol encodes; only
+ * standard calls of at most 6 characters are unpacked. Storage is +1 NUL. */
 static constexpr size_t WSPR_CALL_MAX = 12;
 /* Documented saturation of the unique-REPORT counter. */
 static constexpr uint16_t WSPR_N_MAX = 999;
@@ -130,59 +131,36 @@ class StationTable {
     StationTable& operator=(const StationTable&) = delete;
 
     // Returns true when a distinct transmission updates the list.
-    bool report(const char* callsign, const char* grid, int8_t dbm, int8_t snr_db,
-                uint32_t now_s, uint32_t start_br, uint32_t session_id,
-                uint32_t dial_hz, bool early_report) {
+    bool report(const char* callsign, const char* grid, int8_t dbm, int8_t snr_db, uint32_t now_s, uint32_t start_br, uint32_t session_id, uint32_t dial_hz, bool early_report) {
         char normalized_grid[sizeof(StationRecord::grid)];
         copy_bounded(normalized_grid, grid, sizeof(normalized_grid));
-        auto found = find_entry(callsign);
-        if (found != entries_.end()) {
-            StationRecord& r = *found;
-            if (same_onset(r, session_id, start_br))
-                return false;
 
-            /* A genuinely new transmission: unique REPORT. The node stays in
-             * place, so first-appearance order is preserved. */
-            if (r.n_reports < WSPR_N_MAX)
-                r.n_reports++;
-            /* else: documented saturation at 999. */
+        const auto found = find_entry(callsign);
+        const bool known = found != entries_.end();
+        // A re-decode near the last onset of the same capture is the same
+        // transmission: the row is left alone.
+        if (known && same_onset(*found, session_id, start_br))
+            return false;
 
-            // An independent repeat confirms the previous payload on the
-            // same dial. A changed payload or dial starts confirmation over.
-            r.confirmed = r.dial_hz == dial_hz &&
-                          bounded_equal(r.grid, normalized_grid) &&
-                          r.dbm == dbm;
+        // An independent repeat confirms the previous payload on the same
+        // dial. A changed payload or dial starts confirmation over. This is
+        // decided against the stored payload, before it is replaced.
+        const bool confirmed = known &&
+                               found->dial_hz == dial_hz &&
+                               bounded_equal(found->grid, normalized_grid) &&
+                               found->dbm == dbm;
 
-            copy_bounded(r.grid, normalized_grid, sizeof(r.grid));
-            r.dbm = dbm;
-            r.snr_db = snr_db;
-            r.last_report_s = now_s;
-            r.session_id = session_id;
-            r.start_br = start_br;
-            r.dial_hz = dial_hz;
-            r.early_report = early_report;
+        StationRecord& r = known ? *found : append(callsign);
 
-            return true;
-        }
+        // A unique REPORT; a new row counts its first. Saturates at WSPR_N_MAX.
+        if (r.n_reports < WSPR_N_MAX)
+            r.n_reports++;
 
-        // Eviction preserves first-appearance order for the remaining rows.
-        if (entries_.size() >= WSPR_STATION_MAX) {
-            const auto victim = std::min_element(
-                entries_.begin(), entries_.end(),
-                [](const StationRecord& a, const StationRecord& b) {
-                    return a.last_report_s < b.last_report_s;
-                });
-            entries_.erase(victim);
-        }
-
-        entries_.emplace_back();
-        StationRecord& r = entries_.back();
-        copy_bounded(r.callsign, callsign, sizeof(r.callsign));
+        r.confirmed = confirmed;
         copy_bounded(r.grid, normalized_grid, sizeof(r.grid));
         r.dbm = dbm;
         r.snr_db = snr_db;
         r.last_report_s = now_s;
-        r.n_reports = 1;
         r.session_id = session_id;
         r.start_br = start_br;
         r.dial_hz = dial_hz;
@@ -190,8 +168,7 @@ class StationTable {
         return true;
     }
 
-    /* CLEAR LIST: records, counters, confirmation and session display state
-     * are all cleared (every node is freed); nothing stale survives. */
+    /* CLEAR LIST: drops every row and frees its node. */
     void reset() {
         entries_.clear();
     }
@@ -206,10 +183,28 @@ class StationTable {
    private:
     Entries entries_{};
 
-    /* Binary-compatible find over the bounded list. The stored keys are
-     * bounded to WSPR_CALL_MAX characters; bound the search key the same way
-     * so a longer input still matches its truncated record (one record per
-     * callsign, never two). */
+    /* Adds a row for a callsign that is not listed. A full table first drops
+     * its least recently updated row, so the remaining rows keep their
+     * first-appearance order. */
+    StationRecord& append(const char* callsign) {
+        if (entries_.size() >= WSPR_STATION_MAX) {
+            const auto victim = std::min_element(
+                entries_.begin(), entries_.end(),
+                [](const StationRecord& a, const StationRecord& b) {
+                    return a.last_report_s < b.last_report_s;
+                });
+            entries_.erase(victim);
+        }
+
+        entries_.emplace_back();
+        StationRecord& r = entries_.back();
+        copy_bounded(r.callsign, callsign, sizeof(r.callsign));
+        return r;
+    }
+
+    /* Find by bounded callsign. The stored keys are bounded to WSPR_CALL_MAX
+     * characters; the search key is bounded the same way, so a longer input
+     * still matches its truncated row (one row per callsign, never two). */
     Entries::iterator find_entry(const char* callsign) {
         char key[WSPR_CALL_MAX + 1];
         copy_bounded(key, callsign, sizeof(key));
@@ -220,11 +215,11 @@ class StationTable {
             });
     }
 
-    /* Same physical onset (packet start within the block-row tolerance)?
-     * True also for column-separated re-decodes of one packet. Identity is
-     * only comparable inside one capture session: every session restarts the
-     * block-row counter at 0, so equal numeric ids from different generations
-     * are different transmissions. */
+    /* Same physical onset (packet start within the block-row tolerance), as
+     * two decodes of one packet have. Identity is only comparable inside one
+     * capture session: every session restarts the block-row counter at 0, so
+     * equal numeric ids from different generations are different
+     * transmissions. */
     static bool same_onset(const StationRecord& r, uint32_t session_id, uint32_t start_br) {
         if (r.session_id != session_id)
             return false;

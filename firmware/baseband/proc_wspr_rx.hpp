@@ -24,15 +24,14 @@
 
 #include "baseband_processor.hpp"
 #include "baseband_thread.hpp"
-
-#include <optional>
 #include "rssi_thread.hpp"
 #include "thread_base.hpp"
 
 #include "dsp_iir.hpp"
 #include "dsp_iir_config.hpp"
 #include "audio_output.hpp"
-#include "wspr_frontend.hpp"
+#include "dsp_decimate.hpp"
+#include "dsp_demodulate.hpp"
 
 #include "message.hpp"
 #include "wspr_portapack.h"
@@ -41,6 +40,7 @@
 
 #include <ch.h>
 #include <atomic>
+#include <optional>
 
 class WSPRRxProcessor;
 
@@ -58,25 +58,27 @@ class WSPRDecodeThread : public ThreadBase {
 
     void start() override;
 
-    /* Stop and join the decode thread. Called explicitly by the processor
-     * destructor BEFORE the producer state is released; idempotent. */
+    /* Stop and join the decode thread. The processor destructor calls it
+     * after the capture thread was joined; idempotent. */
     void stop();
 
     // Wakes the scan/decode loop. Call once per completed block-row; internally
     // coalesced, so a signal is a wakeup, not a per-row token.
     void signal_row();
 
-    // True while a scan or a snapshot decode is running .
+    // True while a scan or a snapshot decode is running.
     bool is_busy() const { return busy_.load(std::memory_order_acquire); }
 
     // RX RESTART / RETUNE: the producer (WSPRRxProcessor::execute) performs the
     // in-place reset at a buffer boundary and publishes a new session
-    // generation. This thread never receives a reset flag: it compares
-    // processor_->session_generation() at every scan-job boundary, drops any
-    // in-flight result from an older generation, and resets its own scan
-    // session + slot accumulator when it adopts the new one. That keeps the
-    // matrix memset on the producer thread and the decode-thread state on
-    // this one, with no lock and no cross-thread teardown.
+    // generation. This thread never receives a reset flag: it takes the
+    // consistent (generation, ack) pair from processor_->session_snapshot()
+    // when it adopts a session, compares processor_->session_generation() at
+    // every scan-job boundary, drops any in-flight result from an older
+    // generation (after the snapshot and after the FEC), and resets its own
+    // scan session + slot accumulator when it adopts the new one. That keeps
+    // the matrix memset on the producer thread and the decode-thread state on
+    // this one, with no lock on the ring and no cross-thread teardown.
    private:
     void run() override;
 
@@ -87,7 +89,7 @@ class WSPRDecodeThread : public ThreadBase {
     std::atomic<bool> busy_{false};
     std::atomic<bool> terminate_{false};
 
-    // The ring scan session: pending start hypotheses, dedup anchor, counters.
+    // The ring scan session: next start hypothesis, decode anchors, held candidates.
     wspr_ring_scan_state_t scan_{};
 
     static Thread* thread_;
@@ -101,17 +103,24 @@ class WSPRRxProcessor : public BasebandProcessor {
     void execute(const buffer_c8_t& buffer) override;
     void on_message(const Message* const message) override;
 
-    // ---- Capture-session boundaries (T05) ----
-    // Called from the baseband event thread when WSPRRestartMessage arrives.
-    // ONLY records the request; the producer's execute() performs the reset at
-    // the next buffer boundary. The request id is echoed back in
+    // ---- Capture-session boundary ----
+    // Three threads, all in thread context (the DMA completion IRQ only wakes
+    // the capture thread, the M0 event IRQ only wakes the event thread):
+    //   event thread    NORMALPRIO,      __process_stack__        request_session_restart()
+    //   capture thread  NORMALPRIO + 20, baseband_thread_wa       take_reset(), commit_reset()
+    //   decode thread   NORMALPRIO - 10, wspr_decode_thread_wa    session_snapshot(), session_generation()
+    // Called from the event thread when WSPRRestartMessage arrives. ONLY
+    // records the request; execute() performs the reset on the capture thread
+    // at the next buffer boundary. The request id is echoed back in
     // WSPRRxStatusMessage::restart_ack once the reset has actually completed.
     void request_session_restart(uint16_t request_id);
     // Generation currently owned by the producer (0 = process launch session).
+    // One word: the decode thread compares it without a critical section.
     uint32_t session_generation() const { return session_.generation(); }
-    // Consistent (generation, ack) snapshot; the decode thread uses ONE view
+    // Consistent (generation, ack) pair; the decode thread takes ONE snapshot
     // per adoption so a status can never pair an old session with a new ack.
-    wspr::session::Session::View session_view() const { return session_.view(); }
+    // Thread context only: it locks the scheduler out for the two loads.
+    wspr::session::Session::Snapshot session_snapshot() const;
 
    private:
     static constexpr size_t baseband_fs = 3072000;
@@ -131,10 +140,11 @@ class WSPRRxProcessor : public BasebandProcessor {
         audio.data(),
         audio.size()};
 
-    // Shared, testable production frontend: 3.072 MHz c8 -> 24 kHz real, with
-    // the T07 complex USB stage. The host harness instantiates this same class
-    // (and the same taps) so the measured chain is the firmware chain.
-    wspr::Frontend frontend_{};
+    dsp::decimate::FIRC8xR16x24FS4Decim8 decim_0_{};
+    dsp::decimate::FIRC16xR16x32Decim8 decim_1_{};
+    dsp::decimate::FIRAndDecimateComplex channel_filter_{};
+    dsp::decimate::FIRAndDecimateComplex usb_filter_{};
+    dsp::demodulate::SSB demod_ssb_{};
 
     AudioOutput audio_output{};
 
@@ -150,7 +160,6 @@ class WSPRRxProcessor : public BasebandProcessor {
     // new capture session starts at a defined phase.
     bool decimate_phase_{false};
 
-
    private:
     void capture_config(const CaptureConfigMessage& message);
     void process_wspr_audio(const buffer_f32_t& audio);
@@ -159,7 +168,7 @@ class WSPRRxProcessor : public BasebandProcessor {
     void reset_capture_chain();
 
    public:
-    // Compact status code the UI sees, in BOTH builds.
+    // Compact status code the UI sees.
     // Filling while the ring does not yet hold WSPR_RX_BLOCK_ROWS rows;
     // otherwise Decoding while a scan/decode pass is running (NOT a statement
     // that FEC succeeded), else Receiving (full ring, decode thread idle).

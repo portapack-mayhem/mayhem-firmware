@@ -1,6 +1,6 @@
 # wspr_lib
 
-WSPR protocol encoding and decoding for PortaPack Mayhem. Protocol references:
+WSPR protocol decoding for PortaPack Mayhem. Protocol references:
 
 - **"The WSPR Coding Process"**, Andy Talbot (G4JNT), 2009. HTML translation:
   <https://swharden.com/software/FSKview/wspr> (original PDF:
@@ -21,23 +21,19 @@ WSPR protocol encoding and decoding for PortaPack Mayhem. Protocol references:
 
 ## Files
 
-- `wspr_constants.h/.c` — protocol constants and the 162-bit sync vector.
-- `wspr_encode.h/.c` — reference encoder (pack → convolutional → interleave →
-  sync merge → 162 tone indices). also used by the receiver to re-encode decoded bits for agreement checks.
+- `wspr_constants.h` contains the protocol constants.
+- `wspr_decode.cpp` contains the sync vector, scanner, and decoder. It
+  re-encodes candidate payloads internally for RX agreement checks.
+- `wspr_unpack.cpp` validates and unpacks standard WSPR payloads.
 
 ## Validation
 
 - Sync vector: two independent published copies compared bit by bit (162
   entries, 63 ones).
-- End-to-end: the local test fixture synthesized `K1ABC FN20 37` into a
-  12 kHz WAV (phase-continuous 4-FSK at 1500 Hz) decodes as `K1ABC FN20 37`
-  with the canonical wsprd decoder, compiled and run as a black-box oracle;
-  this is a synthetic protocol compatibility test, not an RF sensitivity benchmark.
-- One protocol detail the documentation leaves ambiguous was pinned against
-  the same oracle: the convolutional shift registers start at zero — the
-  polynomial values are tap masks, not initial register states (the G4JNT
-  wording "Register 0: 0xF2D05351" reads both ways; the preloaded variant
-  does not decode).
+- One protocol detail the documentation leaves ambiguous: the convolutional
+  shift registers start at zero, so the polynomial values are tap masks and
+  not initial register states (the G4JNT wording "Register 0: 0xF2D05351"
+  reads both ways; the preloaded variant does not decode).
 
 ## License
 

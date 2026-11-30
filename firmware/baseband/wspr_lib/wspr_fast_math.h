@@ -28,9 +28,9 @@
  * Every routine is a static inline function with no global state, so each
  * translation unit gets its own copy and nothing is exported. C and C++ safe.
  *
- * These are EXTRACTED VERBATIM from their original sites: the constants and
- * the evaluation order are preserved bit-for-bit, which the host test suite
- * pins with exact-output checks. Do NOT substitute common/utility's fast_log2():
+ * Keep the constants and the evaluation order exactly as they are: they set the
+ * quantized byte scale the decoder is calibrated on. Do NOT substitute
+ * common/utility's fast_log2():
  * that is a different (second-order mantissa) polynomial, and using it here
  * would change the quantized byte scale and the decoder's SNR scores - an
  * algorithm change, not a refactor.

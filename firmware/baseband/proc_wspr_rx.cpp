@@ -20,6 +20,7 @@
  */
 
 #include "proc_wspr_rx.hpp"
+#include "dsp_fir_taps.hpp"
 #include "portapack_shared_memory.hpp"
 #include "audio_dma.hpp"
 #include "event_m4.hpp"
@@ -70,7 +71,9 @@ void WSPRDecodeThread::start() {
     if (!thread_) {
         thread_ = chThdCreateStatic(
             wspr_decode_thread_wa, sizeof(wspr_decode_thread_wa),
-            NORMALPRIO - 10,  // Lower than baseband (NORMALPRIO) so DMA processing wins.
+            // Below the baseband (NORMALPRIO + 20), RSSI (NORMALPRIO + 10) and
+            // event (NORMALPRIO) threads: DMA processing and message handling win.
+            NORMALPRIO - 10,
             ThreadBase::fn, this);
     }
 }
@@ -111,12 +114,12 @@ void WSPRDecodeThread::run() {
         // status for the new generation. Any candidate computed across the
         // boundary is dropped before publication by the generation checks
         // below - memory safety never depends on that (fixed arrays).
-        // session_view() is a CONSISTENT pair, so an old generation can never
+        // session_snapshot() is a CONSISTENT pair, so an old generation can never
         // be published together with a newer ack id.
-        const auto view = processor_->session_view();
-        if (!session_known || view.generation != session) {
-            session = view.generation;
-            session_ack = view.ack;
+        const auto snapshot = processor_->session_snapshot();
+        if (!session_known || snapshot.generation != session) {
+            session = snapshot.generation;
+            session_ack = snapshot.ack;
             session_known = true;
             wspr_ring_scan_init(&scan_);
             wspr_decode_reset_aggregation();
@@ -124,7 +127,9 @@ void WSPRDecodeThread::run() {
             // the exact request id the producer serviced. The UI accepts
             // packets only after this message. A failed push is not retried
             // here; the ordinary statuses below repeat the same ack id, so the
-            // next candidate or the 10 s heartbeat resolves it.
+            // next candidate or the 10 s heartbeat resolves it. Statuses and
+            // packets have this thread as their only producer, so the UI sees
+            // them in the order of these pushes.
             (void)shared_memory.application_queue.push(WSPRRxStatusMessage{
                 processor_->sync_state_code(),
                 processor_->ring_rows(), session, session_ack});
@@ -166,9 +171,9 @@ void WSPRDecodeThread::run() {
                 // Freeze the candidate out of the published ring (wrap- and seam-safe),
                 // then run the stage-2 snapshot decode on the frozen copy. The ring
                 // keeps capturing meanwhile; the snapshot re-checks EVERY row against
-                // the LIVE cursor (guarded pre/post-copy) and drops - with a counted
-                // reason - any candidate that expired past the overwrite deadline or
-                // raced the writer, so no rewritten byte can ever reach the decode.
+                // the LIVE cursor (guarded pre/post-copy) and drops any candidate
+                // that expired past the overwrite deadline or raced the writer, so
+                // no rewritten byte can ever reach the decode.
                 wspr_snapshot_t snap;
                 if (!wspr_ring_snapshot_candidate(wspr_portapack_matrix(),
                                                   WSPR_RX_NUM_BINS,
@@ -197,7 +202,7 @@ void WSPRDecodeThread::run() {
                 int contribution = WSPR_CONTRIBUTION_NONE;
                 if (wspr_snapshot_demod_weights(&snap, sym_weight)) {
                     contribution = wspr_agg_track_contribute(&snap, sym_weight, start_br,
-                                                              &decoded);
+                                                             &decoded);
                 }
 
                 // Final stale-session check: the (possibly seconds-long) FEC
@@ -212,22 +217,16 @@ void WSPRDecodeThread::run() {
                     break;
                 }
 
-                // One dedup anchor per REPORTED decode: a failed attempt leaves its
-                // neighbourhood scannable, so the aligned bank still gets its chance
-                // after the smeared twin failed. A reported decode owns the ghost
-                // window around its alignment and frequency.
-                if (contribution == WSPR_CONTRIBUTION_REPORT ||
-                    contribution == WSPR_CONTRIBUTION_ALREADY_REPORTED) {
+                // A tentative report leaves the scanner free to try other alignments.
+                if (contribution == WSPR_CONTRIBUTION_REPORT) {
                     wspr_ring_scan_mark_decoded(&scan_, start_br, col);
-                    // An accepted REPORT answers the latest selected candidate.
-                    // (reports are counted by the M0 from WSPRPacketMessages.)
                 }
 
                 const bool early_report = contribution == WSPR_CONTRIBUTION_EARLY_REPORT;
                 const bool has_report = early_report || contribution == WSPR_CONTRIBUTION_REPORT;
                 if (has_report) {
                     // Best-effort push: never block the decoder on the UI queue.
-                    const bool pushed = shared_memory.application_queue.push(WSPRPacketMessage{
+                    (void)shared_memory.application_queue.push(WSPRPacketMessage{
                         decoded.callsign,
                         decoded.grid,
                         decoded.dbm,
@@ -235,11 +234,6 @@ void WSPRDecodeThread::run() {
                         start_br,
                         session,
                         early_report});
-#if defined(WSPR_RX_EARLY_REPORTS)
-                    if (pushed && early_report)
-                        wspr_agg_ack_early_report();
-#endif
-                    (void)pushed;
                 }
 
                 (void)shared_memory.application_queue.push(WSPRRxStatusMessage{
@@ -291,7 +285,10 @@ void WSPRDecodeThread::run() {
 }
 
 WSPRRxProcessor::WSPRRxProcessor() {
-    frontend_.configure();
+    decim_0_.configure(taps_11k0_decim_0.taps);
+    decim_1_.configure(taps_11k0_decim_1.taps);
+    channel_filter_.configure(taps_11k0_channel.taps, 2);
+    usb_filter_.configure(taps_wspr_usb_24k.taps, 1);
 
     audio_output.configure(false);
 
@@ -308,34 +305,59 @@ WSPRRxProcessor::WSPRRxProcessor() {
 }
 
 WSPRRxProcessor::~WSPRRxProcessor() {
-    // Stop the producer first, then the worker, and only then release the
-    // producer state. The previous order cleared decoder_state while both
-    // threads could still touch it. Reset joins the existing producer thread
-    // through the BasebandThread destructor.
+    // Stop the producer first, then the worker: both still use the ring until
+    // they are joined. Reset joins the producer through the BasebandThread
+    // destructor.
     baseband_thread.reset();
     decode_thread.stop();
-    wspr_portapack_free(&decoder_state);
+}
+
+namespace {
+
+/* Scheduler lock around the two-word (generation, ack) pair of Session: the
+ * capture thread commits, the decode thread copies. Both run in thread
+ * context, never in an ISR. Locking on BOTH sides keeps the pair consistent
+ * whatever the thread priorities; the decode thread runs below the capture
+ * thread, so a reader-side lock alone would also do, but only for as long as
+ * that order holds. Keep it to the two word accesses: no reset work, no
+ * signalling, no queue push in here. */
+class SessionLock {
+   public:
+    SessionLock() { chSysLock(); }
+    ~SessionLock() { chSysUnlock(); }
+
+    SessionLock(const SessionLock&) = delete;
+    SessionLock& operator=(const SessionLock&) = delete;
+};
+
+}  // namespace
+
+// Decode thread only, at a job boundary.
+wspr::session::Session::Snapshot WSPRRxProcessor::session_snapshot() const {
+    SessionLock lock;
+    return session_.snapshot();
 }
 
 void WSPRRxProcessor::reset_capture_chain() {
-    // Capture thread only, at a buffer boundary. Clears the ring, both
-    // interleaved Goertzel banks, the coefficient table and every frontend
-    // delay line (the T07 USB stage included), so no pre-retune magnitude,
-    // weight or FIR history can be presented as part of the new session.
-    // The residual FIR startup is a few dozen samples (<1 ms), far below one
-    // WSPR symbol. This reset prevents old samples from being MIXED into the
-    // new session; it does not by itself prove that the transition cannot
-    // influence metrics or false decodes. The transition duration alone is not
-    // that proof (T07 wording closure 2; OPEN_ITEMS O11).
+    // Drop the previous session's ring and filter histories.
     wspr_portapack_init(&decoder_state);
-    frontend_.reset();
+    decim_0_.configure(taps_11k0_decim_0.taps);
+    decim_1_.configure(taps_11k0_decim_1.taps);
+
+    // Flush configured FIRs without reallocating. Use separate input and
+    // output buffers so all three calls are fed zeros.
+    alignas(uint32_t) complex16_t zeros[32]{};
+    alignas(uint32_t) complex16_t discard[32];
+    channel_filter_.execute({zeros, 32, 48000}, {discard, 32, 24000});
+    usb_filter_.execute({zeros, 32, 24000}, {discard, 32, 24000});
+    usb_filter_.execute({zeros, 32, 24000}, {discard, 32, 24000});
     decimate_phase_ = false;
 }
 
 void WSPRRxProcessor::request_session_restart(uint16_t request_id) {
-    // Event thread: record only. execute() performs the reset.
+    // Event thread: record only. execute() claims the request, performs the
+    // reset and then wakes the decode thread with the new generation.
     session_.request(request_id);
-    decode_thread.signal_row();
 }
 
 void WSPRRxProcessor::execute(const buffer_c8_t& buffer) {
@@ -350,13 +372,21 @@ void WSPRRxProcessor::execute(const buffer_c8_t& buffer) {
     uint16_t request_id = 0;
     if (session_.take_reset(request_id)) {
         reset_capture_chain();
-        session_.commit_reset(request_id);
+        {
+            // Generation and ack become visible as one step (SessionLock).
+            SessionLock lock;
+            session_.commit_reset(request_id);
+        }
         decode_thread.signal_row();
     }
 
-    const auto frontend_out = frontend_.execute(buffer, dst_buffer, audio_buffer);
-    feed_channel_stats(frontend_out.channel);
-    auto audio = frontend_out.audio;
+    // 3.072 MHz IQ -> 384 kHz -> 48 kHz -> 24 kHz USB -> real audio.
+    const auto decim_0_out = decim_0_.execute(buffer, dst_buffer);
+    const auto decim_1_out = decim_1_.execute(decim_0_out, dst_buffer);
+    const auto channel_out = channel_filter_.execute(decim_1_out, dst_buffer);
+    const auto usb_out = usb_filter_.execute(channel_out, dst_buffer);
+    const auto audio = demod_ssb_.execute(usb_out, audio_buffer);
+    feed_channel_stats(usb_out);
 
     // Decode ahead of the headphone gain stage, so clipping cannot reach the decoder.
     process_wspr_audio(audio);
@@ -371,44 +401,23 @@ void WSPRRxProcessor::execute(const buffer_c8_t& buffer) {
 }
 
 void WSPRRxProcessor::process_wspr_audio(const buffer_f32_t& audio) {
-    // 24 kHz to 12 kHz. Aliasing into the 1400-1600 Hz WSPR band needs content at
-    // 10.4-10.6 kHz or 13.4-13.6 kHz at the 24 kHz stage (12 kHz -/+ f). The
-    // 11 kHz channel filter is applied at 48 kHz, before its 2:1 decimation, and
-    // measures -75.5 dB at 10.6 kHz and -61.5 dB at 13.5 kHz (DFT of the exact
-    // taps, see .zcode/wspr_refactor/t07/T07_FRONTEND_MAP.txt); the plain 2:1
-    // sample selection therefore aliases nothing significant into the WSPR band.
-    // The negative-frequency image is a separate mechanism and is rejected
-    // before Re{} by the complex USB stage in wspr_frontend.hpp.
+    // Select every other sample after channel filtering. The complex USB
+    // filter has already separated the sidebands before real-audio conversion.
     for (size_t i = 0; i < audio.count; i++) {
         float sample = audio.p[i];
 
         decimate_phase_ = !decimate_phase_;
         if (!decimate_phase_) continue;
 
-
-        // Continuous capture: every sample that reaches this function feeds
-        // the ring; the feed path itself drops none. A completed block-row
-        // wakes the scan/decode thread; capture continues regardless of what
-        // that thread does with the published history.
-        //
-        // O4 CORRECTION: "the feed skips no samples" is NOT evidence that the
-        // hardware DMA path lost nothing. Input loss upstream of execute()
-        // is not observed or counted anywhere in this app; no DMA-miss
-        // counter exists here and none was invented. Any claim about lost
-        // captures needs device-side T06/T10 instrumentation, not this
-        // code-path argument.
+        // Wake the decoder after publishing a row. Capture continues while
+        // the decoder scans the ring.
         if (wspr_portapack_feed_sample(&decoder_state, sample)) {
             decode_thread.signal_row();
         }
-
     }
 }
 
 WSPRRxStatusMessage::SyncState WSPRRxProcessor::sync_state_code() const {
-    // Filling while the ring does not yet hold a full 352 rows; otherwise
-    // Decoding while a scan/decode pass is running (NOT FEC success), else
-    // Receiving. No Searching/Heard/Syncing/Locked wording: those mixed
-    // capture state with a decoder verdict.
     if (wspr_portapack_valid_rows(&decoder_state) < (uint32_t)WSPR_RX_BLOCK_ROWS)
         return WSPRRxStatusMessage::SyncState::Filling;
     return decode_thread.is_busy() ? WSPRRxStatusMessage::SyncState::Decoding

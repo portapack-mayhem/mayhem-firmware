@@ -21,12 +21,24 @@
 
 #include "wspr_decode.h"
 
-#include "wspr_encode.h"
 #include "wspr_unpack.h"
 
 #include "wspr_fast_math.h"  // power_log2 (WSPR-local libm-free mantissa/exponent series)
 
 #include <string.h>
+
+/*
+ * Sync vector from "The WSPR Coding Process" (G4JNT 2009, HTML translation at
+ * swharden.com/software/FSKview/wspr), cross-checked bit for bit against the
+ * independent copy published at ganymedeham.blogspot.com (2015). 162 entries,
+ * 63 ones. The swharden table carries one rendering typo ("0.0" for "0,0" in
+ * the last row); the ganymede copy disambiguates it.
+ */
+static constexpr uint8_t wspr_sync_vector[WSPR_CODED_BITS] = {
+    1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0,
+    0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+    1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 1,
+    1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0};
 
 /* Scan the published ring for time, frequency and drift candidates. Freeze
  * each candidate before demodulation, then decode the soft weights with a
@@ -36,13 +48,13 @@
 // 128 nodes x 10 bytes: store only the 50-bit payload, not the zero tail.
 // The bounded frontier shares the 88 KiB M4 RAM with
 // the dual-bank matrix, decoder stack, processor, and both DMA engines. A full
-// pool evicts its weakest path; keep the weak-signal host cases when tuning it.
+// pool evicts its weakest path.
 #define WSPR_STACK_NODES 128
 #define WSPR_NODE_PATH_BYTES ((WSPR_PAYLOAD_BITS + 7) / 8)
 #define WSPR_STACK_EFFORT 40000
 #define WSPR_METRIC_LIMIT 250
-// Crowded-band budget: eight stations in one real-ether recording out-compete
-// each other for six slots, so the weaker true peaks never reach the decode.
+// Crowded-band budget: eight stations in one band out-compete each other for
+// the bounded candidate slots, so the weaker true peaks never reach the decode.
 #define WSPR_DRIFT_MIN (-3)
 #define WSPR_DRIFT_MAX 3
 
@@ -50,16 +62,15 @@
 // one window in six (14% of random payloads unpack as structurally valid
 // standard messages), so a completed path is not a report. A real
 // transmission drives the path metric clearly positive; noise completions
-// hover around zero. The gate sits between the two, calibrated on synthetic
-// captures: real-ether calibration: three true stations survive at 26, impostors
-// drop 15 -> 8 of 18 across the recording sweep; -24 dB synthetic decodes
-// pass, some -26 dB seeds do not.
+// hover around zero. The gate sits between the two. Measured: three true
+// stations score 26 and above; -24 dB synthetic decodes pass, some -26 dB
+// seeds do not.
 #define WSPR_REPORT_METRIC_MIN 20
 
 // Re-encode agreement floor, in percent of the nonzero received symbols.
 // A true decode regenerates channel symbols that match the received ones
 // almost everywhere; a noise completion (no CRC to fail) disagrees on about
-// half. Calibrated on the real-ether recording.
+// half.
 #define WSPR_MIN_AGREEMENT_PCT 62
 
 typedef struct {
@@ -77,47 +88,11 @@ static int8_t sym_weight[WSPR_CODED_BITS];
 // Best remaining metric gain per depth, for the branch-and-bound prune.
 static int16_t suffix_gain[WSPR_SOURCE_BITS + 1];
 
-/*
- * Slot-aligned weight accumulator - the sensitivity extension.
- *
- * A WSPR station repeats the SAME message in successive 2-minute slots
- * (typical duty 20-100%), and each slot's snapshot demodulation produces
- * sym_weight[] in TRANSMISSION-aligned symbol order (symbol 0 is the slot's
- * sync-anchored start). Summing N slots' weights adds the signal N times
- * while the independent noise grows only as sqrt(N), so the integrated
- * decode gains ~3 dB of SNR per doubling of N: a station each of whose slots
- * sits below the per-window acceptance gates can still clear them once
- * enough slots have been integrated.
- *
- * WHY slots and not payload keys: the per-window stack decode at -14 dB is
- * NOT reliable - the same signal decodes into DIFFERENT payloads in
- * different slots (noise draws independent impostor completions through the
- * no-CRC gates), so payload-keyed clusters integrated impostor weights and
- * evicted the true station. The track never looks at a per-window decode:
- * it integrates the slot's WEIGHTS keyed by FREQUENCY, and only the
- * integrated sum - with its ~3 dB/doubling advantage - is decoded and
- * reported. A single slot is never a report.
- *
- * Track identity is the tone-0 column: a candidate joins the track whose
- * anchor column is within +-2 bins (neighbouring bins are noise spread of
- * the same station); otherwise it opens a new track. The absolute start
- * block-row identifies the physical slot: a candidate within +-4 block-rows
- * of the track's last slot is a ghost anchor of the SAME transmission and
- * contributes nothing. Tracks age in SLOTS, not candidates: empty slots
- * leave the weights untouched (no contribution = no corruption) and a track
- * idle for more than WSPR_AGG_TRACK_MAX_AGE slots is reset (lazily, on the
- * next contribution to it, and first in line for eviction).
- *
- * A track decodes on the SUM of its accumulated weights (clipped into the
- * int8 the stack decoder reads), not the slot average - see the sum-vs-mean
- * note in the historical cluster design: the sum keeps every slot's full
- * magnitude, and the same gates separate harder on the sum scale, not
- * softer. After a SUCCESSFUL integrated decode the track resets: the next
- * slot starts a fresh integration cycle, so a station that changes its
- * message is never mixed with the old weights, and one message cannot be
- * reported twice off the same evidence.
- */
-// WSPR_AGG_TRACKS comes from the header (the track-table geometry is public).
+// Tracks combine soft weights from independent transmissions at nearby tone-0
+// columns. Slot cadence and onset dedup keep alternate hypotheses of one
+// transmission from contributing twice. A successful multi-slot report resets
+// its track. A tentative single-slot report leaves its weights available for a
+// later multi-slot decode.
 #define WSPR_AGG_MIN_COUNT 2      // slots accumulated before a decode is attempted
 #define WSPR_AGG_TRACK_MAX_AGE 5  // idle slots before a track is dropped
 #define WSPR_AGG_COL_MATCH 2      // same-station column tolerance, bins
@@ -136,10 +111,9 @@ static int16_t suffix_gain[WSPR_SOURCE_BITS + 1];
 // once, see WSPR_AGG_REJECT_TX_TOL), the track resets and yields its table
 // slot to the newcomer, with no weights crossing between the old and the new
 // occupant. Two strong rejects from distinct transmissions are virtually
-// never junk (the junk ceiling measured on the streaming suite is 9 against
-// a floor of 10), so this bounds recovery from an old-payload or
-// coincidental occupant to two strong slots plus one integration slot
-// instead of the full idle TTL.
+// never junk (the measured junk ceiling is 9 against a floor of 10), so this
+// bounds recovery from an old-payload or coincidental occupant to two strong
+// slots plus one integration slot instead of the full idle TTL.
 #define WSPR_AGG_TRACK_YIELD_REJECTS 2
 // Rejected-TX identity for the yield counter. A strong candidate that no
 // track can absorb records its onset (block-row + column, wide signed
@@ -152,9 +126,8 @@ static int16_t suffix_gain[WSPR_SOURCE_BITS + 1];
 // surfaced as two scan hypotheses, would evict a healthy track. A genuinely
 // new transmission starts a full slot later (>= ~300 block-rows), far
 // outside this window. The col window is WIDER than the merge tolerance
-// (WSPR_AGG_COL_MATCH): the host tolerance study measured that the
-// drift-trade hypotheses of ONE strong TX spread up to 4 columns (tone-0
-// 10 -> 6/14 at excess 11-37),
+// (WSPR_AGG_COL_MATCH): the drift-trade hypotheses of ONE strong TX spread
+// up to 4 columns (tone-0 10 -> 6/14 at excess 11-37),
 // so identity here must be looser than track matching. This dedup is per
 // track and entirely separate from the accepted-weights event table
 // (agg_events), which never sees rejected candidates.
@@ -162,22 +135,22 @@ static int16_t suffix_gain[WSPR_SOURCE_BITS + 1];
 #define WSPR_AGG_REJECT_TX_COL_TOL 6
 // Opening a NEW track is a commitment of one of the four table slots, and the
 // incremental ring scan releases a FLOOD of junk-grade candidates (measured on
-// the -14 dB host streaming suite: ~15 noise completions per 120 s slot at
+// a -14 dB generated stream: ~15 noise completions per 120 s slot at
 // excess 5..8 against 2 real slots at excess 28+). A junk candidate that
 // opens a track shadows the real station's slots (first-match column matching)
 // and breaks integration, so OPENING requires more sync evidence than the
-// scan gate: sync_score >= WSPR_AGG_OPEN_EXCESS_MIN (10: the measured junk ceiling on the -14 dB streaming suite is 9, while a -26 dB WSJT real slot still scores 10-13). MERGING into an existing
-// track has no such floor - the slot-window and message-consistency gates
-// already protect it - and a station that once anchored keeps integrating
-// whatever its per-slot excess. KNOWN LIMITATION: a real transmission whose
-// first slot scores below this floor never opens a track; the on-air aligned
-// figure was calibrated at 6-7 excess, so marginal stations need the planned
-// sensitivity study instead of a silent loss here.
+// scan gate: sync_score >= WSPR_AGG_OPEN_EXCESS_MIN (10: the measured junk
+// ceiling on the -14 dB generated stream is 9, while a -26 dB real slot still
+// scores 10-13). MERGING into an existing track has no such floor - the
+// slot-window and message-consistency gates already protect it - and a
+// station that once anchored keeps integrating whatever its per-slot excess.
+// KNOWN LIMITATION: a real transmission whose first slot scores below this
+// floor never opens a track.
 #define WSPR_AGG_OPEN_EXCESS_MIN 10
 
 typedef struct {
     int16_t weight[WSPR_CODED_BITS];  // accumulated soft weights, symbol order
-                                      // (plain adds; T09-C1 invariant on the fold)
+                                      // (plain adds)
     uint32_t last_slot_br;            // absolute start of the newest slot
     int16_t col0;                     // anchor tone-0 column (track identity)
     int16_t last_sync_score;          // newest slot's drift-refined excess
@@ -199,24 +172,9 @@ typedef struct {
     uint8_t age;                      // idle slots since the last contribution
                                       // (derived from STREAM elapsed time)
     bool active;
-#if defined(WSPR_RX_EARLY_REPORTS)
-    bool early_valid;
-    uint8_t early_source[WSPR_SOURCE_BYTES];
-#endif
 } wspr_agg_track_t;
 
 static wspr_agg_track_t agg_tracks[WSPR_AGG_TRACKS];
-#if defined(WSPR_RX_EARLY_REPORTS)
-// One pending acknowledgement, owned by the serial decoder worker.
-static wspr_agg_track_t* pending_early_track;
-
-void wspr_agg_ack_early_report(void) {
-    if (pending_early_track != NULL) {
-        pending_early_track->early_valid = true;
-        pending_early_track = NULL;
-    }
-}
-#endif
 
 // Column distance on the linear band axis (columns never wrap in frequency);
 // defined with the ring readers further down, declared here for the dedup table.
@@ -230,9 +188,7 @@ static int ring_col_gap(int a, int b);
  * drift shifts (onset within +-WSPR_AGG_SLOT_TOL, column within the match
  * tolerance) — contributes NOTHING, even if the track was meanwhile reset by a
  * successful decode (without this table such a ghost would silently open a fresh
- * count-1 track). This is the formal replacement of the window decoder's
- * per-call agg_matched bitmask, which was local to one job and so let a
- * metric-rejected-but-payload-valid candidate weigh the same TX once per bank.
+ * count-1 track).
  */
 #define WSPR_AGG_DEDUP_EVENTS 8
 typedef struct {
@@ -295,12 +251,12 @@ static int agg_decode_fail(wspr_agg_track_t* t) {
 // constants); tested as num*20 > 7*sqrt(da*db)
 // with num/da/db the integer Pearson sums scaled by WSPR_CODED_BITS, so no
 // division is needed. No variance on either side = no evidence: allow.
-// Threshold 7/20 = 0.35, calibrated on the host suites (DIAG cases): the
+// Threshold 7/20 = 0.35, measured on generated streams: the
 // same station's slot pair correlates 0.55..0.98 down to -26 dB WSJT (min
 // observed 0.55), while a DIFFERENT payload on the same column stays within
 // +-0.10 and ring-path junk candidates against a real track peaked at 0.224
 // over 149 samples - so 0.35 sits more than double the junk ceiling below
-// the real-signal floor. Re-measure the DIAG cases after touching the demod.
+// the real-signal floor. Re-measure after touching the demod.
 #define WSPR_AGG_MSG_CORR_NUM 7
 #define WSPR_AGG_MSG_CORR_DEN 20
 static int64_t sqrt_i64(int64_t v) {
@@ -334,9 +290,6 @@ static bool agg_message_consistent(const int16_t* acc, const int8_t* slot) {
 }
 
 void wspr_decode_reset_aggregation(void) {
-#if defined(WSPR_RX_EARLY_REPORTS)
-    pending_early_track = NULL;
-#endif
     memset(agg_tracks, 0, sizeof(agg_tracks));
     memset(agg_events, 0, sizeof(agg_events));
     agg_event_next = 0;
@@ -514,7 +467,6 @@ static void heap_pop(wspr_stack_node_t* out) {
  * is the maximum-likelihood path within the explored effort.
  */
 static bool stack_decode(const int8_t* weights, uint8_t out_bits[WSPR_SOURCE_BYTES], int16_t* out_metric) {
-
     uint8_t path[WSPR_NODE_PATH_BYTES];
     memset(path, 0, sizeof(path));
 
@@ -591,8 +543,9 @@ static bool stack_decode(const int8_t* weights, uint8_t out_bits[WSPR_SOURCE_BYT
 
 // Undo the bit-reversal interleave: the channel symbols carry the coded bits
 // in the documented interleaved order, and the stack decoder reads them in the
-// encoder's natural (poly0, poly1) order. Used by the per-candidate demod and
-// by the cluster decode, which must walk the interleave the SAME way.
+// encoder's natural (poly0, poly1) order. Used by the integrated decode and
+// by the early-report stability check, which must walk the interleave the SAME
+// way.
 static void deinterleave_weights(const int8_t* sym, int8_t* bits) {
     int p = 0;
     for (unsigned i = 0; i < 256; i++) {
@@ -606,9 +559,37 @@ static void deinterleave_weights(const int8_t* sym, int8_t* bits) {
 // Re-encoding consistency against the nonzero hard decisions. This measures
 // agreement with a fitted codeword, not an independent confidence probability;
 // sync, termination, payload and repeat validation remain necessary.
+static void reencode_bits(const uint8_t bits[WSPR_SOURCE_BYTES], uint8_t coded[WSPR_CODED_BITS]) {
+    uint32_t reg0 = 0;
+    uint32_t reg1 = 0;
+    uint8_t s[WSPR_CODED_BITS];
+
+    // Convolve: both registers shift the same source bit in from the LSB; the
+    // output bits are the parities of register & polynomial. The registers
+    // start at zero; the polynomials are tap masks, not initial states. The
+    // G4JNT wording ("Register 0: 0xF2D05351") reads either way, so this was
+    // pinned empirically: synthetic audio of this encoder decodes with the
+    // canonical wsprd decoder, the preloaded variant does not.
+    for (int i = 0; i < WSPR_SOURCE_BITS; i++) {
+        const uint8_t b = (uint8_t)((bits[i >> 3] >> (7 - (i & 7))) & 1u);
+        reg0 = (reg0 << 1) | (uint32_t)b;
+        reg1 = (reg1 << 1) | (uint32_t)b;
+        s[2 * i] = parity32(reg0 & WSPR_POLY_0);
+        s[2 * i + 1] = parity32(reg1 & WSPR_POLY_1);
+    }
+
+    // Transmitted bits follow the compacted 8-bit bit-reversal order.
+    unsigned next = 0;
+    for (unsigned i = 0; i < 256; ++i) {
+        const unsigned bin = bit_reverse_8(static_cast<uint8_t>(i));
+        if (bin < WSPR_CODED_BITS)
+            coded[bin] = s[next++];
+    }
+}
+
 static int reencode_agreement(const uint8_t* source) {
     uint8_t reenc[WSPR_CODED_BITS];
-    wspr_encode_bits(source, reenc);
+    reencode_bits(source, reenc);
     int nonzero = 0;
     int disagree = 0;
     for (int n = 0; n < WSPR_CODED_BITS; n++) {
@@ -622,8 +603,8 @@ static int reencode_agreement(const uint8_t* source) {
 static int8_t estimate_snr_snapshot(const wspr_snapshot_t* snap, const uint8_t* source);
 
 // Column of symbol n's 4-bin block: col(n) = col0 + drift*n/161. Integer
-// division truncates toward zero, matching the encoder of estimate_snr's
-// exclusion band and the historical demod expression.
+// division truncates toward zero, the same expression ring_sync_score walks
+// during the scan, so the snapshot freezes the columns the scan correlated.
 static int sym_col(int col0, int drift, int n) {
     int col = col0;
     if (drift != 0) {
@@ -651,9 +632,7 @@ static void quantize_pair(int e0, int e1, int sigma, int8_t* out) {
 }
 
 // Soft demodulation from the snapshot's frozen 4-bin symbol rows: e0 is the
-// sync-selected bit-0 bin, e1 the bit-1 bin - the same bytes the matrix demod
-// would read, so the weights are bit-identical by construction (the test
-// still compares them byte for byte).
+// sync-selected bit-0 bin, e1 the bit-1 bin.
 static bool demod_weights_snapshot(const wspr_snapshot_t* snap, int8_t* sym_weight) {
     if (snap->meta.valid_symbols != WSPR_CODED_BITS) return false;
     int32_t sum_pair = 0;
@@ -687,9 +666,9 @@ static float magnitude_power(uint8_t value) {
     return scale.f * (1.0f + f * (0.69314718f + f * (0.24022651f + f * (0.05550411f + f * 0.00961813f))));
 }
 
-// power_log2() is the WSPR-local libm-free series in wspr_fast_math.h. It avoids
-// pulling libm's log into the external image, and its arithmetic is identical
-// to the front ends' log2_from_bits() (see the header).
+// power_log2() is the WSPR-local libm-free series in wspr_fast_math.h. It
+// avoids pulling libm's log into the external image, and it is the same
+// log2_from_bits() the receiver quantizes its rows with (see the header).
 
 static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* histogram);
 
@@ -700,8 +679,8 @@ static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* h
 //
 // The exclusion band [c-4, c+7] tracks the DRIFT: c = col0 + drift*n/161 per
 // symbol (integer division truncates toward zero for negative drift, the
-// same expression in the matrix path and in the snapshot fill, so both
-// exclude exactly the same bins).
+// same expression the scan uses for its column walk, so the band follows
+// the drifted tones).
 
 // Estimate SNR from the frozen candidate’s tone power and noise histogram.
 static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* histogram) {
@@ -728,10 +707,10 @@ static int8_t estimate_snr_finish(float tone, int noise_count, const uint16_t* h
 
 // SNR of a completed decode read entirely from the snapshot: the tone sum
 // over the frozen 4-bin symbol rows and the histogram accumulated when the
-// snapshot was taken. Bit-identical to estimate_snr on the same candidate.
+// snapshot was taken.
 static int8_t estimate_snr_snapshot(const wspr_snapshot_t* snap, const uint8_t* source) {
     uint8_t* coded = (uint8_t*)bit_weight;
-    wspr_encode_bits(source, coded);
+    reencode_bits(source, coded);
     float tone = 0;
     int noise_count = 0;
     for (int n = 0; n < WSPR_CODED_BITS; ++n) {
@@ -763,9 +742,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
                               const int8_t* sym_weight_in,
                               uint32_t start_br,
                               wspr_decode_result_t* out) {
-#if defined(WSPR_RX_EARLY_REPORTS)
-    pending_early_track = NULL;
-#endif
     if (snap == NULL || sym_weight_in == NULL || out == NULL) return 0;
     const int16_t col = snap->meta.col0;
 
@@ -859,17 +835,12 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
                 continue;
             }
             if (!strong) continue;
-            // T09-C2.3 ghost-grade charge gate (union of the two
-            // trace-motivated predicates, each shown necessary in isolation:
-            // C2.1 proved the same-slot-family condition protects the weak
-            // opener-re-anchor case F4_cwop_02; C2.2's half-grade band showed
-            // which rejects are ghost-grade; F7 g353 showed new-slot weak
-            // rejects must keep charging). SKIP the charge only when the
-            // rejector is BOTH far below the occupant's last accepted excess
-            // (less than half -> ghost grade vs a real station) AND inside the
-            // slot-window's own same-slot family band (k<1: by the window
+            // Ghost-grade charge gate: SKIP the charge only when the rejector
+            // is BOTH far below the occupant's last accepted excess (less than
+            // half: ghost grade rather than a real station) AND inside the
+            // slot window's own same-slot family band (k<1: by the window
             // gate's definition a hypothesis of the slot just accepted, which
-            // could never merge anyway). All other rejects charge as baseline.
+            // could never merge anyway). All other rejects charge.
             {
                 const int32_t dbr2 = (int32_t)(start_br - cand->last_slot_br);
                 const int32_t k2 =
@@ -902,10 +873,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
             // pollute the table.
             return 0;
         }
-        /* T09-C1: removed the (near != NULL) refuse block here: control-flow
-           dead (audit RC2) - a col-matching track with a refused merge either
-           charged a yield above or returned 0 from the !yielded branch, so at
-           this point near is always NULL. */
     }
     if (t == NULL) {
         // Open a new track (nothing nearby, or the occupant just yielded): a
@@ -945,8 +912,7 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
     // fold. The junk-grade drop for the no-nearby case already returned at the
     // floor check above, so nothing else can reach the fold.
 
-    // Fold the slot's weights in (T09-C1: plain add; the saturating arm
-    // was dead). INVARIANT, constant-coupled (audit U7): one slot weight is
+    // Fold the slot's weights in (plain add). One slot weight is
     // +-6 max (snapshot demod quantizer, quantize_pair) and a track holds at
     // most WSPR_AGG_MAX_COUNT (8) slots, so |weight| <= 48 - far inside both
     // int16 (no wrap) and the int8 decode scale (no clamp). If the quantizer
@@ -977,9 +943,8 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
     }
 
     // Integrated decode of the SUM, through the same gates as any decode.
-    // T09-C1: the defensive +-127 clamp was provably dead - with +-6 slot
-    // weights and the 8-slot cap (see the fold invariant note) the sum fits
-    // int8 with room to spare, so the cast is exact.
+    // With +-6 slot weights and the 8-slot cap (see the fold note above) the
+    // sum fits int8, so the cast is exact.
     for (int n = 0; n < WSPR_CODED_BITS; n++) {
         sym_weight[n] = (int8_t)t->weight[n];
     }
@@ -1011,15 +976,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
         return early ? 0 : agg_decode_fail(t);
     }
 
-#if defined(WSPR_RX_EARLY_REPORTS)
-    if (!early && t->early_valid &&
-        memcmp(t->early_source, source, sizeof(t->early_source)) == 0) {
-        // This decode reuses the shown slot. Keep scanner dedup, but send
-        // no second UI report that could falsely confirm this payload.
-        agg_reset_track(t);
-        return WSPR_CONTRIBUTION_ALREADY_REPORTED;
-    }
-#endif
     memset(out, 0, sizeof(*out));
     memcpy(out->callsign, message.callsign, sizeof(message.callsign));
     memcpy(out->grid, message.grid, sizeof(message.grid));
@@ -1035,8 +991,6 @@ int wspr_agg_track_contribute(const wspr_snapshot_t* snap,
         if (!stability_check(snap, &message)) {
             return WSPR_CONTRIBUTION_NONE;
         }
-        memcpy(t->early_source, source, sizeof(t->early_source));
-        pending_early_track = t;
         return WSPR_CONTRIBUTION_EARLY_REPORT;
     }
 #endif
@@ -1054,7 +1008,7 @@ int wspr_snapshot_demod_weights(const wspr_snapshot_t* snap, int8_t* sym_weight)
 }
 
 /*
- * ---- Ring scan / ring snapshot (ring architecture, stage 3; see wspr_decode.h) ----
+ * ---- Ring scan / ring snapshot (see wspr_decode.h) ----
  *
  * These readers walk the ring by ABSOLUTE block-row id: symbol n of a packet at id S
  * lives in block-row S + 2n, physical slot (S % block_rows + 2n) % block_rows. The
@@ -1067,7 +1021,7 @@ int wspr_snapshot_demod_weights(const wspr_snapshot_t* snap, int8_t* sym_weight)
  * counter across a job: every scan job gets a FRESH cursor read from its caller, the
  * snapshot re-reads the LIVE cursor (wspr_ring_cursor_fn) before AND after each row
  * copy, and any candidate that reached its overwrite deadline (or may have been
- * rewritten mid-copy) is dropped and counted, never decoded. The exact ordering
+ * rewritten mid-copy) is dropped, never decoded. The exact ordering
  * guarantees - and their single-core limits - are documented next to
  * wspr_ring_cursor_fn in wspr_decode.h.
  */
@@ -1084,8 +1038,8 @@ static const uint8_t* ring_row(const uint8_t* mag, int stride_bins, uint32_t blo
 }
 
 // Load the live producer cursor through the caller's accessor, or fall back to the
-// caller's one-shot value when no accessor was provided (host/unit callers that know
-// the producer is quiescent). The barrier keeps the compiler from moving later byte
+// caller's one-shot value when no accessor was provided (callers that know the
+// producer is quiescent). The barrier keeps the compiler from moving later byte
 // loads above this cursor load.
 static uint32_t ring_cursor_load(wspr_ring_cursor_fn cursor_fn, void* cursor_ctx, uint32_t total_br) {
     uint32_t cur = total_br;
@@ -1103,8 +1057,8 @@ static bool ring_row_safe(uint32_t cur, uint32_t br, uint32_t block_rows) {
     return age >= 1 && age <= (int32_t)(block_rows - 1);
 }
 
-// sync_score over the ring: same balanced two-parity correlation as the matrix
-// sync_score, but symbol n reads block-row start_br + 2n through the ring seam. `count`
+// sync_score over the ring: the balanced two-parity correlation, with symbol n
+// reading block-row start_br + 2n through the ring seam. `count`
 // leading symbols are summed (162 for a full packet). Returns the balanced selected
 // score on the full-162 scale, *out_mean = the balanced opposite-pair background, so
 // score/162 - mean is the signed excess. Rows are guaranteed inside the ring by the
@@ -1204,9 +1158,9 @@ int wspr_ring_scan_start(const uint8_t* mag,
     // whole packet span (~134 columns x 7 drifts x 162 symbols) and can be preempted
     // mid-pass by the higher-priority producer, so a one-shot counter latched by the
     // caller proves nothing about what is still in the ring by the time we finish.
-    // cursor_fn == NULL falls back to the caller's one-shot total_br (host callers
-    // with a quiescent producer): the bracket then never fires, exactly like the
-    // snapshot's guarded reader.
+    // cursor_fn == NULL falls back to the caller's one-shot total_br (callers
+    // with a quiescent producer): the bracket then never fires, exactly like
+    // the snapshot's guarded reader.
     const uint32_t cur0 = ring_cursor_load(cursor_fn, cursor_ctx, total_br);
     // A full packet must be published: symbol 161 lives in block-row start + 322,
     // and ids are published while cursor > id. Wrap-safe signed difference. (Checked
@@ -1216,11 +1170,10 @@ int wspr_ring_scan_start(const uint8_t* mag,
     // Already past the safe window before we start? Nothing here can fix that.
     if ((int32_t)(cur0 - start_br) > (int32_t)(block_rows - 1)) return -1;
 
-    // Stage-1 searches (col, drift) hypotheses: a transmission with linear drift
-    // smears its tones across neighboring bins at drift 0, and the balanced
-    // excess at the wrong drift is a fraction of the aligned one - a drift-0-only
-    // scan drops such packets before the stage-2 refinement ever runs (this was
-    // the pre-ring decoder's limitation too). The single pass keeps the best
+    // The scan searches (col, drift) hypotheses: a transmission with linear
+    // drift smears its tones across neighboring bins at drift 0, and the
+    // balanced excess at the wrong drift is a fraction of the aligned one - a
+    // drift-0-only scan drops such packets. The single pass keeps the best
     // excess PER COLUMN; the ranked top-K output below costs no extra correlation.
     int16_t col_excess[WSPR_RING_SNAP_SCRATCH_BINS];
     int8_t col_drift[WSPR_RING_SNAP_SCRATCH_BINS];
@@ -1248,10 +1201,9 @@ int wspr_ring_scan_start(const uint8_t* mag,
     // guarded copies use), the col/excess/drift results above describe rewritten
     // bytes: return -1 and let the caller discard the whole scan
     // BEFORE it can become a pending/secondary candidate. This closes the read
-    // window with the proven single-core publication protocol; the HONEST residual
-    // assumption is that a healthy scan finishes well inside one block-row (~341 ms)
-    // so it is never falsely stale - that scan wall time is NOT yet measured on ARM,
-    // so do not declare the race closed until it is.
+    // window with the proven single-core publication protocol; it assumes a
+    // healthy scan finishes well inside one block-row (~341 ms) so it is never
+    // falsely stale, and that wall time has not been measured on the target.
     const uint32_t cur1 = ring_cursor_load(cursor_fn, cursor_ctx, total_br);
     if ((int32_t)(cur1 - start_br) > (int32_t)(block_rows - 1)) return -1;
 
@@ -1259,7 +1211,7 @@ int wspr_ring_scan_start(const uint8_t* mag,
     // transmission's sync plateau spans several columns, so the neighbours of a
     // picked column are masked; a STATION 3+ columns away survives and is ranked
     // on its own excess. Two simultaneous starts therefore both surface instead
-    // of the weaker one being silently swallowed by the single best column (QR5).
+    // of the weaker one being silently swallowed by the single best column.
     int found = 0;
     while (found < max_results) {
         int best = -1;
@@ -1336,7 +1288,7 @@ void wspr_ring_scan_mark_decoded(wspr_ring_scan_state_t* st, uint32_t start_br, 
 // Ghost check of a start hypothesis against one decoded anchor: within +-20
 // block-rows of the anchor ON the anchor's own column +-2 — the sync plateau of
 // the same transmission. A candidate on a different column is a different station
-// and never suppressed (the old +-4-any-column rule killed simultaneous stations).
+// and never suppressed.
 static bool ring_anchor_ghost(const wspr_ring_anchor_t* a, uint32_t s, int col) {
     if (!a->valid) return false;
     const int32_t d = (int32_t)(s - a->br);
@@ -1488,7 +1440,7 @@ int wspr_ring_scan_poll(const uint8_t* mag,
         starts_done++;
 
         // Release limit: scanning a start any later could only produce candidates
-        // that expire before their release; drop it here (counted).
+        // that expire before their release; drop it here.
         if ((int32_t)(total_br - s) > release_limit) {
             continue;
         }
@@ -1508,8 +1460,7 @@ int wspr_ring_scan_poll(const uint8_t* mag,
         if (found < 0) {
             // The scan raced the producer: rows of this start's span were rewritten
             // while the correlation ran, so its col/excess/drift describe garbage.
-            // Discard BEFORE anything can enter pending/secondary and count it -
-            // this is the scan's counterpart of the snapshot's OVERWRITTEN drop.
+            // Discard BEFORE anything can enter pending/secondary.
             continue;
         }
         if (found <= 0) continue;
@@ -1606,8 +1557,8 @@ int wspr_ring_snapshot_candidate(const uint8_t* mag,
     if (block_rows < (uint32_t)WSPR_RING_MIN_BLOCK_ROWS) return 0;
     if (col0 < 0 || col0 + 3 >= num_bins) return 0;
 
-    // The drift was refined during the incremental scan (stage 1 now searches
-    // (col, drift) hypotheses); the snapshot freezes the tones at that drift.
+    // The drift was refined during the incremental scan, which searches
+    // (col, drift) hypotheses; the snapshot freezes the tones at that drift.
     const int drift = scan_drift;
 
     // GUARDED READER, live cursor: the caller's total_br may be seconds old after a
@@ -1627,7 +1578,8 @@ int wspr_ring_snapshot_candidate(const uint8_t* mag,
 
     // Freeze the 4-bin symbol rows at the chosen drift and accumulate the noise
     // histogram over the same rows and the same exclusion band [c-4, c+7] that
-    // estimate_snr uses — the wrap-safe ring walk of wspr_snapshot_candidate.
+    // estimate_snr_snapshot's noise floor is built on — the wrap-safe ring walk
+    // of wspr_ring_snapshot_candidate.
     //
     // Each row is copied in ONE guarded step: refresh cursor -> guard -> copy the
     // whole row into local scratch -> refresh cursor again -> guard must still hold.
@@ -1642,7 +1594,7 @@ int wspr_ring_snapshot_candidate(const uint8_t* mag,
 #endif
     for (int n = 0; n < WSPR_CODED_BITS; n++) {
         const int c = sym_col(col0, drift, n);
-        if (c < 0 || c + 3 >= num_bins) return 0;  // disqualify, like stage 2
+        if (c < 0 || c + 3 >= num_bins) return 0;  // tone block leaves the band
         const uint32_t row_br = start_br + 2u * (uint32_t)n;
         cur = ring_cursor_load(cursor_fn, cursor_ctx, total_br);
         if (!ring_row_safe(cur, row_br, block_rows)) {
@@ -1682,8 +1634,8 @@ int wspr_ring_snapshot_candidate(const uint8_t* mag,
         // (wspr_decode.h) and every gate below live on the EXCESS scale
         // score / WSPR_CODED_BITS - mean, typically 5..60. Both parts come
         // back from the helper - derive the excess here, gate and record IT.
-        // (An earlier revision recorded the raw score, which made the gate a
-        // no-op and let junk candidates pass the accumulator's strong threshold.)
+        // (Recording the raw score instead would make the gate a no-op and let
+        // junk candidates pass the accumulator's strong threshold.)
         int32_t belt_mean = 0;
         const int32_t belt_score =
             tones_sync_excess(snap, col0, drift, num_bins, &belt_mean);
@@ -1712,7 +1664,7 @@ static bool stability_check(const wspr_snapshot_t* snap, const wspr_message_t* p
                 const int tone = wspr_sync_vector[n] + 2 * i;
                 const int adjacent = tone + delta;
                 const unsigned side = adjacent < 0 ? snap->neighbor[n][0]
-                    : (adjacent > 3 ? snap->neighbor[n][1] : snap->tones[n][adjacent]);
+                                                   : (adjacent > 3 ? snap->neighbor[n][1] : snap->tones[n][adjacent]);
                 const unsigned value = (7u * snap->tones[n][tone] + side) >> 3;
                 pairs[n][i] = (uint8_t)value;
                 sum += (int)value;
