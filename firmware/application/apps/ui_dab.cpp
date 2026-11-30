@@ -109,6 +109,9 @@ DabView::DabView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_dab);
     image_log_ = image_load_record("dab");
+    /* run_image() no longer halts on a failed load on PRALINE, it reports it.
+     * Every message to a dead M4 would end in a "BB Msg Timeout" guru. */
+    image_ok_ = baseband::last_image_load_status() == baseband::ImageLoadStatus::ok;
 
     /* Unset, the codec keeps the previous app's rate. 48 kHz is the 24 kHz
      * AAC core doubled by dab::AudioRing. Set before start(), which unmutes. */
@@ -155,11 +158,29 @@ DabView::DabView(NavigationView& nav)
 
     check_log.on_select = [this](Checkbox&, bool v) { this->set_logging(v); };
 
+    /* Tuned by hand: another multiplex, or none, so the list is not this one's. */
+    field_frequency.updated = [this](rf::Frequency) {
+        if (tuning_block_)
+            return;
+        database_.clear();
+        parser_.reset_counters();
+        search_frames_ = 0;
+        stop_audio();
+        pending_sid_ = 0;
+        refresh();
+    };
+
     set_logging(logging_);
     check_log.set_value(logging_);
 
     if (logger_ && !image_log_.empty())
         logger_->write_raw(image_log_);
+
+    if (!image_ok_) {
+        set_message("DAB baseband did not start");
+        refresh();
+        return;
+    }
 
     /* DAB mode I's native rate. The passband sits a quarter rate off centre;
      * the wide LPF opens the analogue filter to fit it. */
@@ -176,8 +197,10 @@ DabView::DabView(NavigationView& nav)
     int32_t start = block_value(block_name_.c_str());
     if (start < 0)
         start = block_value("11C");
+    /* Always tune, also when the block is the first option (5A), which
+     * set_by_value() would leave without calling on_change. Values are indices. */
     if (start >= 0)
-        field_block.set_by_value(start);
+        field_block.set_selected_index(static_cast<size_t>(start), true);
 
     refresh();
 }
@@ -186,7 +209,10 @@ DabView::~DabView() {
     audio::output::stop();
     receiver_model.disable();
     receiver_model.set_wide_lpf_enabled(false);
-    baseband::shutdown();
+    if (image_ok_)
+        baseband::shutdown();
+    else
+        baseband::abandon_image();
 }
 
 void DabView::focus() {
@@ -216,6 +242,9 @@ void DabView::tune_block(size_t table_index) {
     pending_sid_ = station_sid_;
 
     receiver_model.set_target_frequency(block->frequency_hz);
+    tuning_block_ = true;
+    field_frequency.set_value(block->frequency_hz);
+    tuning_block_ = false;
 
     if (logger_)
         logger_->write_raw("B," + std::string(block->name) + "," + to_string_dec_uint(block->frequency_hz) + "," +
@@ -259,6 +288,8 @@ void DabView::on_fib(const uint8_t* fib, bool crc_ok) {
         stop_audio();
         database_.clear();
         search_frames_ = 0;
+        /* Play the same station again once the new layout is in. */
+        pending_sid_ = station_sid_;
     }
 }
 
@@ -349,7 +380,8 @@ void DabView::stop_audio() {
     xpad_.reset();
     dls_.reset();
     set_message("");
-    baseband::set_dab_subchannel(0, 0, 0, false, false);
+    if (image_ok_)
+        baseband::set_dab_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::select_service(size_t index) {
@@ -418,6 +450,8 @@ void DabView::engage_target() {
     if (message_ == "tuning..." || message_ == "signal lost, retrying")
         set_message("");
     silent_frames_ = 0;
+    if (!image_ok_)
+        return;
     baseband::set_dab_subchannel(target_.start_cu, target_.size_cu, target_.level,
                                  target_.option_b, target_.dab_plus,
                                  static_cast<uint32_t>(receiver_model.target_frequency()));
@@ -429,7 +463,8 @@ void DabView::release_target() {
     xpad_.reset();
     dls_.reset();
     set_message("signal lost, retrying");
-    baseband::set_dab_subchannel(0, 0, 0, false, false);
+    if (image_ok_)
+        baseband::set_dab_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {

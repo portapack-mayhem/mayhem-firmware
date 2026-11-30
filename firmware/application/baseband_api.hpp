@@ -158,6 +158,10 @@ uint32_t last_image_ready_ms();
 const char* last_image_panic();
 /* How far the M4 got, as an M4BootStage. Zero means it never executed. */
 uint32_t last_image_boot_stage();
+/* For an image that never reached its event loop: shutdown() would wait for
+ * an answer that never comes. Forget it instead; the next run_image() resets
+ * the M4 anyway. */
+void abandon_image();
 #endif
 
 void shutdown();

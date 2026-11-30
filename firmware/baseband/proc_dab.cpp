@@ -149,6 +149,11 @@ DabProcessor::~DabProcessor() {
 void DabProcessor::execute(const buffer_c8_t& buffer) {
     const uint32_t started = cycle_count();
     exec_tags_ = 0;
+    if (pending_config_valid_) {
+        pending_config_valid_ = false;
+        const PendingConfig config = pending_config_;
+        apply_configure(config);
+    }
     /* The clamp skipped these transfers just before this buffer. */
     {
         const uint32_t dropped = shared_memory.m4_transfers_dropped;
@@ -215,11 +220,30 @@ void DabProcessor::execute(const buffer_c8_t& buffer) {
     }
 }
 
+/* Runs in the EventDispatcher thread, which execute() (BasebandThread, higher
+ * priority) preempts at every DMA transfer: changing the subchannel state here
+ * could be seen half done. So only latch it; execute() applies it between
+ * buffers. The flag is cleared before the copy, so execute() never reads a
+ * half-written one, and execute() cannot be preempted by this thread. */
 void DabProcessor::on_message(const Message* const message) {
     if (message->id != Message::ID::DabConfigure)
         return;
 
     const auto* config = static_cast<const DabConfigureMessage*>(message);
+    pending_config_valid_ = false;
+    __asm__ volatile("" ::: "memory");
+    pending_config_.start_cu = config->start_cu;
+    pending_config_.size_cu = config->size_cu;
+    pending_config_.protection_level = config->protection_level;
+    pending_config_.protection_option_b = config->protection_option_b;
+    pending_config_.is_dab_plus = config->is_dab_plus;
+    pending_config_.carrier_hz = config->carrier_hz;
+    __asm__ volatile("" ::: "memory");
+    pending_config_valid_ = true;
+}
+
+void DabProcessor::apply_configure(const PendingConfig& cfg) {
+    const PendingConfig* const config = &cfg;
     if (config->carrier_hz != 0)
         drift_per_hz_ = static_cast<float>(kSamplesPerFrame) / static_cast<float>(config->carrier_hz);
 
@@ -668,7 +692,16 @@ void DabProcessor::on_power_block(bool quiet) {
 
         symbol_index_ = 0;
         fic_fill_ = 0;
-        fic_rotate_ = static_cast<uint8_t>((fic_rotate_ + 1) % dab::kFicCodewordsPerFrame);
+        /* With a subchannel running, always codeword 0: it spans one symbol
+         * pair (codewords 1 and 2 span two, whose extra transforms hold fft_
+         * against the audio decode: ~10% of audio lost on air), and it holds
+         * FIB 0, where FIG 0/0 and its change flags are. Stepping every frame,
+         * as before, left the codeword to chance, as fic_duty_ cycles by four
+         * too. Without one, all four in turn for the station list. */
+        if (msc_enabled_)
+            fic_rotate_ = 0;
+        else
+            fic_rotate_ = static_cast<uint8_t>((fic_rotate_ + 1) % dab::kFicCodewordsPerFrame);
         have_reference_ = false;
         fib_errors_ = 0;
         /* Not idle_samples_: publish_status() divides the cycle measurement by
@@ -961,7 +994,9 @@ void DabProcessor::on_symbol_complete() {
     /* Before anything touches symbol_: transform_stage() corrects it in place,
      * so accumulating later would measure the residual on some symbols and the
      * absolute offset on others. Symbol 0 is skipped, as the references do. */
-    if (symbol_index_ != 0) {
+    /* Nor an erased one: symbol_ then still holds an earlier symbol, already
+     * corrected and scaled by transform_stage(). */
+    if (symbol_index_ != 0 && !erased) {
         dab::accumulate_frequency_offset(symbol_.data(), &freq_acc_re_, &freq_acc_im_);
         if (freq_acc_n_ < 0xFFFF)
             ++freq_acc_n_;
@@ -1660,14 +1695,26 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
     if (msc_superframes_ < 0xFF)
         ++msc_superframes_;
 
-    if (!aac_lc_configured_) {
+    {
         const auto& h = superframe_.header();
-        /* The decoder borrows fft_, dead between symbols and the only place
-         * with 7.7 KB to spare. */
-        aac_lc_configured_ = aac_lc_.configure(
-            h.core_sample_rate(), h.aac_channel_mode ? 2 : 1,
-            reinterpret_cast<float*>(fft_.data()),
-            (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
+        const uint32_t core_rate = h.core_sample_rate();
+        const uint8_t channels = h.aac_channel_mode ? 2 : 1;
+        /* The service may change its stream parameters, or the first header
+         * may have been a firecode false positive: follow the header. */
+        if (aac_lc_configured_ && (core_rate != aac_core_rate_ || channels != aac_channels_)) {
+            aac_lc_.reset();
+            aac_lc_configured_ = false;
+        }
+        if (!aac_lc_configured_) {
+            aac_core_rate_ = core_rate;
+            aac_channels_ = channels;
+            /* The decoder borrows fft_, dead between symbols and the only place
+             * with 7.7 KB to spare. */
+            aac_lc_configured_ = aac_lc_.configure(
+                core_rate, channels,
+                reinterpret_cast<float*>(fft_.data()),
+                (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
+        }
     }
 
     for (size_t i = 0; i < superframe_.audio_unit_count(); i++) {
@@ -1747,7 +1794,9 @@ void DabProcessor::advance_audio_decode() {
     if (!unit.crc_ok || unit.length == 0)
         return;
 
-    if (decode_audio(unit.data, unit.length) && msc_units_dec_ < 0xFF)
+    /* Without its CRC (crc_ok means length >= 3): the AAC reader must stop
+     * at the end of the audio data. */
+    if (decode_audio(unit.data, unit.length - 2) && msc_units_dec_ < 0xFF)
         ++msc_units_dec_;
 }
 

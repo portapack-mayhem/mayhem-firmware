@@ -583,20 +583,79 @@ TEST_CASE("one unresolved service blocks completeness") {
     CHECK_FALSE(db.is_complete());
 }
 
-TEST_CASE("reconfiguration flag latches until acknowledged") {
+TEST_CASE("reconfiguration is reported once the announced change has happened, and latches") {
     dab::EnsembleDatabase db;
     db.on_ensemble(0x1234, 0, false);
     CHECK_FALSE(db.reconfiguration_pending());
 
+    // Announced: the current layout is still on air for a few seconds.
     db.on_ensemble(0x1234, 1, true);
+    CHECK_FALSE(db.reconfiguration_pending());
+    db.on_ensemble(0x1234, 2, true);
+    CHECK_FALSE(db.reconfiguration_pending());
+
+    // The flags clear: the change has happened.
+    db.on_ensemble(0x1234, 3, false);
     CHECK(db.reconfiguration_pending());
 
-    // A later FIG without the flag must not clear it; only the consumer may.
-    db.on_ensemble(0x1234, 2, false);
+    // A later FIG must not clear it; only the consumer may.
+    db.on_ensemble(0x1234, 4, false);
     CHECK(db.reconfiguration_pending());
 
     db.acknowledge_reconfiguration();
     CHECK_FALSE(db.reconfiguration_pending());
+    db.on_ensemble(0x1234, 5, false);
+    CHECK_FALSE(db.reconfiguration_pending());
+}
+
+TEST_CASE("FIG 0/1 and 0/2 for the next configuration (C/N) are not taken") {
+    FibBuilder b;
+    const uint8_t sub_hi = static_cast<uint8_t>((5 << 2) | ((100 >> 8) & 0x03));
+    const uint8_t sub_lo = static_cast<uint8_t>(100 & 0xFF);
+    const uint8_t f1 = static_cast<uint8_t>(0x80 | (0 << 4) | (2 << 2) | ((96 >> 8) & 0x03));
+    const uint8_t f2 = static_cast<uint8_t>(96 & 0xFF);
+    b.add(0, {static_cast<uint8_t>(0x80 | 0x01), sub_hi, sub_lo, f1, f2});
+
+    Recorder r;
+    dab::FigParser parser;
+    REQUIRE(parser.parse_fib(b.finish(), r));
+    CHECK(r.subs.empty());
+}
+
+TEST_CASE("FIG 1/1 labels of another ensemble (OE) are not taken") {
+    FibBuilder b;
+    std::vector<uint8_t> lab = {static_cast<uint8_t>(0x08 | 0x01), 0xC0, 0xFF};
+    for (size_t i = 0; i < 16; ++i)
+        lab.push_back('A');
+    lab.push_back(0xFF);
+    lab.push_back(0xFF);
+    b.add(1, lab);
+
+    Recorder r;
+    dab::FigParser parser;
+    REQUIRE(parser.parse_fib(b.finish(), r));
+    CHECK(r.labels.empty());
+}
+
+TEST_CASE("a service moved to a subchannel not seen yet is not playable on the old one") {
+    dab::EnsembleDatabase db;
+    dab::ProtectionProfile eep{};
+    eep.kind = dab::ProtectionKind::Eep;
+    eep.level = 3;
+    db.on_subchannel(5, 100, 96, eep);
+    db.on_service_component(0xC0FF, 5, dab::ComponentKind::MscStreamAudio, dab::kAsctyAac, true);
+    db.on_label(0xC0FF, dab::LabelKind::ProgrammeService, "Radio One");
+    const dab::DabService* s = db.find_service(0xC0FF);
+    REQUIRE(s != nullptr);
+    REQUIRE(s->is_playable());
+
+    // Now on subchannel 7, whose FIG 0/1 has not arrived.
+    db.on_service_component(0xC0FF, 7, dab::ComponentKind::MscStreamAudio, dab::kAsctyAac, true);
+    CHECK_FALSE(s->is_playable());
+
+    db.on_subchannel(7, 300, 72, eep);
+    CHECK(s->is_playable());
+    CHECK(s->start_cu == 300);
 }
 
 TEST_CASE("clear resets everything") {

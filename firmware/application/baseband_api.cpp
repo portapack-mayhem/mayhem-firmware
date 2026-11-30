@@ -671,6 +671,15 @@ void run_prepared_image(const uint32_t m4_code, bool enforce_core_sync, const sp
 #endif
 }
 
+#ifdef PRALINE
+void abandon_image() {
+    rx_fs4_supported = false;
+    creg::m4txevent::disable();
+    shared_memory.application_queue.reset();
+    baseband_image_running = false;
+}
+#endif
+
 void shutdown() {
     rx_fs4_supported = false;
     if (!baseband_image_running) {
