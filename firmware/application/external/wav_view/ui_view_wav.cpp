@@ -25,6 +25,7 @@
 #include "ui_fileman.hpp"
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "radio.hpp"
 #include "string_format.hpp"
 
 using namespace portapack;
@@ -225,15 +226,6 @@ void ViewWavView::start_playback() {
 
     progressbar.set_max(reader->sample_count());
 
-    replay_thread = std::make_unique<ReplayThread>(
-        std::move(reader),
-        read_size, buffer_count,
-        &ready_signal,
-        [](uint32_t return_code) {
-            ReplayThreadDoneMessage message{return_code};
-            EventDispatcher::send_message(message);
-        });
-
     baseband::set_audiotx_config(
         1536000 / 20,     // Rate of sending progress updates
         0,                // Transmit BW = 0 = not transmitting
@@ -248,8 +240,18 @@ void ViewWavView::start_playback() {
     );
     baseband::set_sample_rate(sample_rate);
     transmitter_model.set_sampling_rate(1536000);
-
+    radio::set_baseband_rate(1536000);
+    audio::set_rate(audio::Rate::Hz_24000);
     audio::output::start();
+
+    replay_thread = std::make_unique<ReplayThread>(
+        std::move(reader),
+        read_size, buffer_count,
+        &ready_signal,
+        [](uint32_t return_code) {
+            ReplayThreadDoneMessage message{return_code};
+            EventDispatcher::send_message(message);
+        });
 }
 
 void ViewWavView::on_playback_progress(const uint32_t progress) {
@@ -309,7 +311,9 @@ ViewWavView::ViewWavView(
         };
     };
 
-    field_volume.set_value(field_volume.value());
+    auto oldvolume = field_volume.value();
+    field_volume.set_value(0);
+    field_volume.set_value(oldvolume);  // To fix volume bug on startup
 
     button_play.on_select = [this, &nav](ImageButton&) {
         if (this->is_active())

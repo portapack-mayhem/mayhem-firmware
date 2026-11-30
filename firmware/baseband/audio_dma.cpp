@@ -149,6 +149,8 @@ static volatile const gpdma::channel::LLI* tx_next_lli = nullptr;
 static volatile const gpdma::channel::LLI* rx_next_lli = nullptr;
 
 static bool single_tx_buffer = false;
+static bool tx_write_synced = false;
+static size_t tx_write_index = 0;
 static uint32_t beep_duration_downcounter = 0;
 
 static void tx_transfer_complete() {
@@ -208,6 +210,7 @@ static void enable_rx() {
 }
 
 void init_audio_out() {
+    tx_write_synced = false;
     gpdma_channel_i2s0_tx.set_handlers(tx_transfer_complete, tx_error);
     // LPC_GPDMA->SYNC |= (1 << gpdma_tx_peripheral);
     configure_tx();
@@ -228,6 +231,8 @@ void disable() {
 
 void shrink_tx_buffer(bool shrink) {
     single_tx_buffer = shrink;
+    tx_write_synced = false;
+    memset(&buffer_tx, 0, buffer_bytes);
 
     if (transfers_per_buffer == 1)
         return;
@@ -279,9 +284,21 @@ void beep_stop() {
 buffer_t tx_empty_buffer() {
     const auto next_lli = tx_next_lli;
     if (next_lli) {
+        if (single_tx_buffer) {
+            return {reinterpret_cast<sample_t*>(lli_tx_loop[0].srcaddr), transfer_samples};
+        }
         const size_t next_index = next_lli - &lli_tx_loop[0];
-        const size_t free_index = (single_tx_buffer) ? 0 : (next_index + transfers_per_buffer - 2) & transfers_mask;
-        return {reinterpret_cast<sample_t*>(lli_tx_loop[free_index].srcaddr), transfer_samples};
+        const size_t active_index = (next_index + transfers_per_buffer - 1) & transfers_mask;
+        if (!tx_write_synced) {
+            tx_write_index = (next_index + 1) & transfers_mask;
+            tx_write_synced = true;
+        } else {
+            tx_write_index = (tx_write_index + 1) & transfers_mask;
+            if (tx_write_index == active_index || tx_write_index == next_index) {
+                tx_write_index = (next_index + 1) & transfers_mask;
+            }
+        }
+        return {reinterpret_cast<sample_t*>(lli_tx_loop[tx_write_index].srcaddr), transfer_samples};
     } else {
         return {nullptr, 0};
     }

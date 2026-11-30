@@ -109,15 +109,25 @@ uint32_t ReplayThread::run() {
                 exchange.put_app(prefill_buffer);
             } else {
                 size_t blocks = config.read_size / block_size;
+                size_t used = 0;
 
                 for (size_t c = 0; c < blocks; c++) {
                     auto read_result = reader->read(&((uint8_t*)prefill_buffer->data())[c * block_size], block_size);
                     if (read_result.is_error()) {
                         return READ_ERROR;
                     }
+                    used += read_result.value();
+                    if (read_result.value() < block_size) {
+                        break;
+                    }
                 }
 
-                prefill_buffer->set_size(config.read_size);
+                if (used == 0) {
+                    exchange.put_app(prefill_buffer);
+                    break;
+                }
+
+                prefill_buffer->set_size(used);
 
                 exchange.put(prefill_buffer);
             }
@@ -135,11 +145,21 @@ uint32_t ReplayThread::run() {
                 return READ_ERROR;
             } else {
                 if (read_result.value() == 0) {
+                    exchange.put_app(buffer);
+                    // Wait for all queued buffers to be consumed by baseband and drained through DMA.
+                    while (config.fifo_buffers_empty->len() < config.buffer_count) {
+                        if (chThdShouldTerminate()) return TERMINATED;
+                        chThdSleepMilliseconds(1);
+                    }
+                    for (uint32_t elapsed = 0; elapsed < 6; ++elapsed) {
+                        if (chThdShouldTerminate()) return TERMINATED;
+                        chThdSleepMilliseconds(1);
+                    }
                     return END_OF_FILE;
                 }
             }
 
-            buffer->set_size(buffer->capacity());
+            buffer->set_size(read_result.value());
 
             exchange.put(buffer);
         }
