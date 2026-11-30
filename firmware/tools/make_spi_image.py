@@ -38,7 +38,7 @@ from pathlib import Path
 usage_message = """
 PortaPack SPI flash image generator
 
-Usage: <command> <application_path> <baseband_path> <output_path> <spi_size> <application_elf> <cmake readelf path>
+Usage: <command> [-v|--verbose] <application_path> <baseband_path> <output_path> <spi_size> <application_elf> <cmake readelf path>
        Where paths refer to the .bin files for each component project.
        spi_size is the total size of the target flash (e.g. 1048576).
 """
@@ -88,7 +88,7 @@ def parse_memory_regions(ld_file_path):
         
     return sorted(regions, key=lambda x: x['address'])
 
-def validate_memory_regions(regions):
+def validate_memory_regions(regions, verbose=False):
     if not regions:
         return False
     
@@ -97,8 +97,9 @@ def validate_memory_regions(regions):
     expected_size = 32 * 1024  # 32k
     issues_found = False
     
-    print("\n")
-    print(f"checking {len(regions)} external apps address memory regions")
+    if verbose:
+        print("\n")
+        print(f"checking {len(regions)} external apps address memory regions")
     
     if regions[0]['address'] != expected_base:
         print(f"WARNING: external app first region should start at {hex(expected_base)}, but starts at {hex(regions[0]['address'])}")
@@ -170,33 +171,40 @@ def get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(path):
 
 #^^^^^^^^gcc version check from elf file^^^^^^^^
 
-if len(sys.argv) != 7:
+args = sys.argv[1:]
+verbose = False
+if args and args[0] in ("-v", "--verbose"):
+    verbose = True
+    args = args[1:]
+
+if len(args) != 6:
     print(usage_message)
     sys.exit(-1)
 
-application_image = read_image(sys.argv[1])
-baseband_image = read_image(sys.argv[2])
-output_path = sys.argv[3]
-spi_size = int(sys.argv[4], 0)
-application_elf = sys.argv[5]
-cmake_readelf = sys.argv[6]
+application_image = read_image(args[0])
+baseband_image = read_image(args[1])
+output_path = args[2]
+spi_size = int(args[3], 0)
+application_elf = args[4]
+cmake_readelf = args[5]
 
 # End of the external app regions of the tier being built, read from the
 # external.ld that the build copied next to application.elf.
 application_binary_dir = os.path.dirname(os.path.abspath(application_elf))
 external_apps_address_end = read_external_apps_address_end(application_binary_dir)
 
-print("\ncheck gcc versions from all elf target\n")
-application_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(sys.argv[1])
-baseband_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(sys.argv[2])
+if verbose:
+    print("\ncheck gcc versions from all elf target\n")
+    application_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(args[0])
+    baseband_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(args[1])
 
-for itap in application_gcc_versions:
-    print(itap)
+    for itap in application_gcc_versions:
+        print(itap)
 
-for itbb in baseband_gcc_versions:
-    print(itbb)
+    for itbb in baseband_gcc_versions:
+        print(itbb)
 
-print("\n")
+    print("\n")
 
 ########external app linker script address check worker########
 
@@ -208,8 +216,9 @@ try:
     if not regions:
         print("some issue causing that we can't see external app's linker script's address list, pass")
     
-    if validate_memory_regions(regions):
-        print("external app addr seems correct, pass")
+    if validate_memory_regions(regions, verbose=verbose):
+        if verbose:
+            print("external app addr seems correct, pass")
     else:
         print("\nWARNING: It seems you are having incorrect external app addresses.")
     
@@ -315,7 +324,8 @@ if not os.path.exists(flash_py_path):
         
     # cp
     import shutil
-    print(f"\ncopy {source_file} to {flash_py_path}\n")
+    if verbose:
+        print(f"\ncopy {source_file} to {flash_py_path}\n")
     shutil.copy2(source_file, flash_py_path)
 
 
