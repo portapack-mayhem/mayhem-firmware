@@ -220,11 +220,13 @@ target_link_libraries(${PROJECT_NAME}.elf -Wl,-Map=${PROJECT_NAME}.map)
 # redirect std lib memory allocations
 target_link_libraries(${PROJECT_NAME}.elf "-Wl,-wrap,_malloc_r")
 target_link_libraries(${PROJECT_NAME}.elf "-Wl,-wrap,_free_r")
-target_link_libraries(${PROJECT_NAME}.elf "-Wl,--print-memory-usage")
+if(VERBOSE_BUILD)
+	target_link_libraries(${PROJECT_NAME}.elf "-Wl,--print-memory-usage")
+endif()
 
 add_custom_command(
 	OUTPUT ${PROJECT_NAME}.ppmp
-	COMMAND ${CMAKE_OBJCOPY} -v -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.ppmp
+	COMMAND ${CMAKE_OBJCOPY} ${OBJCOPY_VERBOSE_FLAG} -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.ppmp
 	DEPENDS ${PROJECT_NAME}.elf
 )
 

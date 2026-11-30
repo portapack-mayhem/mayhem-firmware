@@ -36,10 +36,16 @@ PortaPack external app image creator
 This script is used in the build process and should never be run manually.
 See firmware/application/CMakeLists.txt > COMMAND ${EXPORT_EXTERNAL_APP_IMAGES}
 
-Usage: <command> <binary dir> <cmake objcopy path> <cmake readelf path> <m4 code region size> <list of external image prefixes>
+Usage: <command> [-v|--verbose] <binary dir> <cmake objcopy path> <cmake readelf path> <m4 code region size> <list of external image prefixes>
 """
 
-if len(sys.argv) < 6:
+args = sys.argv[1:]
+verbose = False
+if args and args[0] in ("-v", "--verbose"):
+	verbose = True
+	args = args[1:]
+
+if len(args) < 5:
 	print(usage_message)
 	sys.exit(-1)
 
@@ -57,11 +63,13 @@ def write_image(data, path):
 def patch_image(path, image_data, section_address, replace_address, reloc_addresses):
 	if (len(image_data) % 4) != 0:
 		#sys.exit(-1)
-		print("\n External App image file:", path, ", size not divideable by 4 :", len(image_data))
+		if verbose:
+			print("\n External App image file:", path, ", size not divideable by 4 :", len(image_data))
 		j=0
 		while (len(image_data) % 4) != 0:
 			image_data += b'\x00' ; j+=1
-		print("file size:", len(image_data)," after padded:",j, "bytes")
+		if verbose:
+			print("file size:", len(image_data)," after padded:",j, "bytes")
 
 	external_application_image = bytearray(image_data)
 	# The whole link region belongs to this app, not just the bytes it occupies:
@@ -93,18 +101,18 @@ def patch_image(path, image_data, section_address, replace_address, reloc_addres
 
 	return external_application_image
 
-binary_dir = sys.argv[1]           #/portapack-mayhem/build/firmware/application
+binary_dir = args[0]           #/portapack-mayhem/build/firmware/application
 # End of the external app regions of the tier being built, read from the
 # external.ld that the build copied into binary_dir.
 external_apps_address_end = read_external_apps_address_end(binary_dir)
 external_ld_sections = read_external_app_sections(binary_dir)
-cmake_objcopy = sys.argv[2]
-cmake_readelf = sys.argv[3]
+cmake_objcopy = args[1]
+cmake_readelf = args[2]
 
 # Size of portapack::memory::map::m4_code, from M4_CODE_SIZE in "rules.cmake".
 # An app's M0 code and the baseband image it carries both live there, so their
 # total is what has to fit. 40 KiB on the LPC4320, 64 KiB on the LPC4330.
-m4_code_size = int(sys.argv[4], 0)
+m4_code_size = int(args[3], 0)
 
 
 def check_fits(prefix, app_len, m4_len, m4_tag):
@@ -136,10 +144,11 @@ if not abs32_offsets:
 	      "with --emit-relocs for the app images to be relocated".format(application_elf))
 	sys.exit(-1)
 
-for external_image_prefix in sys.argv[5:]:
+for external_image_prefix in args[4:]:
 	section_name = external_app_section_prefix + external_image_prefix
 	if section_name not in external_ld_sections:
-		print("Skipping {}: not external in this tier (not in external.ld).".format(external_image_prefix))
+		if verbose:
+			print("Skipping {}: not external in this tier (not in external.ld).".format(external_image_prefix))
 		continue
 	if section_name not in section_addresses:
 		print("no {} section in {}".format(section_name, application_elf))
@@ -149,10 +158,16 @@ for external_image_prefix in sys.argv[5:]:
 
 	# COMMAND ${CMAKE_OBJCOPY} -v -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}_ext_pacman.bin --only-section=.external_app_pacman
 	himg = "{}/external_app_{}.himg".format(binary_dir, external_image_prefix)
-	print("Creating external application image for {}".format(external_image_prefix))
-	subprocess.run([cmake_objcopy, "-v", "-O", "binary", "{}/application.elf".format(binary_dir), himg, "--only-section=.external_app_{}".format(external_image_prefix)])
+	if verbose:
+		print("Creating external application image for {}".format(external_image_prefix))
+	objcopy_cmd = [cmake_objcopy]
+	if verbose:
+		objcopy_cmd.append("-v")
+	objcopy_cmd.extend(["-O", "binary", "{}/application.elf".format(binary_dir), himg, "--only-section=.external_app_{}".format(external_image_prefix)])
+	subprocess.run(objcopy_cmd)
 	if not os.path.exists(himg) or os.path.getsize(himg) == 0:
-		print("Skipping {}: ext may became internal.".format(external_image_prefix))
+		if verbose:
+			print("Skipping {}: ext may became internal.".format(external_image_prefix))
 		continue
 
 	external_application_image = read_image(himg)
@@ -181,10 +196,11 @@ for external_image_prefix in sys.argv[5:]:
 		write_image(external_application_image, "{}/{}.ppma".format(binary_dir, external_image_prefix))
 		continue
 
-	print(chunk_data)
 	chunk_tag = chunk_data.decode("utf-8")
-	print(chunk_tag)
-	print("{}/../baseband/{}.bin".format(binary_dir, chunk_tag))
+	if verbose:
+		print(chunk_data)
+		print(chunk_tag)
+		print("{}/../baseband/{}.bin".format(binary_dir, chunk_tag))
 	m4_image = read_image("{}/../baseband/{}.bin".format(binary_dir, chunk_tag))
 	# The loader checksums the app part and the baseband part separately, in 32-bit
 	# words, so the boundary between them (m4_app_offset) has to be word aligned.
