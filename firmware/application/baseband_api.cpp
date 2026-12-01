@@ -177,9 +177,6 @@ void set_dab_subchannel(const uint16_t start_cu, const uint16_t size_cu, const u
         is_dab_plus,
         carrier_hz};
     send_message(&message);
-
-    /* The decoder plays at 48 kHz; the codec has to be told before any audio arrives. */
-    audio::set_rate(audio::Rate::Hz_48000);
 }
 
 void set_sstvrx_phase_slant(const int16_t phase, const int16_t slant) {

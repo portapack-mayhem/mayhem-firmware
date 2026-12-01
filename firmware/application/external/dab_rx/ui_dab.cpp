@@ -116,6 +116,11 @@ DabView::DabView(NavigationView& nav)
      * the wide LPF opens the analogue filter to fit it. */
     receiver_model.set_wide_lpf_enabled(true);
     receiver_model.set_sampling_rate(2048000);
+    /* Again after settings_ loaded rx_dab.ini, which can hold the mode of the
+     * app before: an audio mode would set the codec to 24 or 12 kHz and send
+     * the baseband its configuration, SpectrumAnalysis would tune to the
+     * block's centre. */
+    receiver_model.set_modulation(ReceiverModel::Mode::Capture);
     receiver_model.enable();
 
     /* Pinned rather than restored from rx_dab.ini, so every run starts the
