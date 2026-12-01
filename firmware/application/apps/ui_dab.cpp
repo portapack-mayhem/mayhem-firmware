@@ -27,8 +27,6 @@
 #include "portapack.hpp"
 #include "portapack_persistent_memory.hpp"
 #include "string_format.hpp"
-#include "file_path.hpp"
-#include "rtc_time.hpp"
 
 #include <cstring>
 
@@ -37,28 +35,6 @@ using namespace portapack;
 namespace ui {
 
 namespace {
-
-/* The I log record for an image load. Build it right after the load: the
- * status is global and the next load overwrites it. */
-std::string image_load_record(const char* name) {
-    const char* status = "?";
-    switch (baseband::last_image_load_status()) {
-        case baseband::ImageLoadStatus::ok:
-            status = "ok";
-            break;
-        case baseband::ImageLoadStatus::ready_timeout:
-            status = "ready_timeout";
-            break;
-        case baseband::ImageLoadStatus::m4_panic:
-            status = "m4_panic";
-            break;
-    }
-
-    return "I," + std::string{name} + "," + status + "," +
-           to_string_dec_uint(baseband::last_image_ready_ms()) + ",stage" +
-           to_string_dec_uint(baseband::last_image_boot_stage()) + "," +
-           baseband::last_image_panic();
-}
 
 /* field_block's value for a block name (Band III then L-Band, end to end, as
  * tune_block() decodes it), or -1. */
@@ -108,10 +84,6 @@ Text* DabView::service_row(size_t index) {
 DabView::DabView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_dab);
-    image_log_ = image_load_record("dab");
-    /* run_image() no longer halts on a failed load on PRALINE, it reports it.
-     * Every message to a dead M4 would end in a "BB Msg Timeout" guru. */
-    image_ok_ = baseband::last_image_load_status() == baseband::ImageLoadStatus::ok;
 
     /* Unset, the codec keeps the previous app's rate. 48 kHz is the 24 kHz
      * AAC core doubled by dab::AudioRing. Set before start(), which unmutes. */
@@ -129,8 +101,7 @@ DabView::DabView(NavigationView& nav)
                   &field_block,
                   &field_service,
                   &text_dls,
-                  &text_quality,
-                  &check_log});
+                  &text_quality});
 
     for (size_t row = 0; row < kServiceRows; row++)
         add_child(service_row(row));
@@ -156,8 +127,6 @@ DabView::DabView(NavigationView& nav)
             this->select_service(static_cast<size_t>(v));
     };
 
-    check_log.on_select = [this](Checkbox&, bool v) { this->set_logging(v); };
-
     /* Tuned by hand: another multiplex, or none, so the list is not this one's. */
     field_frequency.updated = [this](rf::Frequency) {
         if (tuning_block_)
@@ -169,18 +138,6 @@ DabView::DabView(NavigationView& nav)
         pending_sid_ = 0;
         refresh();
     };
-
-    set_logging(logging_);
-    check_log.set_value(logging_);
-
-    if (logger_ && !image_log_.empty())
-        logger_->write_raw(image_log_);
-
-    if (!image_ok_) {
-        set_message("DAB baseband did not start");
-        refresh();
-        return;
-    }
 
     /* DAB mode I's native rate. The passband sits a quarter rate off centre;
      * the wide LPF opens the analogue filter to fit it. */
@@ -209,10 +166,7 @@ DabView::~DabView() {
     audio::output::stop();
     receiver_model.disable();
     receiver_model.set_wide_lpf_enabled(false);
-    if (image_ok_)
-        baseband::shutdown();
-    else
-        baseband::abandon_image();
+    baseband::shutdown();
 }
 
 void DabView::focus() {
@@ -246,39 +200,11 @@ void DabView::tune_block(size_t table_index) {
     field_frequency.set_value(block->frequency_hz);
     tuning_block_ = false;
 
-    if (logger_)
-        logger_->write_raw("B," + std::string(block->name) + "," + to_string_dec_uint(block->frequency_hz) + "," +
-                           to_string_dec_uint(receiver_model.rf_amp() ? 1 : 0) + "," + to_string_dec_uint(receiver_model.lna()) + "," +
-                           to_string_dec_uint(receiver_model.vga()) + "," + to_string_dec_uint(receiver_model.baseband_bandwidth()));
-
     refresh();
 }
 
-void DabView::on_soft(uint16_t offset, const uint8_t* data, uint8_t length) {
-    if (!logger_)
-        return;
-
-    std::string line = "C," + to_string_dec_uint(offset) + ",";
-    for (uint8_t i = 0; i < length; i++)
-        line += to_string_hex(data[i], 2);
-    logger_->write_raw(line);
-}
-
-void DabView::on_fib(const uint8_t* fib, bool crc_ok) {
-    if (crc_ok)
-        parser_.parse_fib(fib, database_);
-
-    /* For replay against a reference decoder: F records are CRC-valid, R
-     * records failed CRC (capped at 48). */
-    if (logger_ && (crc_ok || raw_fibs_logged_ < 48)) {
-        if (!crc_ok)
-            ++raw_fibs_logged_;
-
-        std::string line = crc_ok ? "F," : "R,";
-        for (size_t i = 0; i < dab::kFibBytes; i++)
-            line += to_string_hex(fib[i], 2);
-        logger_->write_raw(line);
-    }
+void DabView::on_fib(const uint8_t* fib) {
+    parser_.parse_fib(fib, database_);
 
     /* After a reconfiguration the old layout decodes to noise rather than an
      * error, so audio stops and the list is rebuilt. */
@@ -291,53 +217,6 @@ void DabView::on_fib(const uint8_t* fib, bool crc_ok) {
         /* Play the same station again once the new layout is in. */
         pending_sid_ = station_sid_;
     }
-}
-
-void DabView::set_logging(bool enabled) {
-    /* The constructor's check_log.set_value() fires on_select, which calls
-     * this again; reopening would double the header or orphan an empty log. */
-    if (enabled && logging_ && logger_)
-        return;
-
-    logging_ = enabled;
-
-    if (!enabled) {
-        logger_.reset();
-        return;
-    }
-
-    logger_ = std::make_unique<LogFile>();
-    if (logger_->append(logs_dir / u"DAB_" + to_string_timestamp(rtc_time::now()) + u".TXT").is_valid()) {
-        logger_.reset();
-        logging_ = false;
-        check_log.set_value(false);
-        return;
-    }
-
-    logger_->write_raw_no_newline("# PortaPack DAB receiver log\r\n");
-    logger_->write_raw_no_newline("# S,sync,freq_err_hz,fib_errors,cpu_percent,decoder_bytes,services,eid,symbol_kcycles,transform_kcycles,variant,null_dip_offset,null_dip_ratio,r4_milli,const_angle,guard_milli,spec_dc,spec_used,spec_unused,raw_used,raw_unused,fft_shift,fft_shift_raw,msc_angles,prs_peak,prs_shift,msc_state,decoder_counts,hdrfail_parsecalls,rszero_lfbytes\r\n");
-    logger_->write_raw_no_newline(
-        "# F,<32 bytes of a CRC-valid FIB, hex>\r\n"
-        "# R,<32 bytes of a FIB that failed CRC, hex>\r\n");
-    logger_->write_raw_no_newline(
-        "# Q,<gp_clkin>,<pll0audio>,<idivd>,<pll0audio_locked> -- raw FREQ_MON counts,\r\n"
-        "#   cycles in 480 IRC cycles; codec fs = idivd * 25000 / 256\r\n");
-    logger_->write_raw_no_newline(
-        "# B,<block>,<frequency_hz>,<rf_amp>,<lna_db>,<vga_db>,<baseband_filter_hz>\r\n"
-        "# T,<station text (DLS) as displayed>\r\n"
-        "# A,retry -- the station re-sent after reports without a decoded audio unit\r\n"
-        "# C,<offset>,<punctured FIC soft bits, int8 hex>\r\n"
-        "# I,<image>,<ok|ready_timeout|m4_panic>,<wait_ms>,"
-        "stage<0=never ran,1=reset,2=segments,3=hal,4=kernel,5=main,6=audio,7=processor,8=dispatching>,"
-        "<m4 panic>\r\n");
-
-    /* The clock actually reaching the I2S, counted by the CGU's FREQ_MON
-     * against the IRC, independent of any software path. */
-    const auto clocks = clock_manager.measure_audio_clock();
-    logger_->write_raw("Q," + to_string_dec_uint(clocks.gp_clkin) + "," +
-                       to_string_dec_uint(clocks.pll0audio) + "," +
-                       to_string_dec_uint(clocks.idivd) + "," +
-                       to_string_dec_uint(clocks.pll0audio_locked ? 1 : 0));
 }
 
 /* Data services (EPG, slideshow carousels) have 32-bit service IDs; audio
@@ -380,8 +259,7 @@ void DabView::stop_audio() {
     xpad_.reset();
     dls_.reset();
     set_message("");
-    if (image_ok_)
-        baseband::set_dab_subchannel(0, 0, 0, false, false);
+    baseband::set_dab_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::select_service(size_t index) {
@@ -450,8 +328,6 @@ void DabView::engage_target() {
     if (message_ == "tuning..." || message_ == "signal lost, retrying")
         set_message("");
     silent_frames_ = 0;
-    if (!image_ok_)
-        return;
     baseband::set_dab_subchannel(target_.start_cu, target_.size_cu, target_.level,
                                  target_.option_b, target_.dab_plus,
                                  static_cast<uint32_t>(receiver_model.target_frequency()));
@@ -463,8 +339,7 @@ void DabView::release_target() {
     xpad_.reset();
     dls_.reset();
     set_message("signal lost, retrying");
-    if (image_ok_)
-        baseband::set_dab_subchannel(0, 0, 0, false, false);
+    baseband::set_dab_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {
@@ -480,8 +355,8 @@ void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {
     }
 }
 
-void DabView::retry_if_silent(uint16_t msc_state, uint16_t decoder_counts) {
-    if (!(msc_state & 1) || !engage_.engaged() || (decoder_counts & 0xFF) != 0) {
+void DabView::retry_if_silent(uint16_t msc_state, uint8_t units_decoded) {
+    if (!(msc_state & 1) || !engage_.engaged() || units_decoded != 0) {
         silent_frames_ = 0;
         return;
     }
@@ -492,8 +367,6 @@ void DabView::retry_if_silent(uint16_t msc_state, uint16_t decoder_counts) {
     /* Restart the warm-up and the loss window with it. */
     lost_state_ = 0;
     set_message("no audio, retrying");
-    if (logger_)
-        logger_->write_raw("A,retry");
 }
 
 void DabView::on_pad(const uint8_t* data, size_t length) {
@@ -503,8 +376,6 @@ void DabView::on_pad(const uint8_t* data, size_t length) {
 void DabView::on_dls_group(const uint8_t* data, size_t length) {
     if (dls_.push_segment(data, length) && dls_.take_new_text()) {
         set_message(dls_.text());
-        if (logger_)
-            logger_->write_raw("T," + message_);
     }
 }
 
@@ -590,7 +461,7 @@ uint8_t power_db(uint32_t ratio) {
 }
 }  // namespace
 
-void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint16_t pcm_report) {
+void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry) {
     locked_ = locked;
     /* The null carries no signal, so reference over null power is (S+N)/N.
      * Smoothed over ~16 frames: a frame whose null was missed reads ~7. */
@@ -619,7 +490,6 @@ void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc
             set_message("warming up...");
         return;
     }
-    const uint8_t dry = static_cast<uint8_t>(pcm_report >> 8);
     if (warm_) {
         warm_flow_ = dry == 0 ? static_cast<uint8_t>(warm_flow_ + 1) : 0;
         if (warm_flow_ >= kWarmFlowFrames || ++warm_frames_ >= kWarmMaxFrames) {
@@ -642,53 +512,12 @@ void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc
 void DabView::on_status(const DabStatusMessage& m) {
     const bool locked = m.sync == DabStatusMessage::Sync::Locked;
     fib_error_rate_ = m.fib_errors;
-    frequency_error_hz_ = m.frequency_error_hz;
-    decoder_bytes_ = m.decoder_bytes;
-
-    /* A 96 ms frame is 19584000 cycles at 204 MHz. Near 100% the receiver
-     * cannot keep up with the samples and loses lock. */
-    constexpr uint32_t cycles_per_frame = 19584000u / 100u;
-    const uint32_t percent = m.frame_cycles / cycles_per_frame;
-    cpu_percent_ = static_cast<uint8_t>(percent > 255 ? 255 : percent);
 
     manage_engagement(locked, m.constellation_r4);
-    retry_if_silent(m.msc_state, m.decoder_counts);
-    account_quality(locked, m.null_dip_ratio, m.msc_state, m.spectrum_raw_used);
+    retry_if_silent(m.msc_state, m.units_decoded);
+    account_quality(locked, m.null_dip_ratio, m.msc_state, m.audio_dry);
     if (search_frames_ < 0xFFFF)
         ++search_frames_;
-
-    if (logger_) {
-        logger_->write_raw(
-            "S," + to_string_dec_uint(locked ? 1 : 0) +
-            "," + to_string_dec_int(frequency_error_hz_) +
-            "," + to_string_dec_uint(m.fib_errors) +
-            "," + to_string_dec_uint(cpu_percent_) +
-            "," + to_string_dec_uint(decoder_bytes_) +
-            "," + to_string_dec_uint(database_.service_count()) +
-            "," + to_string_hex(database_.ensemble_id(), 4) +
-            "," + to_string_dec_uint(m.symbol_cycles / 1000) +
-            "," + to_string_dec_uint(m.transform_cycles / 1000) +
-            "," + to_string_dec_uint(m.decode_variant) +
-            "," + to_string_dec_uint(m.null_dip_offset) +
-            "," + to_string_dec_uint(m.null_dip_ratio) +
-            "," + to_string_dec_uint(m.constellation_r4) +
-            "," + to_string_dec_int(m.const_angle) +
-            "," + to_string_dec_uint(m.guard_quality) +
-            "," + to_string_dec_uint(m.spectrum_dc) +
-            "," + to_string_dec_uint(m.spectrum_used) +
-            "," + to_string_dec_uint(m.spectrum_unused) +
-            "," + to_string_dec_uint(m.spectrum_raw_used) +
-            "," + to_string_dec_uint(m.spectrum_raw_unused) +
-            "," + to_string_dec_uint(m.fft_shifts & 0xFF) +
-            "," + to_string_dec_uint(m.fft_shifts >> 8) +
-            "," + to_string_dec_uint(m.msc_angles) +
-            "," + to_string_dec_uint(m.prs_peak) +
-            "," + to_string_dec_int(m.prs_shift) +
-            "," + to_string_dec_uint(m.msc_state) +
-            "," + to_string_dec_uint(m.decoder_counts) +
-            "," + to_string_dec_uint(m.header_fails) +
-            "," + to_string_dec_uint(m.assembler_shape));
-    }
 
     refresh();
 }
@@ -727,9 +556,9 @@ void DabView::refresh() {
     refresh_service_options();
 
     /* Fixed width, field by field, so nothing moves as the numbers change:
-     *   "28dB Lost:   0.3% CPU: 79%"   a station playing
-     *   "28dB Lost:   warm CPU: 79%"   picked, deinterleaver still filling
-     *   "28dB FIB:    9/12 CPU: 30%"   no station: FIBs failed of 12 */
+     *   "28dB Lost:   0.3%"   a station playing
+     *   "28dB Lost:   warm"   picked, deinterleaver still filling
+     *   "28dB FIB:    9/12"   no station: FIBs failed of 12 */
     std::string quality = locked_ ? to_string_dec_uint((snr16_ + 8) / 16, 2) + "dB " : std::string("--dB ");
     if (lost_state_ & 1) {
         if (warm_) {
@@ -747,7 +576,6 @@ void DabView::refresh() {
     } else {
         quality += "FIB:   " + to_string_dec_uint(fib_error_rate_, 2) + "/12 ";
     }
-    quality += "CPU:" + to_string_dec_uint(cpu_percent_, 3) + "%";
     text_quality.set(quality);
 
     /* Marker for the picked station, name, then "+" for DAB+ ("X" if this

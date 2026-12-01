@@ -125,6 +125,12 @@ struct Iq16 {
     int16_t q{0};
 };
 
+/* Layout matches complex8_t, the front end's own samples. */
+struct Iq8 {
+    int8_t i{0};
+    int8_t q{0};
+};
+
 /* The null symbol is the lowest-energy 2656-sample window. False if the buffer
  * is shorter or the minimum is not a convincing dip, i.e. no DAB signal. */
 bool find_null_symbol(const Iq16* samples,
@@ -137,10 +143,12 @@ bool find_null_symbol(const Iq16* samples,
  * is the normalised magnitude in thousandths: ~1000 on a whole guard, ~0 when
  * the window straddles two symbols (the angle is then noise). */
 float estimate_frequency_offset(const Iq16* symbol, uint16_t* guard_quality = nullptr);
+float estimate_frequency_offset(const Iq8* symbol, uint16_t* guard_quality = nullptr);
 
 /* Adds one symbol's guard correlation to a frame-long sum for
  * frequency_offset_from_sum(). Run on every data symbol, not the PRS. */
 void accumulate_frequency_offset(const Iq16* symbol, int32_t* real_acc, int32_t* imag_acc);
+void accumulate_frequency_offset(const Iq8* symbol, int32_t* real_acc, int32_t* imag_acc);
 
 /* Hz, from a sum over any number of symbols. */
 float frequency_offset_from_sum(int32_t real_sum, int32_t imag_sum);
@@ -158,6 +166,10 @@ class FrequencyCorrector {
 
     /* Continues the phase, so it stays coherent across symbols. */
     void apply(Iq16* samples, size_t count);
+    /* The same rotation from int8 samples into a transform input. */
+    void apply(const Iq8* samples, FftComplex* out, size_t count);
+    /* The phase apply() would leave after `count` samples it is not given. */
+    void advance(size_t count) { phase_ += static_cast<uint32_t>(phase_increment_) * static_cast<uint32_t>(count); }
 
     void reset();
 

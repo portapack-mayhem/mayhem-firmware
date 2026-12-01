@@ -34,7 +34,6 @@
 
 #include "app_settings.hpp"
 #include "file_path.hpp"
-#include "log_file.hpp"
 #include "radio_state.hpp"
 
 #include "dab/dab_si.hpp"
@@ -61,8 +60,7 @@ class DabView : public View, private dab::XpadSink {
     static constexpr size_t kServiceRows = 12;
 
     void tune_block(size_t table_index);
-    void on_fib(const uint8_t* fib, bool crc_ok);
-    void on_soft(uint16_t offset, const uint8_t* data, uint8_t length);
+    void on_fib(const uint8_t* fib);
     void on_pad(const uint8_t* data, size_t length);
     void on_status(const DabStatusMessage& m);
     void refresh();
@@ -74,11 +72,10 @@ class DabView : public View, private dab::XpadSink {
     void refuse(const char* why);
     static bool fits_image(const dab::DabService& service);
     static bool is_data_service(const dab::DabService& service);
-    void set_logging(bool enabled);
     void engage_target();
     void release_target();
     void manage_engagement(bool locked, uint16_t constellation_r4);
-    void retry_if_silent(uint16_t msc_state, uint16_t decoder_counts);
+    void retry_if_silent(uint16_t msc_state, uint8_t units_decoded);
 
     /* MOT slideshow groups are not taken: reassembly needs 32 KB of the M0's
      * 64 KB RAM, and this view cannot draw the image anyway. */
@@ -94,18 +91,15 @@ class DabView : public View, private dab::XpadSink {
     };
 
     /* Persisted: declared before settings_, which binds their addresses. */
-    bool logging_{false};
     /* By name, so a change to the band tables cannot shift it. */
     std::string block_name_{"11C"};
     /* The last station engaged, started again once a tuned block lists it. */
     uint32_t station_sid_{0};
-    std::unique_ptr<LogFile> logger_{};
 
     app_settings::SettingsManager settings_{
         "rx_dab",
         app_settings::Mode::RX,
         {
-            {"logging"sv, &logging_},
             {"block"sv, &block_name_},
             {"station"sv, &station_sid_},
         }};
@@ -117,16 +111,11 @@ class DabView : public View, private dab::XpadSink {
 
     uint8_t fib_error_rate_{0};
 
-    /* Share of a 96 ms frame the baseband used; audio decoder allocation. */
-    uint8_t cpu_percent_{0};
-    int16_t frequency_error_hz_{0};
-    uint32_t decoder_bytes_{0};
-
     /* The Rx line: null depth as an SNR and, while a station plays, the share
      * of audio concealed over the last ~10 s (the baseband's dry-transfer
      * count, 144 transfers a frame). Counting starts after 1 s of flowing audio
      * (the deinterleaver fill is not a loss) or after 15 s regardless. */
-    void account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint16_t pcm_report);
+    void account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry);
     static constexpr size_t kLostBuckets = 11;
     static constexpr uint16_t kLostBucketFrames = 10;
     static constexpr uint32_t kTransfersPerFrame = 144;
@@ -159,8 +148,6 @@ class DabView : public View, private dab::XpadSink {
     bool audio_selected_{false};
     /* A pick refused while its service was still arriving; engaged once it can play. */
     uint32_t pending_sid_{0};
-    /* False when the baseband image did not start: nothing may be sent to it. */
-    bool image_ok_{true};
     /* tune_block() setting field_frequency, not the user. */
     bool tuning_block_{false};
 
@@ -198,12 +185,6 @@ class DabView : public View, private dab::XpadSink {
     uint8_t message_hold_{0};
     static constexpr uint8_t kMessageTicksPerChar = 3;
     static constexpr uint8_t kMessageHold = 20;
-
-    /* The startup image load's log record, held as the logger opens later. */
-    std::string image_log_{};
-
-    /* At twelve FIBs a frame either kind would swamp the card, so both are capped. */
-    uint16_t raw_fibs_logged_{0};
 
     Labels labels{
         {{UI_POS_X(0), UI_POS_Y(2)}, "BLK:", Theme::getInstance()->fg_light->foreground},
@@ -300,24 +281,11 @@ class DabView : public View, private dab::XpadSink {
 
     Text* service_row(size_t index);
 
-    /* Flush with the bottom edge: the view is 19 rows and the box 24 px. */
-    Checkbox check_log{
-        {UI_POS_X(23), UI_POS_Y(19) - 24},
-        3,
-        "Log"};
-
     MessageHandlerRegistration message_handler_fib{
         Message::ID::DabFib,
         [this](Message* const p) {
             const auto message = static_cast<const DabFibMessage*>(p);
-            this->on_fib(message->payload.data(), message->crc_ok);
-        }};
-
-    MessageHandlerRegistration message_handler_soft{
-        Message::ID::DabSoft,
-        [this](Message* const p) {
-            const auto message = static_cast<const DabSoftMessage*>(p);
-            this->on_soft(message->offset, message->payload.data(), message->length);
+            this->on_fib(message->payload.data());
         }};
 
     MessageHandlerRegistration message_handler_pad{

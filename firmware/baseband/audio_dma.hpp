@@ -53,11 +53,10 @@ void beep_stop();
 audio::buffer_t tx_empty_buffer();
 audio::buffer_t rx_empty_buffer();
 
-#ifdef BASEBAND_dab_rx
 /* Let the codec pull: the transfer-complete interrupt calls `refill` for every
  * TX transfer freed since the last call, oldest first, so each is written once
- * and in order whatever the processor does. Interrupt context: keep it short;
- * nullptr turns it off. */
+ * and in order whatever the processor does. Interrupt context: keep it short.
+ * Off (nullptr) unless an image sets it; only the DAB receiver does. */
 using tx_refill_t = void (*)(sample_t* p, size_t count);
 void set_tx_refill(tx_refill_t refill);
 
@@ -75,7 +74,6 @@ constexpr size_t tx_refill_count(size_t next_index, size_t last_refilled, size_t
     const size_t behind = (tx_newest_free(next_index, mask) - last_refilled) & mask;
     return behind > 2 ? 2 : behind;
 }
-#endif
 
 } /* namespace dma */
 } /* namespace audio */
