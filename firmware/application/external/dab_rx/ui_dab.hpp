@@ -83,12 +83,14 @@ class DabView : public View, private dab::XpadSink {
 
     NavigationView& nav_;
 
-    /* A placeholder until field_block tunes a block. */
+    /* A placeholder until field_block tunes a block. Capture: tuned a
+     * quarter rate off the block like the audio modes, which the baseband
+     * expects, but without an audio demodulator touching the codec. */
     RxRadioState radio_state_{
         225648000 /* frequency */,
         1750000 /* bandwidth, the MAX2831 floor and above DAB's 1.536 MHz */,
-        dab::kSampleRate /* 2.048 Msps, DAB mode I native */
-    };
+        dab::kSampleRate /* 2.048 Msps, DAB mode I native */,
+        ReceiverModel::Mode::Capture};
 
     /* Persisted: declared before settings_, which binds their addresses. */
     /* By name, so a change to the band tables cannot shift it. */
