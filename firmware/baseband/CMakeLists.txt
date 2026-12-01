@@ -914,10 +914,6 @@ DeclareTargets(PHRS horus_rx)
 # guru.
 if(BOARD STREQUAL "PRALINE")
 
-# Packed into the firmware rather than left on the SD card: the receiver is a
-# built-in app and looks its baseband up in the flash chunk list.
-set(add_to_firmware TRUE)
-
 # -Os: the image has to fit the code bank.
 set(MODE_FLAGS "-Os")
 
@@ -932,8 +928,6 @@ set(MODE_CPPSRC
 DeclareTargets(PDAB dab_rx)
 
 set(MODE_FLAGS "-O3")
-
-set(add_to_firmware FALSE)
 
 endif()
 
