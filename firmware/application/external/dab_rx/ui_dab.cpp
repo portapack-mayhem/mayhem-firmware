@@ -79,15 +79,17 @@ DabView::DabView(NavigationView& nav)
         add_child(&service_rows_[row]);
     }
 
-    /* A value indexes Band III then L-Band end to end, as tune_block() decodes it. */
+    /* A value indexes Band III then L-Band end to end, as tune_block() decodes it.
+     * Whole option_t values: emplace_back(const char*, int) would instantiate a
+     * template the firmware lacks, and the linker places it there, not in the app. */
     OptionsField::options_t options;
     const auto band_iii = dab::band_iii_blocks();
     for (size_t i = 0; i < band_iii.count; i++)
-        options.emplace_back(band_iii.items[i].name, static_cast<int32_t>(i));
+        options.emplace_back(OptionsField::option_t{band_iii.items[i].name, static_cast<int32_t>(i)});
 
     const auto l_band = dab::l_band_blocks();
     for (size_t i = 0; i < l_band.count; i++)
-        options.emplace_back(l_band.items[i].name, static_cast<int32_t>(band_iii.count + i));
+        options.emplace_back(OptionsField::option_t{l_band.items[i].name, static_cast<int32_t>(band_iii.count + i)});
 
     field_block.set_options(std::move(options));
 
