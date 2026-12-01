@@ -175,7 +175,7 @@ void ShoppingCartLock::play_audio(const std::string& filename, bool loop) {
 
     baseband::set_sample_rate(wav_sample_rate);
     radio::set_baseband_rate(1536000);
-    audio::set_rate(audio::Rate::Hz_24000);
+    audio::set_rate(audio::Rate::Hz_48000);
     baseband::set_audiotx_config(
         wav_sample_rate,
         0.0f,

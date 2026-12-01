@@ -26,12 +26,18 @@
 #include "event_m4.hpp"
 #include "audio_dma.hpp"
 
+#include <array>
 #include <cstdint>
+
+namespace {
+// Four 64-frame stereo DMA blocks; static lifetime in M4 SRAM.
+alignas(4) std::array<audio::sample_t, 4 * AUDIO_OUTPUT_BUFFER_SIZE> audio_tx_dma_ring{};
+}  // namespace
 
 void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
     if (!configured) return;
 
-    buffer_s16_t audio_buffer{audio_data, AUDIO_OUTPUT_BUFFER_SIZE, 24000};
+    buffer_s16_t audio_buffer{audio_data, AUDIO_OUTPUT_BUFFER_SIZE, 48000};
     int16_t audio_sample_s16;
 
     // Zero-order hold (poop)
@@ -56,9 +62,9 @@ void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
             sample = audio_sample_s16 / 256;
         }
 
-        // Output to speaker too (decimate 1.536 MHz baseband to 24 kHz audio: 1536000 / 64 = 24000)
-        // One 2048-sample baseband buffer produces exactly 32 audio samples (1 DMA transfer).
-        if (!tone_key_enabled && ((i & 63) == 0)) {
+        // Output to speaker too (decimate 1.536 MHz baseband to 48 kHz audio: 1536000 / 32 = 48000)
+        // One 2048-sample baseband buffer produces exactly 64 audio samples (1 DMA transfer).
+        if (!tone_key_enabled && ((i & 31) == 0)) {
             audio_data[audio_sample_index++] = audio_sample_s16;
             if (audio_sample_index == AUDIO_OUTPUT_BUFFER_SIZE) {
                 audio_sample_index = 0;
@@ -146,7 +152,7 @@ void AudioTXProcessor::sample_rate_config(const SampleRateConfigMessage& message
 }
 
 int main() {
-    audio::dma::init_audio_out();
+    audio::dma::init_audio_out(audio_tx_dma_ring.data(), AUDIO_OUTPUT_BUFFER_SIZE);
 
     EventDispatcher event_dispatcher{std::make_unique<AudioTXProcessor>()};
     event_dispatcher.run();

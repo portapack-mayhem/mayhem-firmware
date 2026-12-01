@@ -241,7 +241,7 @@ void ViewWavView::start_playback() {
     baseband::set_sample_rate(sample_rate);
     transmitter_model.set_sampling_rate(1536000);
     radio::set_baseband_rate(1536000);
-    audio::set_rate(audio::Rate::Hz_24000);
+    audio::set_rate(audio::Rate::Hz_48000);
     audio::output::start();
 
     replay_thread = std::make_unique<ReplayThread>(

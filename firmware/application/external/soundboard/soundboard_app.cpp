@@ -138,7 +138,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
     tx_view.set_transmitting(true);
 
     if (tone_key_index == 0) {
-        audio::set_rate(audio::Rate::Hz_24000);
+        audio::set_rate(audio::Rate::Hz_48000);
         audio::output::start();
     }
 }

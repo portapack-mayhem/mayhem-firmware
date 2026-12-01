@@ -30,7 +30,7 @@
 #include "audio_output.hpp"
 #include "audio_dma.hpp"
 
-#define AUDIO_OUTPUT_BUFFER_SIZE 32
+#define AUDIO_OUTPUT_BUFFER_SIZE 64
 
 class AudioTXProcessor : public BasebandProcessor {
    public:

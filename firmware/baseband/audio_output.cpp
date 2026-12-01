@@ -44,12 +44,8 @@ void AudioOutput::configure(const iir_biquad_config_t& hpf_config, const iir_biq
 }
 
 void AudioOutput::write_unprocessed(const buffer_s16_t& audio) {
-    block_buffer_s16.feed(
-        audio,
-        [this](const buffer_s16_t& buffer) {
-            audio_present = true;
-            fill_audio_buffer(buffer, audio_present);
-        });
+    audio_present = true;
+    fill_audio_buffer(audio, audio_present);
 }
 
 void AudioOutput::apt_write(const buffer_s16_t& audio) {

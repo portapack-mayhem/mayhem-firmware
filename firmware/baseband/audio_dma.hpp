@@ -45,6 +45,9 @@ namespace dma {
 
 void init_audio_in();
 void init_audio_out();
+// Caller supplies four DMA-accessible, word-aligned blocks of 32 or 64 stereo
+// frames. Storage must remain valid until DMA is disabled.
+void init_audio_out(sample_t* storage, size_t frames_per_transfer);
 void disable();
 void shrink_tx_buffer(bool shrink);
 void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms);
