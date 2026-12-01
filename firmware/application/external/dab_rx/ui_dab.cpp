@@ -123,12 +123,6 @@ DabView::DabView(NavigationView& nav)
     receiver_model.set_modulation(ReceiverModel::Mode::Capture);
     receiver_model.enable();
 
-    /* Pinned rather than restored from rx_dab.ini, so every run starts the
-     * same; at these gains a capture decodes every FIB and audio unit. */
-    receiver_model.set_rf_amp(true);
-    receiver_model.set_lna(24);
-    receiver_model.set_vga(32);
-
     int32_t start = block_value(block_name_.c_str());
     if (start < 0)
         start = block_value("11C");
