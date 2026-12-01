@@ -456,11 +456,12 @@ set(EXTCPPSRC
 	external/horus_rx/ui_horus_rx.cpp
 	external/horus_rx/horus_v3.cpp
 
-	#dab_rx: HackRF Pro only, see below
+	#dab_rx: see the size check below
 	external/dab_rx/main.cpp
 	external/dab_rx/ui_dab.cpp
 	external/dab_rx/dab_si.cpp
 	external/dab_rx/dab_pad.cpp
+	${COMMON}/dab/dab_common.cpp
 )
 
 set(EXTAPPLIST
@@ -575,9 +576,11 @@ set(EXTAPPLIST
 )
 
 
-# DAB+ RX needs the HackRF Pro's M4 memory and its baseband is built for it alone.
+# DAB+ RX needs a 64 KB m4_code bank and 128 KB of M4 RAM, which only the
+# PRALINE memory map in rules.cmake has (dab_common.cpp is shared with its
+# baseband and stays in the firmware). Keep in step with baseband/CMakeLists.txt.
 if(NOT BOARD STREQUAL "PRALINE")
-	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp external/dab_rx/dab_si.cpp external/dab_rx/dab_pad.cpp)
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp external/dab_rx/dab_si.cpp external/dab_rx/dab_pad.cpp ${COMMON}/dab/dab_common.cpp)
 	list(REMOVE_ITEM EXTAPPLIST dab_rx)
 endif()
 

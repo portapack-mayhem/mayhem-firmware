@@ -169,7 +169,6 @@ void set_sstvrx_data(const uint8_t code, const uint8_t modulation) {
     send_message(&message);
 }
 
-#ifdef PRALINE
 void set_dab_subchannel(const uint16_t start_cu, const uint16_t size_cu, const uint8_t protection_level, const bool protection_option_b, const bool is_dab_plus, const uint32_t carrier_hz) {
     const DabConfigureMessage message{
         start_cu,
@@ -183,7 +182,6 @@ void set_dab_subchannel(const uint16_t start_cu, const uint16_t size_cu, const u
     /* The decoder plays at 48 kHz; the codec has to be told before any audio arrives. */
     audio::set_rate(audio::Rate::Hz_48000);
 }
-#endif
 
 void set_sstvrx_phase_slant(const int16_t phase, const int16_t slant) {
     const SSTVRXPhaseSlantMessage message{

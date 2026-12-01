@@ -907,11 +907,11 @@ DeclareTargets(PHRS horus_rx)
 
 ### DAB Rx
 #
-# PRALINE only: DabProcessor lives in the heap left in M4 bank 1 above .bss
-# (~104 KB), which HackRF One cannot spare. The subchannel cap
-# (dab::kMaxCodedBitsPerCif, dab_common.hpp) sizes its largest members,
-# ~2.3 KB per 512 coded bits; overrunning the heap is an M4 "Out of Memory"
-# guru.
+# External app image (dab_rx). It needs a 64 KB m4_code bank and the M4 heap
+# left in a 128 KB bank 1 (~104 KB); only the PRALINE memory map has both.
+# Keep in step with application/external/external.cmake. The subchannel cap
+# (dab::kMaxCodedBitsPerCif, dab_common.hpp) sizes DabProcessor's largest
+# members, ~2.3 KB per 512 coded bits.
 if(BOARD STREQUAL "PRALINE")
 
 # -Os: the image has to fit the code bank.
