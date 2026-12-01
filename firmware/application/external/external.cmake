@@ -446,6 +446,10 @@ set(EXTCPPSRC
 	external/horus_rx/main.cpp
 	external/horus_rx/ui_horus_rx.cpp
 	external/horus_rx/horus_v3.cpp
+
+	#dab_rx: HackRF Pro only, see below
+	external/dab_rx/main.cpp
+	external/dab_rx/ui_dab.cpp
 )
 
 set(EXTAPPLIST
@@ -554,8 +558,15 @@ set(EXTAPPLIST
 	vdl2_rx
 	subghz_chat
 	horus_rx
+	dab_rx
 )
 
+
+# DAB+ RX needs the HackRF Pro's M4 memory and its baseband is built for it alone.
+if(NOT BOARD STREQUAL "PRALINE")
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp)
+	list(REMOVE_ITEM EXTAPPLIST dab_rx)
+endif()
 
 # External apps are linked into application.elf and sorted into their own regions by
 # section name (see external_tier*.ld). GCC's interprocedural passes can give an app

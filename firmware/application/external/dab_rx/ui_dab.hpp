@@ -42,7 +42,7 @@
 #include <cstdint>
 #include <string>
 
-namespace ui {
+namespace ui::external_app::dab_rx {
 
 class DabView : public View, private dab::XpadSink {
    public:
@@ -253,6 +253,6 @@ class DabView : public View, private dab::XpadSink {
         }};
 };
 
-} /* namespace ui */
+} /* namespace ui::external_app::dab_rx */
 
 #endif /*__UI_DAB_H__*/

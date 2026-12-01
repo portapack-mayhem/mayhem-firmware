@@ -540,10 +540,9 @@ add_custom_target(
 
 add_dependencies(${PROJECT_NAME} baseband)
 
-# The DAB baseband only fits PRALINE's M4 banks, so the view is built there alone.
+# The DAB+ RX external app's library: its baseband only fits PRALINE's M4 banks.
 if(BOARD STREQUAL "PRALINE")
     target_sources(application.elf PRIVATE
-        apps/ui_dab.cpp
         ${COMMON}/dab/dab_common.cpp
         ${COMMON}/dab/dab_si.cpp
         ${COMMON}/dab/dab_pad.cpp

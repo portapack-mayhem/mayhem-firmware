@@ -32,7 +32,7 @@
 
 using namespace portapack;
 
-namespace ui {
+namespace ui::external_app::dab_rx {
 
 namespace {
 
@@ -615,4 +615,4 @@ void DabView::refresh() {
     }
 }
 
-} /* namespace ui */
+} /* namespace ui::external_app::dab_rx */
