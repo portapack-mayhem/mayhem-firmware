@@ -25,10 +25,15 @@
 #ifndef __DAB_PAD_H__
 #define __DAB_PAD_H__
 
+#include "dab/dab_common.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
-namespace dab {
+/* The app's own code: in the app's namespace, which is what the external
+ * app's linker region collects. The shared DAB definitions stay in ::dab. */
+namespace ui::external_app::dab_rx::dab {
+using namespace ::dab;
 
 /* ---- Dynamic label ---- */
 
@@ -125,6 +130,6 @@ class XpadParser {
     bool group_open_{false};
 };
 
-} /* namespace dab */
+} /* namespace ui::external_app::dab_rx::dab */
 
 #endif /*__DAB_PAD_H__*/

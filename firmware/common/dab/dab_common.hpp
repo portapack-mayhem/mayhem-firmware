@@ -67,12 +67,12 @@ constexpr size_t kCuPerCif = 864;
 constexpr size_t kBitsPerCu = 64;
 constexpr size_t kBitsPerCif = kCuPerCif * kBitsPerCu;
 
-/* The widest subchannel decoded, per CIF: 72 CU, 96 kbit/s at EEP 3-A. The
- * baseband sizes its largest buffers from these (~2.3 KB of M4 heap per 512
- * coded bits) and refuses anything wider, so the app offers nothing wider.
- * The payload cap is separate: EEP 4-A carries 3,456 bits in 72 CU. */
-constexpr size_t kMaxCodedBitsPerCif = 4608;
-constexpr size_t kMaxPayloadBitsPerCif = 2304;
+/* The widest subchannel decoded, per CIF: 84 CU, 112 kbit/s at EEP 3-A. The
+ * baseband sizes its largest buffers from these and refuses anything wider,
+ * so the app offers nothing wider. The payload cap is separate: EEP 4-A
+ * carries more payload in fewer CU. */
+constexpr size_t kMaxCodedBitsPerCif = 5376;
+constexpr size_t kMaxPayloadBitsPerCif = 2688;
 
 /* Fast Information Channel. */
 constexpr size_t kFibsPerFrame = 12;

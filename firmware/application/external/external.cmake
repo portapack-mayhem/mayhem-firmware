@@ -450,6 +450,8 @@ set(EXTCPPSRC
 	#dab_rx: HackRF Pro only, see below
 	external/dab_rx/main.cpp
 	external/dab_rx/ui_dab.cpp
+	external/dab_rx/dab_si.cpp
+	external/dab_rx/dab_pad.cpp
 )
 
 set(EXTAPPLIST
@@ -564,7 +566,7 @@ set(EXTAPPLIST
 
 # DAB+ RX needs the HackRF Pro's M4 memory and its baseband is built for it alone.
 if(NOT BOARD STREQUAL "PRALINE")
-	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp)
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp external/dab_rx/dab_si.cpp external/dab_rx/dab_pad.cpp)
 	list(REMOVE_ITEM EXTAPPLIST dab_rx)
 endif()
 

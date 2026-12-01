@@ -224,8 +224,8 @@ struct MscSchedule {
     bool valid{false};
 };
 
-/* At most two CIF symbols: two transforms a CIF and their reference are what
- * the frame budget has been measured with. */
+/* At most two CIF symbols: an 84 CU subchannel over three decodes about half
+ * its audio units on the device; the worker cannot carry the extra transform. */
 constexpr bool subchannel_placement_ok(uint16_t start_cu, uint16_t size_cu) {
     if (size_cu == 0)
         return false;

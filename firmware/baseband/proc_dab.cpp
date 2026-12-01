@@ -618,8 +618,8 @@ void DabProcessor::on_symbol_complete() {
                           symbol_index_ + 1 >= fic_first + pair_first &&
                           symbol_index_ <= fic_first + pair_last;
     /* The subchannel's symbols plus the one before each, the differential
-     * reference; never the FIC's symbols 1 to 3. */
-    const bool want_msc = msc_on_ && symbol_index_ > dab::kFicSymbols &&
+     * reference: for a subchannel from CU 0 that is the FIC's last symbol. */
+    const bool want_msc = msc_on_ && symbol_index_ >= dab::kFicSymbols &&
                           (msc_symbol_wanted(symbol_index_) || msc_symbol_wanted(symbol_index_ + 1));
     bool want_prs = false;
     if (symbol_index_ == 0 && ++prs_frame_ >= kPrsFrameDivider) {
@@ -880,6 +880,8 @@ void DabProcessor::transform_job(const Job& job) {
     const size_t index = job.index;
     const bool fic = (job.flags & kJobFic) != 0;
     const bool chained = have_reference_ && static_cast<size_t>(reference_index_) + 1 == index;
+    /* Only CIF symbols carry subchannel bits; the FIC's last can be a reference. */
+    const bool msc_data = !fic && msc_enabled_ && index > dab::kFicSymbols;
 
     size_t pair_in_cif = 0;
     if (index > dab::kFicSymbols && index < dab::kSymbolsPerFrame)
@@ -889,7 +891,7 @@ void DabProcessor::transform_job(const Job& job) {
     if (job.slot == kNoSlot) {
         /* The worker fell behind and the window was never taken: erasures,
          * and the differential chain is broken. */
-        if (!fic && msc_enabled_)
+        if (msc_data)
             accumulate_msc(pair_in_cif, nullptr);
         have_reference_ = false;
     } else {
@@ -951,9 +953,9 @@ void DabProcessor::transform_job(const Job& job) {
 
             if (fic)
                 accumulate_fic(fic_pair, soft);
-            else if (msc_enabled_)
+            else if (msc_data)
                 accumulate_msc(pair_in_cif, soft);
-        } else if (!fic && msc_enabled_) {
+        } else if (msc_data) {
             /* Its reference was not transformed: erasures, not the last CIF's bits. */
             accumulate_msc(pair_in_cif, nullptr);
         }

@@ -23,7 +23,7 @@
 #include <cstring>
 #include <cstdio>
 
-namespace dab {
+namespace ui::external_app::dab_rx::dab {
 
 /* ---- Character sets ---- */
 
@@ -241,12 +241,17 @@ const Block* find_in(const Block* table, size_t count, const char* name) {
 
 }  // namespace
 
-BlockTable band_iii_blocks() {
-    return {band_iii, sizeof(band_iii) / sizeof(band_iii[0])};
+/* Named objects, not a returned {pointer, count}: GCC builds such a constant in
+ * .rodata.cst8, which the external app's linker region does not collect, so
+ * its pointer would stay at the link address while the app moves. */
+const BlockTable& band_iii_blocks() {
+    static constexpr BlockTable table{band_iii, sizeof(band_iii) / sizeof(band_iii[0])};
+    return table;
 }
 
-BlockTable l_band_blocks() {
-    return {l_band, sizeof(l_band) / sizeof(l_band[0])};
+const BlockTable& l_band_blocks() {
+    static constexpr BlockTable table{l_band, sizeof(l_band) / sizeof(l_band[0])};
+    return table;
 }
 
 const Block* find_block(const char* name) {
@@ -814,4 +819,4 @@ bool EnsembleDatabase::is_complete() const {
     return audio_services > 0;
 }
 
-} /* namespace dab */
+} /* namespace ui::external_app::dab_rx::dab */
