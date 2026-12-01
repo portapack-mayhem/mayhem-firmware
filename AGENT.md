@@ -48,10 +48,16 @@ When generating code for this repository, you must respect these hardware and sy
 - **Flash Size** – Very small. Code must be compact and not overly complex.
 - **No HW FPU on M0** – Floating‑point operations are expensive. Prefer fixed‑point or integer math.
 - **DSP Efficiency** – All DSP routines must be highly optimized for this constrained SoC.
-- **External App Format** – New applications must follow the external‑app structure. Create a unique folder with `main` and `ui` files, and update `external.ld` and `external.cmake`. Use the correct namespace to prevent accidental inclusion in the main firmware.
+- **External App Format** – New applications must follow the external‑app structure. Create a unique folder with `main` and `ui` files, and update  `external.cmake`. Use the correct namespace to prevent accidental inclusion in the main firmware.
 - **Standard Library** – Avoid `std::` whenever possible. Use lightweight alternatives.
 - **C++ Usage** – Keep it simple. No iterators, no heavy STL containers, no complex template metaprogramming. Do not allocate large contiguous blocks.
-- **UI Development** – Always use the positioning macros from `ui.hpp`. Study similar existing apps for usage patterns; do not improvise.
+- **UI Development** – Always use the positioning macros from `ui.hpp`. Study similar existing apps for usage patterns; do not improvise. These apps are for multiple devices, with multiple resolutions. Like the PortaPack, and PortaRf.
+- **Reuse existing functions** – Don't reinvent the wheel. If you need to create a new function, first look for similar functions and add it where they belong. Avoid creating new files or classes unless the functionality is substantially different. Most important: Reuse existing code whenever possible.
+- **Fix bugs instead of reimplementing functionality** – If an existing function is not working as intended, fix it rather than creating a separate version. When making a fix, ensure it remains compatible with all existing callers.
+- **No debug / testing in prod** - It is ok to create testing parts, and debug parts. But remove them if you are ready. A final product doesn't need them. Keep the code simple.
+- **Simple code needed** - As humand read the code, and humans will maintain it, keep it as simple as you can. No need to overcomplicate things. Simplest solution is the best.
+- **Flash and ram size restrictions** - This is a heavily contrained device, so save as much firmware and ram as you can. Also try to avoid heap fragmentation. For external apps don't use static objects that uses dynamic heap allocations, because that can lead to a memory leak.
+- **Standalone apps** - If your app don't use baseband, you can use the standalone app scheme instead of external apps.
 
 ## 🛠️ Compilation
 
