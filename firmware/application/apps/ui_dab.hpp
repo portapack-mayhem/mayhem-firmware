@@ -229,57 +229,8 @@ class DabView : public View, private dab::XpadSink {
         {UI_POS_X(0), UI_POS_Y(4), UI_POS_WIDTH_REMAINING(0), 16},
         ""};
 
-    /* ui::Widget is non-copyable and non-movable, so the rows are named
-     * members rather than an array; service_row() gives indexed access. */
-    Text text_service_0{
-        {UI_POS_X(0), UI_POS_Y(5), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_1{
-        {UI_POS_X(0), UI_POS_Y(6), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_2{
-        {UI_POS_X(0), UI_POS_Y(7), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_3{
-        {UI_POS_X(0), UI_POS_Y(8), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_4{
-        {UI_POS_X(0), UI_POS_Y(9), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_5{
-        {UI_POS_X(0), UI_POS_Y(10), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_6{
-        {UI_POS_X(0), UI_POS_Y(11), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_7{
-        {UI_POS_X(0), UI_POS_Y(12), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_8{
-        {UI_POS_X(0), UI_POS_Y(13), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_9{
-        {UI_POS_X(0), UI_POS_Y(14), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_10{
-        {UI_POS_X(0), UI_POS_Y(15), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text text_service_11{
-        {UI_POS_X(0), UI_POS_Y(16), UI_POS_WIDTH_REMAINING(0), 16},
-        ""};
-
-    Text* service_row(size_t index);
+    /* Default-constructed, placed by the constructor: rows 5 to 16. */
+    std::array<Text, kServiceRows> service_rows_{};
 
     MessageHandlerRegistration message_handler_fib{
         Message::ID::DabFib,

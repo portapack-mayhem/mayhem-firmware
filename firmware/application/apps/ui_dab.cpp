@@ -52,35 +52,6 @@ int32_t block_value(const char* name) {
 
 }  // namespace
 
-Text* DabView::service_row(size_t index) {
-    switch (index) {
-        case 0:
-            return &text_service_0;
-        case 1:
-            return &text_service_1;
-        case 2:
-            return &text_service_2;
-        case 3:
-            return &text_service_3;
-        case 4:
-            return &text_service_4;
-        case 5:
-            return &text_service_5;
-        case 6:
-            return &text_service_6;
-        case 7:
-            return &text_service_7;
-        case 8:
-            return &text_service_8;
-        case 9:
-            return &text_service_9;
-        case 10:
-            return &text_service_10;
-        default:
-            return &text_service_11;
-    }
-}
-
 DabView::DabView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_dab);
@@ -103,8 +74,10 @@ DabView::DabView(NavigationView& nav)
                   &text_dls,
                   &text_quality});
 
-    for (size_t row = 0; row < kServiceRows; row++)
-        add_child(service_row(row));
+    for (size_t row = 0; row < kServiceRows; row++) {
+        service_rows_[row].set_parent_rect({UI_POS_X(0), UI_POS_Y(5 + static_cast<int>(row)), UI_POS_WIDTH_REMAINING(0), 16});
+        add_child(&service_rows_[row]);
+    }
 
     /* A value indexes Band III then L-Band end to end, as tune_block() decodes it. */
     OptionsField::options_t options;
@@ -581,7 +554,7 @@ void DabView::refresh() {
     /* Marker for the picked station, name, then "+" for DAB+ ("X" if this
      * image cannot play it) and the bit rate right-aligned at the edge:
      *   ">Station name            +  96k" */
-    const size_t columns = static_cast<size_t>(service_row(0)->parent_rect().width()) / 8;
+    const size_t columns = static_cast<size_t>(service_rows_[0].parent_rect().width()) / 8;
     constexpr size_t kTail = 6;
     const size_t name_width = columns > kTail ? columns - kTail : 0;
     /* Rows are the audio services only; `focus` is a database index and
@@ -618,7 +591,7 @@ void DabView::refresh() {
 
     for (size_t row = 0; row < kServiceRows; row++) {
         if (list_top_ + row >= count) {
-            service_row(row)->set(row < 2 ? waiting[row] : std::string());
+            service_rows_[row].set(row < 2 ? waiting[row] : std::string());
             continue;
         }
 
@@ -638,7 +611,7 @@ void DabView::refresh() {
             line += "     -";
         }
 
-        service_row(row)->set(line);
+        service_rows_[row].set(line);
     }
 }
 
