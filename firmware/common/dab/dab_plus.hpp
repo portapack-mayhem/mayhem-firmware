@@ -141,6 +141,12 @@ class SuperframeAssembler {
    public:
     /* Payload of one 24 ms logical frame, 1..kMaxLogicalFrameBytes. */
     bool configure(size_t logical_frame_bytes);
+    /* Whether configure() would take it: a whole number of RS code words. */
+    static constexpr bool accepts(size_t logical_frame_bytes) {
+        return logical_frame_bytes != 0 && logical_frame_bytes <= kMaxLogicalFrameBytes &&
+               (logical_frame_bytes * kSuperframeLogicalFrames) % kRsBlockLength == 0 &&
+               (logical_frame_bytes * kSuperframeLogicalFrames / kRsBlockLength) * kRsDataLength <= kMaxCorrectedBytes;
+    }
 
     void reset();
 

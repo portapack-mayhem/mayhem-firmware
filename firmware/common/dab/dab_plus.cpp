@@ -342,14 +342,7 @@ size_t rs_correct_superframe(const uint8_t* raw, size_t superframe_bytes, uint8_
 }
 
 bool SuperframeAssembler::configure(size_t logical_frame_bytes) {
-    if (logical_frame_bytes == 0 || logical_frame_bytes > kMaxLogicalFrameBytes)
-        return false;
-
-    const size_t superframe_bytes = logical_frame_bytes * kSuperframeLogicalFrames;
-    if ((superframe_bytes % kRsBlockLength) != 0)
-        return false;
-
-    if ((superframe_bytes / kRsBlockLength) * kRsDataLength > kMaxCorrectedBytes)
+    if (!accepts(logical_frame_bytes))
         return false;
 
     logical_frame_bytes_ = logical_frame_bytes;

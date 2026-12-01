@@ -224,16 +224,14 @@ struct MscSchedule {
     bool valid{false};
 };
 
-/* Whether proc_dab.cpp's staging (fft_/defer_stage_, finished up to two symbols
- * late) can carry it: at most two CIF symbols, the last by CIF symbol 17
- * (decode_cif()), the first from 2 (clear of the FIC's deferred finish). */
+/* At most two CIF symbols: two transforms a CIF and their reference are what
+ * the frame budget has been measured with. */
 constexpr bool subchannel_placement_ok(uint16_t start_cu, uint16_t size_cu) {
     if (size_cu == 0)
         return false;
     const uint32_t first = static_cast<uint32_t>(start_cu) * 64u / 3072u;
     const uint32_t last = (static_cast<uint32_t>(start_cu + size_cu) * 64u - 1u) / 3072u;
-    const uint32_t span = last - first + 1u;
-    return span <= 2 && last + span <= 17 && first >= 2;
+    return last - first + 1u <= 2;
 }
 
 /* CIF symbol (index - 4) % 18 holds coded bits [3072 i, 3072 (i + 1)) of its
@@ -250,8 +248,7 @@ constexpr bool frame_symbol_carries(size_t index, uint16_t start_cu, uint16_t si
     return first < sub_end && first + bits > sub_first;
 }
 
-/* One bit per frame symbol 0-95, built at configuration since the trellis
- * queries it every DMA buffer. */
+/* One bit per frame symbol 0-95, built at configuration. */
 struct FrameSymbolMask {
     uint32_t w[3]{};
 
@@ -264,18 +261,6 @@ inline FrameSymbolMask subchannel_symbols(uint16_t start_cu, uint16_t size_cu) {
     for (size_t s = 0; s < kSymbolsPerFrame; ++s)
         if (frame_symbol_carries(s, start_cu, size_cu))
             m.set(s);
-    return m;
-}
-
-/* Symbols the MSC trellis keeps out of: a transform runs when a symbol or the
- * next is wanted, so one either side of each wanted one, two after if deferred. */
-inline FrameSymbolMask subchannel_window(const FrameSymbolMask& wanted, bool deferred) {
-    FrameSymbolMask m{};
-    for (size_t s = 0; s < 96; ++s) {
-        if (wanted.test(s) || wanted.test(s + 1) || wanted.test(s + 2) || (s > 0 && wanted.test(s - 1)) ||
-            (deferred && s > 1 && wanted.test(s - 2)))
-            m.set(s);
-    }
     return m;
 }
 

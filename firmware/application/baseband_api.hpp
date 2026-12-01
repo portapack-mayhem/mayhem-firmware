@@ -146,29 +146,6 @@ bool is_image_running();
 bool supports_rx_fs4();
 void set_rx_fs4_direction(RxFs4Direction direction);
 void run_image(const portapack::spi_flash::image_tag_t image_tag, bool enforce_core_sync = true);
-
-#ifdef PRALINE
-/* How the last image load ended: an image that never reaches its event loop
- * either faulted before getting there or never started at all. */
-enum class ImageLoadStatus : uint8_t {
-    ok = 0,
-    ready_timeout = 1,  // no panic, no readiness: the M4 never ran or hung
-    m4_panic = 2,       // the M4 ran and faulted; see last_image_panic()
-};
-
-ImageLoadStatus last_image_load_status();
-/* Milliseconds spent waiting for readiness, whether or not it arrived. */
-uint32_t last_image_ready_ms();
-/* The M4's panic message when the status is m4_panic, otherwise empty. */
-const char* last_image_panic();
-/* How far the M4 got, as an M4BootStage. Zero means it never executed. */
-uint32_t last_image_boot_stage();
-/* For an image that never reached its event loop: shutdown() would wait for
- * an answer that never comes. Forget it instead; the next run_image() resets
- * the M4 anyway. */
-void abandon_image();
-#endif
-
 void shutdown();
 
 void spectrum_streaming_start();

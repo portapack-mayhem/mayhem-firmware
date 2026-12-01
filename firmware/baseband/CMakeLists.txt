@@ -306,21 +306,6 @@ include(${RULESPATH}/rules.cmake)
 add_library(${PROJECT_NAME} OBJECT ${CSRC} ${CPPSRC} ${ASMSRC})
 include_directories(. ${INCDIR})
 
-# The shared objects DeclareTargets links; the DAB image swaps in its own copy.
-set(SHARED_OBJECTS baseband_shared)
-
-if(BOARD STREQUAL "PRALINE")
-    # MODE_FLAGS and DeclareTargets' BASEBAND_dab_rx reach only the image's own
-    # sources, never baseband_dma.cpp and the rest of CPPSRC. The DAB image
-    # links this copy, built with its ring and BASEBAND_dab_rx, which gates
-    # everything in the shared sources that only the DAB image runs.
-    # The ring is 2^14 samples (8 ms) in 2^5 transfers of 512 samples, which
-    # also sizes stage_. MODE_FLAGS below must match.
-    set(BASEBAND_SHARED_DAB_FLAGS "-DBASEBAND_dab_rx -DBASEBAND_BUFFER_LOG2N=14 -DBASEBAND_TRANSFERS_LOG2N=5")
-    add_library(baseband_shared_dab OBJECT ${CSRC} ${CPPSRC} ${ASMSRC})
-    set_target_properties(baseband_shared_dab PROPERTIES COMPILE_FLAGS "${BASEBAND_SHARED_DAB_FLAGS}")
-endif()
-
 #######################################################################
 
 set(BASEBAND_IMAGES)
@@ -332,7 +317,7 @@ macro(DeclareTargets chunk_tag name)
 
 	include(${RULESPATH}/rules.cmake)
 	set_source_files_properties(${MODE_CPPSRC} PROPERTIES COMPILE_FLAGS "${MODE_FLAGS}")
-	set(shared_objects $<TARGET_OBJECTS:${SHARED_OBJECTS}>)
+	set(shared_objects $<TARGET_OBJECTS:baseband_shared>)
 	if(NOT "${ARGN}" STREQUAL "")
 		set(shared_objects "${ARGN}")
 	endif()
@@ -933,9 +918,8 @@ if(BOARD STREQUAL "PRALINE")
 # built-in app and looks its baseband up in the flash chunk list.
 set(add_to_firmware TRUE)
 
-# -Os: at -O3 the trellis is faster and the receiver stops locking. The ring
-# as in BASEBAND_SHARED_DAB_FLAGS.
-set(MODE_FLAGS "-Os -DBASEBAND_BUFFER_LOG2N=14 -DBASEBAND_TRANSFERS_LOG2N=5")
+# -Os: the image has to fit the code bank.
+set(MODE_FLAGS "-Os")
 
 set(MODE_CPPSRC
 	proc_dab.cpp
@@ -945,12 +929,8 @@ set(MODE_CPPSRC
 	${COMMON}/dab/dab_plus.cpp
 	${COMMON}/dab/dab_aac.cpp
 )
-set(SHARED_OBJECTS baseband_shared_dab)
 DeclareTargets(PDAB dab_rx)
-target_link_libraries(${PROJECT_NAME}.elf -Wl,--script=${CMAKE_CURRENT_SOURCE_DIR}/dab_ram2.ld)
-set_property(TARGET ${PROJECT_NAME}.elf APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/dab_ram2.ld)
 
-set(SHARED_OBJECTS baseband_shared)
 set(MODE_FLAGS "-O3")
 
 set(add_to_firmware FALSE)

@@ -615,7 +615,10 @@ bool find_null_symbol(const Iq16* samples,
     return confidence_ratio >= 150;
 }
 
-float estimate_frequency_offset(const Iq16* symbol, uint16_t* guard_quality) {
+namespace {
+
+template <typename Sample>
+float estimate_frequency_offset_t(const Sample* symbol, uint16_t* guard_quality) {
     if (guard_quality != nullptr)
         *guard_quality = 0;
     if (symbol == nullptr)
@@ -627,8 +630,8 @@ float estimate_frequency_offset(const Iq16* symbol, uint16_t* guard_quality) {
     float energy_sum = 0.0f;
 
     for (size_t n = 0; n < kGuardSamples; ++n) {
-        const Iq16& a = symbol[n];
-        const Iq16& b = symbol[n + kFftSize];
+        const Sample& a = symbol[n];
+        const Sample& b = symbol[n + kFftSize];
 
         /* b * conj(a) */
         real_sum += static_cast<float>(b.i) * a.i + static_cast<float>(b.q) * a.q;
@@ -652,15 +655,16 @@ float estimate_frequency_offset(const Iq16* symbol, uint16_t* guard_quality) {
     return phase / (kTwoPi * kUsefulSymbolSeconds);
 }
 
-void accumulate_frequency_offset(const Iq16* symbol, int32_t* real_acc, int32_t* imag_acc) {
+template <typename Sample>
+void accumulate_frequency_offset_t(const Sample* symbol, int32_t* real_acc, int32_t* imag_acc) {
     if (symbol == nullptr || real_acc == nullptr || imag_acc == nullptr)
         return;
 
     int32_t re = 0;
     int32_t im = 0;
     for (size_t n = 0; n < kGuardSamples; ++n) {
-        const Iq16& a = symbol[n];
-        const Iq16& b = symbol[n + kFftSize];
+        const Sample& a = symbol[n];
+        const Sample& b = symbol[n + kFftSize];
         /* b * conj(a) */
         re += static_cast<int32_t>(b.i) * a.i + static_cast<int32_t>(b.q) * a.q;
         im += static_cast<int32_t>(b.q) * a.i - static_cast<int32_t>(b.i) * a.q;
@@ -670,6 +674,24 @@ void accumulate_frequency_offset(const Iq16* symbol, int32_t* real_acc, int32_t*
      * >> 6 leaves 254k, so 76 symbols cannot overflow. */
     *real_acc += re >> 6;
     *imag_acc += im >> 6;
+}
+
+}  // namespace
+
+float estimate_frequency_offset(const Iq16* symbol, uint16_t* guard_quality) {
+    return estimate_frequency_offset_t(symbol, guard_quality);
+}
+
+float estimate_frequency_offset(const Iq8* symbol, uint16_t* guard_quality) {
+    return estimate_frequency_offset_t(symbol, guard_quality);
+}
+
+void accumulate_frequency_offset(const Iq16* symbol, int32_t* real_acc, int32_t* imag_acc) {
+    accumulate_frequency_offset_t(symbol, real_acc, imag_acc);
+}
+
+void accumulate_frequency_offset(const Iq8* symbol, int32_t* real_acc, int32_t* imag_acc) {
+    accumulate_frequency_offset_t(symbol, real_acc, imag_acc);
 }
 
 float frequency_offset_from_sum(int32_t real_sum, int32_t imag_sum) {
@@ -774,6 +796,53 @@ void FrequencyCorrector::apply(Iq16* samples, size_t count) {
         /* A rotation can exceed either input component: saturate, not wrap. */
         samples[n].i = saturate16((i * cos_v - q * sin_v) >> 7);
         samples[n].q = saturate16((i * sin_v + q * cos_v) >> 7);
+
+        phase_ += static_cast<uint32_t>(phase_increment_);
+    }
+#endif
+}
+
+/* apply() on the samples widened to Iq16, written to `out` instead of in place:
+ * the same word goes through the same arithmetic, so the result is identical. */
+void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count) {
+    if (samples == nullptr || out == nullptr)
+        return;
+    if (phase_increment_ == 0 && boost_ == 0) {
+        for (size_t n = 0; n < count; n++) {
+            out[n].re = samples[n].i;
+            out[n].im = samples[n].q;
+        }
+        return;
+    }
+
+#if defined(__ARM_FEATURE_SIMD32)
+    if (g_packed_twiddle_boost != boost_)
+        build_packed_twiddle(boost_);
+    for (size_t n = 0; n < count; n++) {
+        const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
+        const int32_t tw = g_packed_twiddle[index];
+        const uint32_t sample = static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].i))) |
+                                (static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].q))) << 16);
+
+        const int32_t re = dsp_smusd(sample, static_cast<uint32_t>(tw));
+        const int32_t im = dsp_smuadx(sample, static_cast<uint32_t>(tw));
+
+        out[n].re = saturate16(re >> 7);
+        out[n].im = saturate16(im >> 7);
+
+        phase_ += static_cast<uint32_t>(phase_increment_);
+    }
+#else
+    for (size_t n = 0; n < count; n++) {
+        const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
+        const int32_t sin_v = sine_table_i8[index] * (1 << boost_);
+        const int32_t cos_v = sine_table_i8[static_cast<uint8_t>(index + 64)] * (1 << boost_);
+
+        const int32_t i = samples[n].i;
+        const int32_t q = samples[n].q;
+
+        out[n].re = saturate16((i * cos_v - q * sin_v) >> 7);
+        out[n].im = saturate16((i * sin_v + q * cos_v) >> 7);
 
         phase_ += static_cast<uint32_t>(phase_increment_);
     }

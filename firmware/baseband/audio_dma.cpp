@@ -155,7 +155,6 @@ static bool tx_write_synced = false;
 static size_t tx_write_index = 0;
 static uint32_t beep_duration_downcounter = 0;
 
-#ifdef BASEBAND_dab_rx
 static volatile tx_refill_t tx_refill = nullptr;
 static size_t tx_last_refilled = 0;
 
@@ -171,16 +170,13 @@ static void tx_refill_free_transfers(const tx_refill_t refill) {
     }
     tx_last_refilled = newest;
 }
-#endif
 
 static void tx_transfer_complete() {
     tx_next_lli = gpdma_channel_i2s0_tx.next_lli();
 
-#ifdef BASEBAND_dab_rx
     const tx_refill_t refill = tx_refill;
     if (refill && !single_tx_buffer && beep_duration_downcounter == 0)
         tx_refill_free_transfers(refill);
-#endif
 
     if (beep_duration_downcounter != 0)
         if (--beep_duration_downcounter == 0)
@@ -342,7 +338,6 @@ buffer_t tx_empty_buffer() {
     }
 }
 
-#ifdef BASEBAND_dab_rx
 void set_tx_refill(tx_refill_t refill) {
     /* Start one behind the free transfer, so the first interrupt fills it and
      * the one just freed (both idle), never one in flight. The barrier orders
@@ -354,7 +349,6 @@ void set_tx_refill(tx_refill_t refill) {
     __asm__ volatile("" ::: "memory");
     tx_refill = refill;
 }
-#endif
 
 buffer_t rx_empty_buffer() {
     const auto next_lli = rx_next_lli;
