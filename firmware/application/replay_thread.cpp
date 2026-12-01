@@ -127,6 +127,7 @@ uint32_t ReplayThread::run() {
                     break;
                 }
 
+                align_replay_buffer(prefill_buffer->data(), prefill_buffer->capacity(), used);
                 prefill_buffer->set_size(used);
 
                 exchange.put(prefill_buffer);
@@ -159,6 +160,7 @@ uint32_t ReplayThread::run() {
                 }
             }
 
+            align_replay_buffer(buffer->data(), buffer->capacity(), read_result.value());
             buffer->set_size(read_result.value());
 
             exchange.put(buffer);
