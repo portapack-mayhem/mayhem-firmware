@@ -184,12 +184,10 @@ class Message {
         SubGhzChatPacket = 125,
         HorusPacket = 126,
         HorusRxStatus = 127,
-#ifdef PRALINE
         DabConfigure = 128,
         DabFib = 129,
         DabPad = 130,
         DabStatus = 131,
-#endif
         MAX
     };
 
@@ -2340,7 +2338,6 @@ struct WMBusPacketMessage : public Message {
     uint8_t data[500] = {0};
 };
 
-#ifdef PRALINE
 /* DAB/DAB+ receiver messages. The M4 runs demodulation, FEC and the codec; the
  * M0 runs FIG parsing, the service database and the UI. Only control, FIB and
  * PAD bytes and status cross; PCM stays on the M4. Over the 2 KB queue, FIBs
@@ -2437,7 +2434,5 @@ struct DabStatusMessage : public Message {
     uint8_t units_decoded;  // audio units decoded since the last report
     uint8_t audio_dry;      // audio DMA transfers concealed since the last report
 };
-
-#endif
 
 #endif /*__MESSAGE_H__*/
