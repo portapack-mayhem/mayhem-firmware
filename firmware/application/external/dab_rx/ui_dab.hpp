@@ -36,8 +36,8 @@
 #include "file_path.hpp"
 #include "radio_state.hpp"
 
-#include "dab/dab_si.hpp"
-#include "dab/dab_pad.hpp"
+#include "dab_si.hpp"
+#include "dab_pad.hpp"
 
 #include <cstdint>
 #include <string>

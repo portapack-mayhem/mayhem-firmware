@@ -120,9 +120,10 @@ class DabProcessor : public BasebandProcessor {
 
     /* Transform windows awaiting the worker, which then demaps into them. A
      * slot is execute()'s while its count is zero and the worker's until the
-     * jobs using it bring it back. At most three are out at once (host model,
-     * also with the worker 1.4x slower), so four keep one spare. */
-    static constexpr size_t kSlots = 4;
+     * jobs using it bring it back. Three: the most a subchannel of two
+     * symbols a CIF has out at once (host model, also with the worker 1.4x
+     * slower), and what fits the heap at 84 CU. A missing one erases a symbol. */
+    static constexpr size_t kSlots = 3;
     alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_{};
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
     std::array<volatile uint8_t, kSlots> slot_refs_{};

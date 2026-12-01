@@ -21,10 +21,10 @@
 
 #include "dab_pad.hpp"
 #include "dab_si.hpp"
-#include "dab_common.hpp"
+#include "dab/dab_common.hpp"
 #include <cstring>
 
-namespace dab {
+namespace ui::external_app::dab_rx::dab {
 
 /* ---- Dynamic label ---- */
 
@@ -330,4 +330,4 @@ bool XpadParser::push_pad(const uint8_t* pad, size_t length, XpadSink& sink) {
     return used > 0;
 }
 
-} /* namespace dab */
+} /* namespace ui::external_app::dab_rx::dab */

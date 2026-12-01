@@ -540,11 +540,10 @@ add_custom_target(
 
 add_dependencies(${PROJECT_NAME} baseband)
 
-# The DAB+ RX external app's library: its baseband only fits PRALINE's M4 banks.
+# What the DAB+ RX external app shares with its baseband (tables, CRC, EEP).
+# The app and the baseband only fit PRALINE.
 if(BOARD STREQUAL "PRALINE")
     target_sources(application.elf PRIVATE
         ${COMMON}/dab/dab_common.cpp
-        ${COMMON}/dab/dab_si.cpp
-        ${COMMON}/dab/dab_pad.cpp
     )
 endif()

@@ -26,13 +26,16 @@
 #ifndef __DAB_SI_H__
 #define __DAB_SI_H__
 
-#include "dab_common.hpp"
+#include "dab/dab_common.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
-namespace dab {
+/* The app's own code: in the app's namespace, which is what the external
+ * app's linker region collects. The shared DAB definitions stay in ::dab. */
+namespace ui::external_app::dab_rx::dab {
+using namespace ::dab;
 
 /* ---- Character sets ---- */
 
@@ -62,10 +65,10 @@ struct BlockTable {
 };
 
 /* 174-240 MHz, 41 blocks including the national 10N/11N/12N. */
-BlockTable band_iii_blocks();
+const BlockTable& band_iii_blocks();
 
 /* 1452-1492 MHz, LA through LW. */
-BlockTable l_band_blocks();
+const BlockTable& l_band_blocks();
 
 /* Both bands. nullptr for an unknown or null name (cache input is unvalidated). */
 const Block* find_block(const char* name);
@@ -358,6 +361,6 @@ class Engagement {
  * acquisition starts a limit cycle, hence the holdoff. */
 constexpr Engagement::Config kEngageDefaults{30, 8, 120, 60, 64};
 
-} /* namespace dab */
+} /* namespace ui::external_app::dab_rx::dab */
 
 #endif /*__DAB_SI_H__*/
