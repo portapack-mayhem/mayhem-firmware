@@ -59,6 +59,23 @@ static_assert(1u << kStages == kFftSize, "stage count must match the transform s
 /* Load-bearing: with plain inline, -Os leaves cmul() a call (3 bl/butterfly). */
 #define DAB_FFT_INLINE inline __attribute__((always_inline))
 
+/* W^idx from W^0..W^511: each quarter turn on multiplies by -j, (re, im) ->
+ * (im, -re). Exact: the table never holds -32768. One load and a rotation,
+ * three times per group of butterflies. */
+DAB_FFT_INLINE FftComplex twiddle_value(size_t idx) {
+    const FftComplex w = kFftTwiddles[idx & (kFftSize / 4 - 1)];
+    switch ((idx / (kFftSize / 4)) & 3) {
+        case 1:
+            return FftComplex{w.im, static_cast<int16_t>(-w.re)};
+        case 2:
+            return FftComplex{static_cast<int16_t>(-w.re), static_cast<int16_t>(-w.im)};
+        case 3:
+            return FftComplex{static_cast<int16_t>(-w.im), w.re};
+        default:
+            return w;
+    }
+}
+
 #if defined(DAB_FFT_PACKED)
 DAB_FFT_INLINE uint32_t fft_load(const FftComplex* p) {
     uint32_t v;
@@ -70,11 +87,9 @@ DAB_FFT_INLINE void fft_store(FftComplex* p, uint32_t v) {
     __builtin_memcpy(static_cast<void*>(p), &v, sizeof(v));
 }
 
-/* kFftTwiddles holds W^0..W^1023, half the circle; W^(3k) reaches 1533, so
- * the rest is W^(k+1024) == -W^k. Exact: the table never holds -32768. */
 DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
-    const uint32_t w = fft_load(&kFftTwiddles[idx & (kFftSize / 2 - 1)]);
-    return (idx & (kFftSize / 2)) ? dsp_qsub16(0u, w) : w;
+    const FftComplex w = twiddle_value(idx);
+    return fft_load(&w);
 }
 
 /* (x*w) >> 15, truncating on the pack: SMUSD, SMUADX, ASR, and PKHBT's own
@@ -86,10 +101,7 @@ DAB_FFT_INLINE uint32_t cmul(uint32_t x, uint32_t w) {
 }
 #else
 DAB_FFT_INLINE FftComplex twiddle(size_t idx) {
-    const FftComplex w = kFftTwiddles[idx & (kFftSize / 2 - 1)];
-    if (idx & (kFftSize / 2))
-        return FftComplex{static_cast<int16_t>(-w.re), static_cast<int16_t>(-w.im)};
-    return w;
+    return twiddle_value(idx);
 }
 #endif
 
