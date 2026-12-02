@@ -293,6 +293,7 @@ ViewWavView::ViewWavView(
     reset_controls();
 
     button_open.on_select = [this, &nav](Button&) {
+        stop();
         auto open_view = nav.push<FileLoadView>(".WAV");
         open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
             // Can't show new dialogs in an on_changed handler, so use continuation.
