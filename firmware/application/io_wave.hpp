@@ -110,6 +110,7 @@ class WAVFileReader : public FileReader {
     virtual ~WAVFileReader() = default;
 
     bool open(const std::filesystem::path& path);
+    File::Result<File::Size> read(void* buffer, File::Size bytes) override;
     void data_seek(const uint64_t Offset);
     void rewind();
     uint32_t ms_duration();
