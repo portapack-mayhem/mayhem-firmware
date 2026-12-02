@@ -48,10 +48,12 @@ int32_t block_value(const char* name) {
         if (std::strcmp(l_band.items[i].name, name) == 0)
             return static_cast<int32_t>(band_iii.count + i);
 #else
-    const auto* blocks = dab::band_iii_compact();
-    for (size_t i = 0; i < dab::kBandIiiCount; i++)
-        if (std::strcmp(blocks[i].name, name) == 0)
+    char blk[4];
+    for (size_t i = 0; i < dab::kBandIiiCount; i++) {
+        dab::band_iii_block(i, blk);
+        if (std::strcmp(blk, name) == 0)
             return static_cast<int32_t>(i);
+    }
 #endif
     return -1;
 }
@@ -123,9 +125,11 @@ DabView::DabView(NavigationView& nav)
     for (size_t i = 0; i < l_band.count; i++)
         options.emplace_back(OptionsField::option_t{l_band.items[i].name, static_cast<int32_t>(band_iii.count + i)});
 #else
-    const auto* blocks = dab::band_iii_compact();
-    for (size_t i = 0; i < dab::kBandIiiCount; i++)
-        options.emplace_back(OptionsField::option_t{blocks[i].name, static_cast<int32_t>(i)});
+    char blk[4];
+    for (size_t i = 0; i < dab::kBandIiiCount; i++) {
+        dab::band_iii_block(i, blk);
+        options.emplace_back(OptionsField::option_t{blk, static_cast<int32_t>(i)});
+    }
 #endif
 
     field_block.set_options(std::move(options));
@@ -167,12 +171,18 @@ DabView::DabView(NavigationView& nav)
     receiver_model.enable();
 
     int32_t start = block_value(block_name_.c_str());
+#ifdef PRALINE
     if (start < 0)
         start = block_value("11C");
     /* Always tune, also when the block is the first option (5A), which
      * set_by_value() would leave without calling on_change. Values are indices. */
     if (start >= 0)
         field_block.set_selected_index(static_cast<size_t>(start), true);
+#else
+    if (start < 0)
+        start = 28;  /* 11C */
+    field_block.set_selected_index(static_cast<size_t>(start), true);
+#endif
 
     refresh();
 }
@@ -208,9 +218,9 @@ void DabView::tune_block(size_t table_index) {
 #else
     if (table_index >= dab::kBandIiiCount)
         return;
-    const auto& block = dab::band_iii_compact()[table_index];
-    const char* name = block.name;
-    const uint32_t freq_hz = block.frequency_hz();
+    char blk[4];
+    const uint32_t freq_hz = dab::band_iii_block(table_index, blk);
+    const char* name = blk;
 #endif
     block_name_ = name;
 
@@ -679,11 +689,11 @@ void DabView::refresh() {
     char* qp = locked_ ? put_uint(qbuf, (snr16_ + 8) / 16, 2) : put_str(qbuf, "--");
     qp = put_str(qp, "dB ");
     if (lost_state_ & 1) {
-        qp = put_str(qp, "Audio OK     ");
+        qp = put_str(qp, "Audio OK  ");
     } else {
-        qp = put_str(qp, "FIB: ");
+        qp = put_str(qp, "FIB:");
         qp = put_uint(qp, fib_error_rate_, 2);
-        qp = put_str(qp, "/12  ");
+        qp = put_str(qp, "/12 ");
     }
     *qp = '\0';
     text_quality.set(qbuf);
@@ -758,13 +768,13 @@ void DabView::refresh() {
     for (size_t row = 0; row < kServiceRows; row++) {
         if (list_top_ + row >= count) {
             if (count == 0 && row == 0) {
-                char* p = put_str(line, database_.has_ensemble_id() ? " Reading list... " : " Searching... ");
+                char* p = put_str(line, database_.has_ensemble_id() ? " Reading... " : " Searching... ");
                 p = put_uint(p, search_frames_ * 96u / 1000u);
                 *p++ = 's';
                 *p = '\0';
                 service_rows_[row].set(line);
             } else if (count == 0 && row == 1 && !database_.has_ensemble_id() && search_frames_ >= kAntennaHintFrames) {
-                service_rows_[row].set(" Check antenna and block");
+                service_rows_[row].set(" Check antenna");
             } else {
                 service_rows_[row].set("");
             }

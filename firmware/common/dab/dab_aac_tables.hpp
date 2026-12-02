@@ -33,7 +33,7 @@ namespace aac {
 /* Symbols for HCB 1..10 and SF fit in uint8_t (max 168); HCB 11 (max 288)
  * stores the low byte plus a 37-byte bitmask for symbols >= 256. */
 
-constexpr uint8_t kHcb1_counts[12] = {0, 1, 0, 0, 0, 8, 0, 24, 0, 24, 8, 16};
+constexpr uint8_t kHcb1_counts[12] = {11, 1, 0, 0, 0, 8, 0, 24, 0, 24, 8, 16};
 constexpr uint8_t kHcb1_symbols[81] = {
     40, 67, 13, 39, 49, 41, 37, 43, 31, 58, 22, 38, 46, 34, 42, 76,
     36, 4, 28, 64, 48, 16, 44, 70, 32, 52, 50, 10, 68, 12, 66, 14,
@@ -43,7 +43,7 @@ constexpr uint8_t kHcb1_symbols[81] = {
     78
 };
 
-constexpr uint8_t kHcb2_counts[10] = {0, 0, 0, 1, 1, 7, 24, 15, 19, 14};
+constexpr uint8_t kHcb2_counts[10] = {9, 0, 0, 1, 1, 7, 24, 15, 19, 14};
 constexpr uint8_t kHcb2_symbols[81] = {
     40, 67, 13, 41, 37, 39, 31, 43, 49, 34, 22, 46, 42, 48, 38, 12,
     58, 64, 4, 36, 70, 68, 32, 16, 50, 28, 14, 30, 10, 76, 52, 44,
@@ -53,7 +53,7 @@ constexpr uint8_t kHcb2_symbols[81] = {
     78
 };
 
-constexpr uint8_t kHcb3_counts[17] = {0, 1, 0, 0, 4, 2, 6, 3, 5, 15, 15, 8, 9, 3, 3, 5, 2};
+constexpr uint8_t kHcb3_counts[17] = {16, 1, 0, 0, 4, 2, 6, 3, 5, 15, 15, 8, 9, 3, 3, 5, 2};
 constexpr uint8_t kHcb3_symbols[81] = {
     0, 27, 1, 9, 3, 36, 4, 12, 10, 30, 13, 28, 39, 40, 31, 37,
     54, 2, 5, 63, 48, 7, 16, 45, 14, 66, 6, 21, 15, 18, 11, 57,
@@ -63,7 +63,7 @@ constexpr uint8_t kHcb3_symbols[81] = {
     62
 };
 
-constexpr uint8_t kHcb4_counts[13] = {0, 0, 0, 0, 10, 6, 0, 9, 21, 8, 14, 11, 2};
+constexpr uint8_t kHcb4_counts[13] = {12, 0, 0, 0, 10, 6, 0, 9, 21, 8, 14, 11, 2};
 constexpr uint8_t kHcb4_symbols[81] = {
     40, 13, 37, 39, 31, 27, 36, 0, 4, 30, 28, 12, 1, 10, 3, 9,
     67, 43, 49, 41, 66, 64, 48, 58, 16, 14, 42, 22, 32, 46, 38, 34,
@@ -73,7 +73,7 @@ constexpr uint8_t kHcb4_symbols[81] = {
     62
 };
 
-constexpr uint8_t kHcb5_counts[14] = {0, 1, 0, 0, 4, 4, 0, 4, 12, 12, 12, 18, 10, 4};
+constexpr uint8_t kHcb5_counts[14] = {13, 1, 0, 0, 4, 4, 0, 4, 12, 12, 12, 18, 10, 4};
 constexpr uint8_t kHcb5_symbols[81] = {
     40, 31, 49, 41, 39, 48, 32, 30, 50, 22, 42, 58, 38, 21, 59, 29,
     51, 23, 57, 33, 47, 13, 67, 37, 43, 12, 52, 68, 28, 14, 66, 46,
@@ -83,7 +83,7 @@ constexpr uint8_t kHcb5_symbols[81] = {
     0
 };
 
-constexpr uint8_t kHcb6_counts[12] = {0, 0, 0, 0, 9, 0, 16, 13, 8, 23, 8, 4};
+constexpr uint8_t kHcb6_counts[12] = {11, 0, 0, 0, 9, 0, 16, 13, 8, 23, 8, 4};
 constexpr uint8_t kHcb6_symbols[81] = {
     40, 49, 39, 41, 31, 50, 32, 48, 30, 57, 59, 23, 21, 22, 33, 58,
     47, 51, 38, 29, 42, 56, 24, 20, 60, 14, 68, 66, 34, 12, 52, 46,
@@ -93,7 +93,7 @@ constexpr uint8_t kHcb6_symbols[81] = {
     72
 };
 
-constexpr uint8_t kHcb7_counts[13] = {0, 1, 0, 2, 1, 0, 4, 5, 10, 14, 15, 8, 4};
+constexpr uint8_t kHcb7_counts[13] = {12, 1, 0, 2, 1, 0, 4, 5, 10, 14, 15, 8, 4};
 constexpr uint8_t kHcb7_symbols[64] = {
     0, 8, 1, 9, 17, 10, 16, 2, 25, 11, 18, 24, 3, 19, 26, 12,
     33, 13, 41, 27, 20, 4, 32, 34, 21, 42, 5, 49, 40, 14, 35, 29,
@@ -101,7 +101,7 @@ constexpr uint8_t kHcb7_symbols[64] = {
     52, 45, 38, 31, 56, 7, 53, 46, 60, 39, 47, 61, 62, 54, 55, 63
 };
 
-constexpr uint8_t kHcb8_counts[11] = {0, 0, 0, 1, 5, 7, 10, 14, 15, 8, 4};
+constexpr uint8_t kHcb8_counts[11] = {10, 0, 0, 1, 5, 7, 10, 14, 15, 8, 4};
 constexpr uint8_t kHcb8_symbols[64] = {
     9, 17, 8, 10, 1, 18, 0, 16, 2, 25, 11, 26, 19, 27, 33, 12,
     34, 20, 24, 3, 35, 28, 42, 41, 21, 13, 43, 29, 36, 44, 4, 37,
@@ -109,7 +109,7 @@ constexpr uint8_t kHcb8_symbols[64] = {
     59, 15, 46, 31, 54, 60, 48, 39, 6, 61, 62, 55, 47, 56, 7, 63
 };
 
-constexpr uint8_t kHcb9_counts[16] = {0, 1, 0, 2, 1, 0, 4, 3, 8, 11, 20, 31, 38, 32, 14, 4};
+constexpr uint8_t kHcb9_counts[16] = {15, 1, 0, 2, 1, 0, 4, 3, 8, 11, 20, 31, 38, 32, 14, 4};
 constexpr uint8_t kHcb9_symbols[169] = {
     0, 13, 1, 14, 27, 15, 26, 2, 40, 28, 16, 39, 3, 29, 41, 17,
     53, 30, 18, 54, 42, 4, 52, 66, 31, 19, 43, 67, 79, 55, 5, 32,
@@ -124,7 +124,7 @@ constexpr uint8_t kHcb9_symbols[169] = {
     152, 164, 153, 166, 167, 142, 154, 155, 168
 };
 
-constexpr uint8_t kHcb10_counts[13] = {0, 0, 0, 0, 3, 8, 14, 17, 25, 31, 41, 22, 8};
+constexpr uint8_t kHcb10_counts[13] = {12, 0, 0, 0, 3, 8, 14, 17, 25, 31, 41, 22, 8};
 constexpr uint8_t kHcb10_symbols[169] = {
     14, 15, 27, 28, 13, 1, 16, 41, 40, 29, 42, 26, 2, 30, 54, 17,
     53, 0, 55, 43, 39, 3, 56, 31, 67, 18, 66, 68, 44, 69, 57, 80,
@@ -139,7 +139,7 @@ constexpr uint8_t kHcb10_symbols[169] = {
     116, 165, 142, 129, 155, 167, 12, 166, 168
 };
 
-constexpr uint8_t kHcbSf_counts[20] = {0, 1, 0, 1, 3, 2, 4, 3, 5, 4, 6, 6, 6, 5, 8, 4, 7, 3, 7, 46};
+constexpr uint8_t kHcbSf_counts[20] = {19, 1, 0, 1, 3, 2, 4, 3, 5, 4, 6, 6, 6, 5, 8, 4, 7, 3, 7, 46};
 constexpr uint8_t kHcbSf_symbols[121] = {
     60, 59, 61, 58, 62, 57, 63, 56, 64, 55, 65, 66, 54, 67, 53, 68,
     52, 69, 51, 70, 50, 49, 71, 72, 48, 73, 47, 74, 46, 76, 75, 77,
@@ -151,7 +151,7 @@ constexpr uint8_t kHcbSf_symbols[121] = {
     15, 16, 18, 20, 17, 11, 12, 14, 13
 };
 
-constexpr uint8_t kHcb11_counts[13] = {0, 0, 0, 0, 2, 6, 7, 16, 59, 55, 95, 43, 6};
+constexpr uint8_t kHcb11_counts[13] = {12, 0, 0, 0, 2, 6, 7, 16, 59, 55, 95, 43, 6};
 constexpr uint8_t kHcb11_symbols[289] = {
     0, 18, 32, 17, 1, 35, 19, 36, 20, 52, 53, 34, 37, 2, 54, 69,
     21, 70, 38, 71, 55, 51, 3, 86, 87, 39, 72, 22, 88, 56, 89, 73,

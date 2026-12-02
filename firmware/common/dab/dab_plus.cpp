@@ -285,8 +285,10 @@ size_t rs_correct_with(const ReedSolomon& rs,
                        uint8_t* out,
                        bool bail) {
     uint8_t word[kRsBlockLength];
+#ifdef PRALINE
     uint8_t good = 0;
     uint8_t bad = 0;
+#endif
 
     /* Give up after kRsBailRun consecutive bad words. A wrong boundary fails
      * nearly every word, a right one on a marginal channel only some; bailing
@@ -300,13 +302,17 @@ size_t rs_correct_with(const ReedSolomon& rs,
 
         if (rs.decode(word) < 0) {
             /* Not a failed superframe: the firecode and unit CRCs decide. */
+#ifdef PRALINE
             if (bad < 0xFF)
                 ++bad;
+#endif
             if (run_bad < 0xFF)
                 ++run_bad;
             if (bail && run_bad >= kRsBailRun) {
+#ifdef PRALINE
                 g_rs_last_bad = bad;
                 g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
+#endif
                 return 0;
             }
             for (size_t j = 0; j < kRsDataLength; j++)
@@ -314,16 +320,20 @@ size_t rs_correct_with(const ReedSolomon& rs,
             continue;
         }
         run_bad = 0;
+#ifdef PRALINE
         if (good < 0xFF)
             ++good;
+#endif
 
         for (size_t j = 0; j < kRsDataLength; j++)
             out[i + j * n] = word[j];
     }
 
+#ifdef PRALINE
     g_rs_last_good = good;
     g_rs_last_bad = bad;
     g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
+#endif
 
     return n * kRsDataLength;
 }
@@ -350,21 +360,29 @@ size_t rs_correct_split(const uint8_t* head,
                         void* rs_scratch) {
     const size_t superframe_bytes = head_bytes + tail_bytes;
     if (head == nullptr || (tail_bytes != 0 && tail == nullptr) || out == nullptr) {
+#ifdef PRALINE
         g_rs_zero_why = 1;
+#endif
         return 0;
     }
     if (superframe_bytes == 0 || (superframe_bytes % kRsBlockLength) != 0) {
+#ifdef PRALINE
         g_rs_zero_why = 2;
+#endif
         return 0;
     }
 
     const size_t n = superframe_bytes / kRsBlockLength;
     const size_t corrected = n * kRsDataLength;
     if (out_capacity < corrected) {
+#ifdef PRALINE
         g_rs_zero_why = 3;
+#endif
         return 0;
     }
+#ifdef PRALINE
     g_rs_zero_why = 0;
+#endif
 
     if (rs_scratch != nullptr) {
         const ReedSolomon* const rs = new (rs_scratch) ReedSolomon();
@@ -437,8 +455,10 @@ bool SuperframeAssembler::push_logical_frame(const uint8_t* data, void* rs_scrat
 }
 
 bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void* rs_scratch) {
+#ifdef PRALINE
     if (parse_calls_ < 0xFFFF)
         ++parse_calls_;
+#endif
     const size_t head_bytes = logical_frame_bytes_ * (kSuperframeLogicalFrames - 1);
 
     /* corrected_ is about to be rewritten, and the units point into it: if
@@ -450,19 +470,27 @@ bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void*
     const size_t superframe_bytes = rs_correct_split(buffer_, head_bytes, fifth_frame, logical_frame_bytes_,
                                                      corrected_, sizeof(corrected_), !full, rs_scratch);
     if (superframe_bytes == 0) {
+#ifdef PRALINE
         if (rs_zero_ < 0xFFFF) ++rs_zero_;
+#endif
         return false;
     }
+#ifdef PRALINE
     if (rs_last_bad_words() > 0 && rs_fail_ < 0xFFFF)
         ++rs_fail_;
+#endif
 
     if (superframe_bytes < 11) {
+#ifdef PRALINE
         if (rs_zero_ < 0xFFFF) ++rs_zero_;
+#endif
         return false;
     }
     if (!firecode_ok(corrected_)) {
+#ifdef PRALINE
         if (firecode_fail_ < 0xFFFF)
             ++firecode_fail_;
+#endif
         return false;
     }
 
@@ -477,7 +505,9 @@ bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void*
 
     const size_t count = header.audio_unit_count;
     if (count == 0 || count > kMaxAudioUnits) {
+#ifdef PRALINE
         if (header_fail_ < 0xFFFF) ++header_fail_;
+#endif
         return false;
     }
 
@@ -485,7 +515,9 @@ bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void*
     const size_t address_bytes = (address_bits + 7) / 8;
     const size_t header_bytes = 3 + address_bytes;
     if (header_bytes > superframe_bytes) {
+#ifdef PRALINE
         if (header_fail_ < 0xFFFF) ++header_fail_;
+#endif
         return false;
     }
 
@@ -505,7 +537,9 @@ bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void*
 
     for (size_t i = 1; i < count; ++i) {
         if (starts[i] <= starts[i - 1] || starts[i] >= superframe_bytes) {
+#ifdef PRALINE
             if (header_fail_ < 0xFFFF) ++header_fail_;
+#endif
             return false;
         }
     }
@@ -513,7 +547,9 @@ bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void*
     for (size_t i = 0; i < count; ++i) {
         const size_t end = (i + 1 < count) ? starts[i + 1] : superframe_bytes;
         if (end <= starts[i]) {
+#ifdef PRALINE
             if (header_fail_ < 0xFFFF) ++header_fail_;
+#endif
             return false;
         }
 
