@@ -46,50 +46,47 @@ namespace ui::external_app::acars_rx {
 //
 // Minimum valid frame: 21-byte fixed header + 2 CRC bytes = 23 bytes.
 // (A zero-length payload is legal per spec; we require at least 23 bytes.)
-static constexpr std::string::size_type kAcarsCrcLen = 2;
-static constexpr std::string::size_type kAcarsHeaderLen = 21;
-static constexpr std::string::size_type kAcarsMinLen = kAcarsHeaderLen + kAcarsCrcLen;
+// Minimum frame text length (fixed header) before the CRC bytes.
+static constexpr std::string::size_type kAcarsHeaderLen = 13;
 
-// CRC-16/CCITT: poly 0x1021, init 0x0000, no reflection, no final XOR.
-// This is the variant used by ACARS (same as XMODEM CRC).
-static uint16_t acars_crc16(const std::string& data, std::string::size_type len) {
-    uint16_t crc = 0x0000;
-    for (std::string::size_type i = 0; i < len; ++i) {
-        crc ^= static_cast<uint16_t>(static_cast<uint8_t>(data[i])) << 8;
-        for (int bit = 0; bit < 8; ++bit) {
-            if (crc & 0x8000)
-                crc = static_cast<uint16_t>((crc << 1) ^ 0x1021);
-            else
-                crc = static_cast<uint16_t>(crc << 1);
-        }
-    }
+// Reflected CRC-16/CCITT (poly 0x8408), as used by ACARS. Fed over the frame
+// text and the two CRC bytes; a zero residue means the frame is good.
+static uint16_t acars_crc_update(uint16_t crc, uint8_t b) {
+    crc ^= b;
+    for (int i = 0; i < 8; ++i)
+        crc = (crc & 1) ? static_cast<uint16_t>((crc >> 1) ^ 0x8408) : static_cast<uint16_t>(crc >> 1);
     return crc;
 }
 
-AcarsDecoded acars_decode(const std::string& raw) {
+AcarsDecoded acars_decode(const std::string& raw, uint8_t crc0, uint8_t crc1) {
     AcarsDecoded result;
-    if (raw.size() < kAcarsMinLen) {
+    if (raw.size() < kAcarsHeaderLen) {
         result.txt = "ACARS message too short (" + std::to_string(raw.size()) +
-                     " bytes, need " + std::to_string(kAcarsMinLen) + ")";
+                     " bytes, need " + std::to_string(kAcarsHeaderLen) + ")";
         return result;
     }
 
-    // Verify CRC: computed over everything except the last 2 bytes,
-    // then compared against those 2 bytes (MSB first).
-    const std::string::size_type payload_len = raw.size() - kAcarsCrcLen;
-    const uint16_t computed = acars_crc16(raw, payload_len);
-    const uint16_t received = (static_cast<uint16_t>(static_cast<uint8_t>(raw[raw.size() - 2])) << 8) |
-                              static_cast<uint16_t>(static_cast<uint8_t>(raw[raw.size() - 1]));
-    result.crc_ok = (computed == received);
+    // Verify CRC over the frame text plus both received CRC bytes (residue 0).
+    uint16_t crc = 0x0000;
+    for (char c : raw)
+        crc = acars_crc_update(crc, static_cast<uint8_t>(c));
+    crc = acars_crc_update(crc, crc0);
+    crc = acars_crc_update(crc, crc1);
+    result.crc_ok = (crc == 0);
 
-    result.reg = raw.substr(1, 7);
-    result.label = raw.substr(9, 2);
-    result.block_id = raw[11];
-    result.msg_num = raw.substr(12, 3);
-    result.flight_id = raw.substr(15, 6);
-    // Payload sits between end of fixed header and the 2 trailing CRC bytes.
-    if (payload_len > kAcarsHeaderLen)
-        result.txt = raw.substr(kAcarsHeaderLen, payload_len - kAcarsHeaderLen);
+    // Strip the odd-parity bit for display of the 7-bit text fields.
+    std::string t = raw;
+    for (auto& c : t)
+        c = static_cast<char>(static_cast<uint8_t>(c) & 0x7f);
+
+    result.reg = t.substr(1, 7);
+    result.label = t.substr(9, 2);
+    result.block_id = t[11];
+    if (t.size() >= 15) result.msg_num = t.substr(12, 3);
+    if (t.size() >= 21) result.flight_id = t.substr(15, 6);
+    // Free-text payload follows the fixed header.
+    if (t.size() > kAcarsHeaderLen)
+        result.txt = t.substr(kAcarsHeaderLen);
     return result;
 }
 
@@ -154,7 +151,7 @@ void ACARSAppView::on_packet(const ACARSPacketMessage* packet) {
         console_info = to_string_datetime(datetime, HMS);
         console_info += ": ";
         std::string message{packet->message, packet->message + packet->msg_len};
-        AcarsDecoded decoded = acars_decode(message);
+        AcarsDecoded decoded = acars_decode(message, packet->crc[0], packet->crc[1]);
         console_info += acars_format(decoded);
         console.writeln(console_info);
         if (logger && logging)

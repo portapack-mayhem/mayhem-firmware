@@ -34,8 +34,8 @@
 namespace ui::external_app::acars_rx {
 
 // Decoded ACARS message fields extracted from a raw frame.
-// CRC-16/CCITT (poly 0x1021, init 0x0000) is verified against the two
-// trailing bytes of the raw frame; crc_ok reflects that result.
+// The reflected CRC-16/CCITT (poly 0x8408) is verified over the frame text
+// plus the two trailing CRC bytes (residue zero); crc_ok reflects that result.
 struct AcarsDecoded {
     bool crc_ok{false};
     std::string reg{};
@@ -46,9 +46,11 @@ struct AcarsDecoded {
     std::string txt{};
 };
 
-// Decode a raw ACARS frame: verify CRC-16/CCITT and extract fixed-offset fields.
-// Returns a partially-filled AcarsDecoded (txt error only) if the frame is too short.
-AcarsDecoded acars_decode(const std::string& raw);
+// Decode a raw ACARS frame: verify the CRC and extract fixed-offset fields.
+// 'raw' is the frame text (parity bit still set); crc0/crc1 are the two CRC
+// bytes received after it. Returns a partially-filled AcarsDecoded (txt error
+// only) if the frame is too short.
+AcarsDecoded acars_decode(const std::string& raw, uint8_t crc0, uint8_t crc1);
 
 // Format a decoded ACARS message for display or logging.
 std::string acars_format(const AcarsDecoded& msg);
