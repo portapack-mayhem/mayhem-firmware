@@ -139,6 +139,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     if (tone_key_index == 0) {
         audio::set_rate(audio::Rate::Hz_48000);
+        audio::headphone::set_volume(receiver_model.headphone_volume());
         audio::output::start();
     }
 }
