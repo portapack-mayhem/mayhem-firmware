@@ -239,8 +239,10 @@ void ViewWavView::start_playback() {
         false             // LSB
     );
     baseband::set_sample_rate(sample_rate);
+#ifndef PRALINE
     transmitter_model.set_sampling_rate(1536000);
     radio::set_baseband_rate(1536000);
+#endif
     audio::set_rate(audio::Rate::Hz_48000);
     audio::output::start();
 
@@ -268,6 +270,10 @@ ViewWavView::ViewWavView(
     waveform.set_data((int16_t*)waveform_buffer.data());
     for (auto& v : waveform_buffer) v = 0;
     for (auto& v : amplitude_buffer) v = 0;
+#ifdef PRALINE
+    // Establish AudioTX's digital TX timing before streaming; leave analog RF disabled.
+    clock_manager.set_sampling_frequency(1536000, true);
+#endif
     baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
     wav_reader = std::make_unique<WAVFileReader>();
 
