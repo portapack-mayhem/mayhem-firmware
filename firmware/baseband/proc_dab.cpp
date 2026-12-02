@@ -1411,6 +1411,10 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 core_rate, channels,
                 reinterpret_cast<float*>(fft_.data()),
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
+            /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
+             * core (32 kHz services with SBR), two for a 24 kHz one. */
+            if (aac_lc_configured_)
+                audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
         }
     }
 
@@ -1543,12 +1547,12 @@ uint8_t DabProcessor::report_fib_errors() const {
     return static_cast<uint8_t>(total > 255 ? 255 : total);
 }
 
-/* The processor is heap allocated, outside the linker's RAM figure. 58,752
- * is the heap left in an 88 KB HackRF One M4 bank (90,112 B) by statics and
- * stacks (~13.3 KB), less the baseband thread's 16 KB ring and the RSSI buffer
- * allocated after it (~18.1 KB), rounded down to 64. */
-static_assert(sizeof(DabProcessor) <= 58752,
-              "DabProcessor no longer fits in an 88 KB M4 bank alongside statics and stacks");
+/* The processor is heap allocated, outside the linker's RAM figure: the M4
+ * bank less 31,360 B of statics and stacks (~13.3 KB), the baseband thread's
+ * 16 KB ring and the RSSI buffer allocated after it (~18.1 KB). That is 58,752
+ * in an 88 KB HackRF One bank and 99,712 in the Pro's 128 KB. */
+static_assert(sizeof(DabProcessor) <= PORTAPACK_M4_RAM_SIZE - 31360,
+              "DabProcessor no longer fits in the M4 bank alongside statics and stacks");
 
 int main() {
     audio::dma::init_audio_out();
