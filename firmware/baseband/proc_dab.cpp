@@ -96,7 +96,31 @@ msg_t dab_worker_main(void* arg) {
 }
 }  // namespace
 
-DabProcessor::DabProcessor() {
+void* DabProcessor::operator new(size_t size) {
+    void* const p = ::operator new(size);
+    std::memset(p, 0, size);
+    return p;
+}
+
+void DabProcessor::operator delete(void* ptr) noexcept {
+    ::operator delete(ptr);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+/* operator new zeroes the entire DabProcessor allocation before construction,
+ * so zero-valued members need not emit hundreds of store/memset calls here. */
+DabProcessor::DabProcessor()
+    : depuncture_(dab::ZeroedTag{}),
+      corrector_(dab::ZeroedTag{}),
+      viterbi_(dab::ZeroedTag{}),
+      deinterleaver_(dab::ZeroedTag{}),
+      aac_lc_(dab::ZeroedTag{}),
+      audio_ring_(dab::ZeroedTag{}),
+      superframe_(dab::ZeroedTag{}),
+      msc_schedule_(dab::ZeroedTag{}) {
+    viterbi_.reset();
+    superframe_.reset();
     audio_ring_.attach(aac_pcm_.data());
     audio_ring_isr = &audio_ring_;
     audio::dma::set_tx_refill(audio_ring_refill);
@@ -104,8 +128,11 @@ DabProcessor::DabProcessor() {
     /* Below the event thread too: on_message() must not wait for decoding. */
     worker_thread_ = chThdCreateStatic(dab_worker_wa, sizeof(dab_worker_wa), NORMALPRIO - 10, dab_worker_main, this);
     baseband_thread.start();
+#ifdef PRALINE
     rssi_thread.start();
+#endif
 }
+#pragma GCC diagnostic pop
 
 DabProcessor::~DabProcessor() {
     audio::dma::set_tx_refill(nullptr);
@@ -448,18 +475,28 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     en += static_cast<uint32_t>(static_cast<int32_t>(a.i) * a.i + static_cast<int32_t>(a.q) * a.q +
                                                 bi * bi + bq * bq);
                     if ((gn & 3u) == (kGateEarly & 3u)) {
-                        if (gn >= kGateEarly && gn < kGateEarly + 256) {
+#ifdef PRALINE
+                        if (gn >= kGateEarly && gn < kGateEarly + 256u) {
                             gate_re_[0] += pr;
                             gate_im_[0] += pi;
                         }
-                        if (gn >= kGateCentre && gn < kGateCentre + 256) {
+                        if (gn >= kGateCentre && gn < kGateCentre + 256u) {
                             gate_re_[1] += pr;
                             gate_im_[1] += pi;
                         }
-                        if (gn >= kGateLate && gn < kGateLate + 256) {
+                        if (gn >= kGateLate && gn < kGateLate + 256u) {
                             gate_re_[2] += pr;
                             gate_im_[2] += pi;
                         }
+#else
+                        static constexpr uint16_t kGateBase[3] = {kGateEarly, kGateCentre, kGateLate};
+                        for (size_t g = 0; g < 3; ++g) {
+                            if (gn >= kGateBase[g] && gn < kGateBase[g] + 256u) {
+                                gate_re_[g] += pr;
+                                gate_im_[g] += pi;
+                            }
+                        }
+#endif
                     }
                 }
                 sym0_en_ = en;
@@ -1345,7 +1382,9 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
         /* Classic DAB: the logical frame is one MPEG Layer II frame, 1152
          * samples of 48 kHz audio, with its PAD at the end. */
         decode_audio(data, length);
+#ifdef PRALINE
         emit_pad(data, length);
+#endif
         return;
     }
 
@@ -1420,13 +1459,16 @@ bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
     const size_t nr = aac_lc_.decode(frame, length, slot, &parsed_r);
     if (!parsed_r)
         return false;
+#ifdef PRALINE
     emit_aac_pad(frame, length);
+#endif
     if (nr != dab::AudioRing::kCore)
         return true; /* the first unit only primes the overlap */
     audio_ring_.commit();
     return true;
 }
 
+#ifdef PRALINE
 /* DAB+ carries the PAD in the audio unit's data_stream_element, laid out as
  * classic DAB lays it at the end of a frame but not necessarily byte aligned,
  * so the last kPadRegion bytes are realigned before emit_pad() takes them. */
@@ -1465,6 +1507,7 @@ void DabProcessor::emit_pad(const uint8_t* frame, size_t length) {
     const DabPadMessage message{&frame[length - take], static_cast<uint8_t>(take)};
     shared_memory.application_queue.push(message);
 }
+#endif
 
 void DabProcessor::publish_status(bool locked) {
     uint16_t msc_state = 0;

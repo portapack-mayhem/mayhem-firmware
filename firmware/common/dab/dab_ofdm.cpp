@@ -40,7 +40,9 @@
 #include "dab_ofdm.hpp"
 #include "dab_simd.hpp"
 #include "dab_fft_twiddles.hpp"
+#ifdef PRALINE
 #include "sine_table_int8.hpp"
+#endif
 #include <cmath>
 
 namespace dab {
@@ -59,20 +61,35 @@ static_assert(1u << kStages == kFftSize, "stage count must match the transform s
 /* Load-bearing: with plain inline, -Os leaves cmul() a call (3 bl/butterfly). */
 #define DAB_FFT_INLINE inline __attribute__((always_inline))
 
-/* W^idx from W^0..W^511: each quarter turn on multiplies by -j, (re, im) ->
- * (im, -re). Exact: the table never holds -32768. One load and a rotation,
- * three times per group of butterflies. */
-DAB_FFT_INLINE FftComplex twiddle_value(size_t idx) {
-    const FftComplex w = kFftTwiddles[idx & (kFftSize / 4 - 1)];
+/* Q15 cos(2*pi*idx/2048) for idx in [0..512], interpolated from kFftCos[129]
+ * (<= 1 LSB error, -90 dB SFDR). */
+DAB_FFT_INLINE int16_t fft_cos_q15(size_t idx) {
+    const size_t k = idx >> 2;
+    const size_t r = idx & 3u;
+    const int32_t a = kFftCos[k];
+    if (r == 0)
+        return static_cast<int16_t>(a);
+    const int32_t b = kFftCos[k + 1];
+    return static_cast<int16_t>((a * static_cast<int32_t>(4 - r) + b * static_cast<int32_t>(r) + 2) >> 2);
+}
+
+/* W^idx = exp(-j*2*pi*idx/2048) from quarter-wave kFftCos[129]. */
+#ifdef PRALINE
+DAB_FFT_INLINE
+#endif
+FftComplex twiddle_value(size_t idx) {
+    const size_t q = idx & (kFftSize / 4 - 1);
+    const int16_t c = fft_cos_q15(q);
+    const int16_t s = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - q));
     switch ((idx / (kFftSize / 4)) & 3) {
         case 1:
-            return FftComplex{w.im, static_cast<int16_t>(-w.re)};
+            return FftComplex{s, static_cast<int16_t>(-c)};
         case 2:
-            return FftComplex{static_cast<int16_t>(-w.re), static_cast<int16_t>(-w.im)};
+            return FftComplex{static_cast<int16_t>(-c), static_cast<int16_t>(-s)};
         case 3:
-            return FftComplex{static_cast<int16_t>(-w.im), w.re};
+            return FftComplex{static_cast<int16_t>(-s), c};
         default:
-            return w;
+            return FftComplex{c, s};
     }
 }
 
@@ -105,14 +122,15 @@ DAB_FFT_INLINE FftComplex twiddle(size_t idx) {
 }
 #endif
 
+#ifdef PRALINE
 /* DIT stages s and s+1, kM == 1 << s. A group is j, j+m, j+2m, j+3m of a 4m
  * block; j+2m takes W^k, j+m W^2k, j+3m W^3k. kHalve halves the first sub-stage,
  * where 3, 5, 7 and 9 land. noinline for its own register frame; kM a constant
  * because as an argument GCC spills the strides. */
 template <size_t kM, bool kHalve>
 __attribute__((noinline)) void radix4_pass(FftComplex* data) {
-    constexpr size_t kStep = kFftSize / (4 * kM);
     constexpr size_t kGroup = 4 * kM;
+    constexpr size_t kStep = kFftSize / kGroup;
 
     for (size_t j = 0; j < kM; j++) {
         const size_t i1 = j * kStep;
@@ -123,8 +141,7 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
         const uint32_t w3 = twiddle(3 * i1);
 
         FftComplex* p = data + j;
-        /* Down-counted: an explicit end pointer is spilled at -Os. */
-        size_t n = kFftSize / kGroup;
+        size_t n = kStep;
         do {
             const uint32_t a = fft_load(p);
             const uint32_t tc = cmul(fft_load(p + kM), w2);
@@ -136,8 +153,6 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
             const uint32_t s2 = kHalve ? dsp_shadd16(tb, td) : dsp_qadd16(tb, td);
             const uint32_t s3 = kHalve ? dsp_shsub16(tb, td) : dsp_qsub16(tb, td);
 
-            /* The second sub-stage's -j rotation is free: QSAX and QASX
-             * combine s1 and s3 with the halves exchanged. */
             fft_store(p, dsp_qadd16(s0, s2));
             fft_store(p + kM, dsp_qsax(s1, s3));
             fft_store(p + 2 * kM, dsp_qsub16(s0, s2));
@@ -151,7 +166,7 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
         const FftComplex w3 = twiddle(3 * i1);
 
         FftComplex* p = data + j;
-        size_t n = kFftSize / kGroup;
+        size_t n = kStep;
         do {
             FftComplex* const p0 = p;
             FftComplex* const p1 = p + kM;
@@ -191,6 +206,91 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
 #endif
     }
 }
+#else
+/* DIT stages s and s+1, m == 1 << s. A group is j, j+m, j+2m, j+3m of a 4m
+ * block; j+2m takes W^k, j+m W^2k, j+3m W^3k. Single non-templated function
+ * saves ~1 KB of M4 code bank over 5 template instantiations. */
+__attribute__((noinline)) void radix4_pass(FftComplex* data, size_t m, bool halve) {
+    const size_t group = 4 * m;
+    const size_t step = kFftSize / group;
+
+    for (size_t j = 0; j < m; j++) {
+        const size_t i1 = j * step;
+
+#if defined(DAB_FFT_PACKED)
+        const uint32_t w1 = twiddle(i1);
+        const uint32_t w2 = twiddle(2 * i1);
+        const uint32_t w3 = twiddle(3 * i1);
+
+        FftComplex* p = data + j;
+        size_t n = step;
+        do {
+            const uint32_t a = fft_load(p);
+            const uint32_t tc = cmul(fft_load(p + m), w2);
+            const uint32_t tb = cmul(fft_load(p + 2 * m), w1);
+            const uint32_t td = cmul(fft_load(p + 3 * m), w3);
+
+            const uint32_t s0 = halve ? dsp_shadd16(a, tc) : dsp_qadd16(a, tc);
+            const uint32_t s1 = halve ? dsp_shsub16(a, tc) : dsp_qsub16(a, tc);
+            const uint32_t s2 = halve ? dsp_shadd16(tb, td) : dsp_qadd16(tb, td);
+            const uint32_t s3 = halve ? dsp_shsub16(tb, td) : dsp_qsub16(tb, td);
+
+            /* The second sub-stage's -j rotation is free: QSAX and QASX
+             * combine s1 and s3 with the halves exchanged. */
+            fft_store(p, dsp_qadd16(s0, s2));
+            fft_store(p + m, dsp_qsax(s1, s3));
+            fft_store(p + 2 * m, dsp_qsub16(s0, s2));
+            fft_store(p + 3 * m, dsp_qasx(s1, s3));
+
+            p += group;
+        } while (--n);
+#else
+        const FftComplex w1 = twiddle(i1);
+        const FftComplex w2 = twiddle(2 * i1);
+        const FftComplex w3 = twiddle(3 * i1);
+
+        FftComplex* p = data + j;
+        size_t n = step;
+        do {
+            FftComplex* const p0 = p;
+            FftComplex* const p1 = p + m;
+            FftComplex* const p2 = p + 2 * m;
+            FftComplex* const p3 = p + 3 * m;
+
+            const int32_t ar = p0->re;
+            const int32_t ai = p0->im;
+
+            const int32_t tcr = (int32_t(p1->re) * w2.re - int32_t(p1->im) * w2.im) >> 15;
+            const int32_t tci = (int32_t(p1->re) * w2.im + int32_t(p1->im) * w2.re) >> 15;
+            const int32_t tbr = (int32_t(p2->re) * w1.re - int32_t(p2->im) * w1.im) >> 15;
+            const int32_t tbi = (int32_t(p2->re) * w1.im + int32_t(p2->im) * w1.re) >> 15;
+            const int32_t tdr = (int32_t(p3->re) * w3.re - int32_t(p3->im) * w3.im) >> 15;
+            const int32_t tdi = (int32_t(p3->re) * w3.im + int32_t(p3->im) * w3.re) >> 15;
+
+            const int32_t s0r = halve ? (ar + tcr) >> 1 : ar + tcr;
+            const int32_t s0i = halve ? (ai + tci) >> 1 : ai + tci;
+            const int32_t s1r = halve ? (ar - tcr) >> 1 : ar - tcr;
+            const int32_t s1i = halve ? (ai - tci) >> 1 : ai - tci;
+            const int32_t s2r = halve ? (tbr + tdr) >> 1 : tbr + tdr;
+            const int32_t s2i = halve ? (tbi + tdi) >> 1 : tbi + tdi;
+            const int32_t s3r = halve ? (tbr - tdr) >> 1 : tbr - tdr;
+            const int32_t s3i = halve ? (tbi - tdi) >> 1 : tbi - tdi;
+
+            p0->re = saturate16(s0r + s2r);
+            p0->im = saturate16(s0i + s2i);
+            p1->re = saturate16(s1r + s3i);
+            p1->im = saturate16(s1i - s3r);
+            p2->re = saturate16(s0r - s2r);
+            p2->im = saturate16(s0i - s2i);
+            p3->re = saturate16(s1r - s3i);
+            p3->im = saturate16(s1i + s3r);
+
+            p += group;
+        } while (--n);
+#endif
+    }
+}
+#endif
 
 }  // namespace
 
@@ -235,6 +335,7 @@ static void fft2048_step(FftComplex* data, uint8_t step) {
 #endif
             }
             break;
+#ifdef PRALINE
         case 2:
             radix4_pass<2, false>(data);
             break; /* stages 1, 2                */
@@ -250,6 +351,15 @@ static void fft2048_step(FftComplex* data, uint8_t step) {
         case 6:
             radix4_pass<512, true>(data);
             break; /* stages 9, 10 -- halve at 9 */
+#else
+        case 2:
+        case 3:
+        case 4:
+        case 5:
+        case 6:
+            radix4_pass(data, size_t(2) << (2 * (step - 2)), step > 2);
+            break;
+#endif
         default:
             break;
     }
@@ -371,51 +481,55 @@ constexpr size_t kPackedBytes = kCarriers / 4;
 constexpr size_t kFirstEmptyBin = kCarriers / 2 + 1;
 constexpr size_t kLastEmptyBin = kFftSize - kCarriers / 2 - 1;
 
-struct PackedPhases {
-    uint8_t byte[kPackedBytes];
+/* Compact PRS phase tables (EN 300 401 tables 43 & 44): row r = pos >> 5 holds
+ * (i << 2) | n in 48 bytes, and kH[i][0..15] (periodic mod 16) packs into four
+ * uint32_t words (16 bytes), saving 320 B over the 384-byte unpacked table. */
+constexpr uint8_t kPrsRows[kRows] = {
+    (0 << 2) | 1, (1 << 2) | 2, (2 << 2) | 0, (3 << 2) | 1, (0 << 2) | 3, (1 << 2) | 2,
+    (2 << 2) | 2, (3 << 2) | 3, (0 << 2) | 2, (1 << 2) | 1, (2 << 2) | 2, (3 << 2) | 3,
+    (0 << 2) | 1, (1 << 2) | 2, (2 << 2) | 3, (3 << 2) | 3, (0 << 2) | 2, (1 << 2) | 2,
+    (2 << 2) | 2, (3 << 2) | 1, (0 << 2) | 1, (1 << 2) | 3, (2 << 2) | 1, (3 << 2) | 2,
+    (0 << 2) | 3, (3 << 2) | 1, (2 << 2) | 1, (1 << 2) | 1, (0 << 2) | 2, (3 << 2) | 2,
+    (2 << 2) | 1, (1 << 2) | 0, (0 << 2) | 2, (3 << 2) | 2, (2 << 2) | 3, (1 << 2) | 3,
+    (0 << 2) | 0, (3 << 2) | 2, (2 << 2) | 1, (1 << 2) | 3, (0 << 2) | 3, (3 << 2) | 3,
+    (2 << 2) | 3, (1 << 2) | 0, (0 << 2) | 3, (3 << 2) | 0, (2 << 2) | 1, (1 << 2) | 1,
 };
 
-/* An overlap would OR two phases in build_packed(); a gap would leave a
- * silent zero. */
-constexpr size_t table_coverage() {
-    bool seen[kCarriers] = {};
-    size_t n = 0;
-    for (size_t r = 0; r < kRows; ++r) {
-        for (size_t j = 0; j < kBlockCarriers; ++j) {
-            const int k = kTable44[r].k_min + static_cast<int>(j);
-            if (k == 0 || k < -768 || k > 768)
-                return 0;
-            const size_t pos = carrier_position(k);
-            if (seen[pos])
-                return 0;
-            seen[pos] = true;
-            ++n;
-        }
-    }
-    return n;
+constexpr uint32_t pack_h_row(const int8_t row[32]) {
+    uint32_t w = 0;
+    for (size_t j = 0; j < 16; ++j)
+        w |= static_cast<uint32_t>(row[j] & 3) << (2 * j);
+    return w;
 }
 
-static_assert(table_coverage() == kCarriers,
-              "table 44 must tile all 1536 carriers exactly once");
+constexpr uint32_t kPrsH[4] = {
+    pack_h_row(kH[0]),
+    pack_h_row(kH[1]),
+    pack_h_row(kH[2]),
+    pack_h_row(kH[3]),
+};
 
-/* Compile time, so only the 384-byte result reaches the image. */
-constexpr PackedPhases build_packed() {
-    PackedPhases p{};
+constexpr bool verify_prs_compact() {
     for (size_t r = 0; r < kRows; ++r) {
-        for (size_t j = 0; j < kBlockCarriers; ++j) {
-            const int k = kTable44[r].k_min + static_cast<int>(j);
-            const size_t pos = carrier_position(k);
-            const uint8_t v = static_cast<uint8_t>((kH[kTable44[r].i][j] + kTable44[r].n) & 3);
-            p.byte[pos >> 2] |= static_cast<uint8_t>(v << (2 * (pos & 3)));
-        }
+        const int expected_k = (r < 24) ? (-768 + 32 * static_cast<int>(r)) : (1 + 32 * static_cast<int>(r - 24));
+        if (kTable44[r].k_min != expected_k)
+            return false;
+        if (kPrsRows[r] != static_cast<uint8_t>((kTable44[r].i << 2) | kTable44[r].n))
+            return false;
     }
-    return p;
+    for (size_t i = 0; i < 4; ++i)
+        for (size_t j = 0; j < 16; ++j)
+            if (kH[i][j] != kH[i][j + 16])
+                return false;
+    return true;
 }
 
-constexpr PackedPhases kPacked = build_packed();
+static_assert(verify_prs_compact(), "compact PRS table must match EN 300 401 tables 43 & 44");
 
 inline uint8_t phase_at(size_t index) {
-    return static_cast<uint8_t>((kPacked.byte[index >> 2] >> (2 * (index & 3))) & 3);
+    const uint8_t rn = kPrsRows[index >> 5];
+    const uint8_t h = static_cast<uint8_t>((kPrsH[rn >> 2] >> (2 * (index & 15u))) & 3u);
+    return static_cast<uint8_t>((h + (rn & 3u)) & 3u);
 }
 
 }  // namespace
@@ -629,6 +743,22 @@ bool find_null_symbol(const Iq16* samples,
 
 namespace {
 
+/* Minimax atan2f (< 0.0006 rad = < 0.1 Hz error): avoids pulling 824 B of
+ * libm atan2f/atanf into the tight M4 code bank. */
+float fast_atan2f(float y, float x) {
+    constexpr float kPi = 3.14159265f;
+    constexpr float kHalfPi = 1.57079633f;
+    const float ax = x < 0.0f ? -x : x;
+    const float ay = y < 0.0f ? -y : y;
+    const bool swap = ay > ax;
+    const float r = swap ? (ax / ay) : (ay / ax);
+    const float r2 = r * r;
+    float a = r * (0.995354f + r2 * (-0.288679f + r2 * 0.079331f));
+    if (swap) a = kHalfPi - a;
+    if (x < 0.0f) a = kPi - a;
+    return y < 0.0f ? -a : a;
+}
+
 template <typename Sample>
 float estimate_frequency_offset_t(const Sample* symbol, uint16_t* guard_quality) {
     if (guard_quality != nullptr)
@@ -663,7 +793,7 @@ float estimate_frequency_offset_t(const Sample* symbol, uint16_t* guard_quality)
     if (real_sum == 0.0f && imag_sum == 0.0f)
         return 0.0f;
 
-    const float phase = std::atan2(imag_sum, real_sum);
+    const float phase = fast_atan2f(imag_sum, real_sum);
     return phase / (kTwoPi * kUsefulSymbolSeconds);
 }
 
@@ -709,7 +839,7 @@ void accumulate_frequency_offset(const Iq8* symbol, int32_t* real_acc, int32_t* 
 float frequency_offset_from_sum(int32_t real_sum, int32_t imag_sum) {
     if (real_sum == 0 && imag_sum == 0)
         return 0.0f;
-    const float phase = std::atan2(static_cast<float>(imag_sum), static_cast<float>(real_sum));
+    const float phase = fast_atan2f(static_cast<float>(imag_sum), static_cast<float>(real_sum));
     return phase / (kTwoPi * kUsefulSymbolSeconds);
 }
 
@@ -749,17 +879,44 @@ void FrequencyCorrector::set_offset(float offset_hz) {
     phase_ = 0;
 }
 
-#if defined(__ARM_FEATURE_SIMD32)
 namespace {
-/* cos low, sin high for SMUSD/SMUADX directly from sine_table_i8 (no 1 KB
- * BSS table); boost is folded into the post-shift so the result is bit-exact. */
-inline uint32_t pack_twiddle_i8(uint8_t index) {
-    const uint32_t c = static_cast<uint16_t>(static_cast<int16_t>(sine_table_i8[static_cast<uint8_t>(index + 64)]));
-    const uint32_t s = static_cast<uint16_t>(static_cast<int16_t>(sine_table_i8[index]));
+#ifdef PRALINE
+DAB_FFT_INLINE int32_t sine_i8(uint8_t index) {
+    return sine_table_i8[index];
+}
+#else
+/* 8-bit sine in [-127, 127] from kFftCos[129] (reuses the FFT cosine table so
+ * sine_table_i8's 256 B stays out of the M4 code bank). */
+DAB_FFT_INLINE int32_t sine_i8(uint8_t index) {
+    const uint8_t q = index & 63u;
+    int32_t v;
+    switch (index >> 6) {
+        case 0:
+            v = kFftCos[128u - 2u * q] >> 8;
+            break;
+        case 1:
+            v = kFftCos[2u * q] >> 8;
+            break;
+        case 2:
+            v = -(kFftCos[128u - 2u * q] >> 8);
+            break;
+        default:
+            v = -(kFftCos[2u * q] >> 8);
+            break;
+    }
+    return v;
+}
+#endif
+
+#if defined(__ARM_FEATURE_SIMD32)
+/* cos low, sin high for SMUSD/SMUADX. */
+DAB_FFT_INLINE uint32_t pack_twiddle_i8(uint8_t index) {
+    const uint32_t c = static_cast<uint16_t>(static_cast<int16_t>(sine_i8(static_cast<uint8_t>(index + 64))));
+    const uint32_t s = static_cast<uint16_t>(static_cast<int16_t>(sine_i8(index)));
     return c | (s << 16);
 }
-}  // namespace
 #endif
+}  // namespace
 
 void FrequencyCorrector::apply(Iq16* samples, size_t count) {
     if (samples == nullptr || (phase_increment_ == 0 && boost_ == 0))
@@ -787,8 +944,8 @@ void FrequencyCorrector::apply(Iq16* samples, size_t count) {
 #else
     for (size_t n = 0; n < count; n++) {
         const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
-        const int32_t sin_v = sine_table_i8[index] * (1 << boost_);
-        const int32_t cos_v = sine_table_i8[static_cast<uint8_t>(index + 64)] * (1 << boost_);
+        const int32_t sin_v = sine_i8(index) * (1 << boost_);
+        const int32_t cos_v = sine_i8(static_cast<uint8_t>(index + 64)) * (1 << boost_);
 
         const int32_t i = samples[n].i;
         const int32_t q = samples[n].q;
@@ -834,8 +991,8 @@ void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count
 #else
     for (size_t n = 0; n < count; n++) {
         const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
-        const int32_t sin_v = sine_table_i8[index] * (1 << boost_);
-        const int32_t cos_v = sine_table_i8[static_cast<uint8_t>(index + 64)] * (1 << boost_);
+        const int32_t sin_v = sine_i8(index) * (1 << boost_);
+        const int32_t cos_v = sine_i8(static_cast<uint8_t>(index + 64)) * (1 << boost_);
 
         const int32_t i = samples[n].i;
         const int32_t q = samples[n].q;

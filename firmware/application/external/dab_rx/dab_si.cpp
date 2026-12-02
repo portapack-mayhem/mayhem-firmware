@@ -27,6 +27,7 @@ namespace ui::external_app::dab_rx::dab {
 
 /* ---- Character sets ---- */
 
+#ifdef PRALINE
 namespace {
 
 /* EBU Latin (TS 101 756 annex C) as Unicode. 0x20-0x7A are ASCII; the rest
@@ -155,9 +156,38 @@ size_t to_display(const uint8_t* in, size_t length, uint8_t charset, char* out, 
     }
     return n;
 }
+#else
+size_t to_display(const uint8_t* in, size_t length, uint8_t charset, char* out, size_t capacity) {
+    size_t n = 0;
+    for (size_t i = 0; i < length && n < capacity;) {
+        uint32_t cp;
+        if (charset == kCharsetUcs2) {
+            if (i + 1 >= length)
+                break;
+            cp = (static_cast<uint32_t>(in[i]) << 8) | in[i + 1];
+            i += 2;
+        } else {
+            const uint8_t b = in[i++];
+            if (charset == kCharsetUtf8 && b >= 0x80) {
+                while (i < length && (in[i] & 0xC0) == 0x80)
+                    ++i;
+                cp = '?';
+            } else {
+                cp = b;
+            }
+        }
+        if (cp >= 0x20 && cp < 0x7F)
+            out[n++] = static_cast<char>(cp);
+        else if (cp >= 0x80)
+            out[n++] = '?';
+    }
+    return n;
+}
+#endif
 
 /* ---- Channel blocks ---- */
 
+#ifdef PRALINE
 namespace {
 
 /* Ascending frequency, so a sweep walks the table in order. */
@@ -265,6 +295,22 @@ const Block* find_block(const char* name) {
     const auto lb = l_band_blocks();
     return find_in(lb.items, lb.count, name);
 }
+#else
+const CompactBlock* band_iii_compact() {
+    static constexpr CompactBlock table[kBandIiiCount] = {
+        {"5A", 10933}, {"5B", 11040}, {"5C", 11147}, {"5D", 11254},
+        {"6A", 11371}, {"6B", 11478}, {"6C", 11585}, {"6D", 11692},
+        {"7A", 11808}, {"7B", 11915}, {"7C", 12022}, {"7D", 12129},
+        {"8A", 12246}, {"8B", 12353}, {"8C", 12460}, {"8D", 12567},
+        {"9A", 12683}, {"9B", 12790}, {"9C", 12897}, {"9D", 13004},
+        {"10A", 13121}, {"10N", 13131}, {"10B", 13228}, {"10C", 13335}, {"10D", 13442},
+        {"11A", 13558}, {"11N", 13568}, {"11B", 13665}, {"11C", 13772}, {"11D", 13879},
+        {"12A", 13996}, {"12N", 14006}, {"12B", 14103}, {"12C", 14210}, {"12D", 14317},
+        {"13A", 14424}, {"13B", 14531}, {"13C", 14638}, {"13D", 14736}, {"13E", 14843}, {"13F", 14950},
+    };
+    return table;
+}
+#endif
 
 /* ---- FIG parsing ---- */
 
@@ -291,6 +337,7 @@ void copy_label(const uint8_t* src, uint8_t charset, char* dst) {
 
 }  // namespace
 
+#ifdef PRALINE
 void FigParser::reset_counters() {
     fibs_accepted_ = 0;
     fibs_rejected_ = 0;
@@ -298,16 +345,25 @@ void FigParser::reset_counters() {
     figs_malformed_ = 0;
 }
 
-bool FigParser::parse_fib(const uint8_t fib[kFibBytes], FigSink& sink) {
+using FigSinkTarget = FigSink;
+#else
+using FigSinkTarget = EnsembleDatabase;
+#endif
+
+bool FigParser::parse_fib(const uint8_t fib[kFibBytes], FigSinkTarget& sink) {
     if (fib == nullptr)
         return false;
 
     if (!fib_crc_ok(fib)) {
+#ifdef PRALINE
         ++fibs_rejected_;
+#endif
         return false;
     }
 
+#ifdef PRALINE
     ++fibs_accepted_;
+#endif
 
     size_t pos = 0;
     while (pos < kFibPayloadBytes) {
@@ -322,17 +378,27 @@ bool FigParser::parse_fib(const uint8_t fib[kFibBytes], FigSink& sink) {
         if (length == 0)
             continue;
         if (pos + length > kFibPayloadBytes) {
+#ifdef PRALINE
             ++figs_malformed_;
+#endif
             break;
         }
 
+#ifdef PRALINE
         dispatch(type, &fib[pos], length, sink);
+#else
+        if (type == 0)
+            parse_type0(&fib[pos], length, sink);
+        else if (type == 1)
+            parse_type1(&fib[pos], length, sink);
+#endif
         pos += length;
     }
 
     return true;
 }
 
+#ifdef PRALINE
 void FigParser::dispatch(uint8_t type, const uint8_t* body, size_t length, FigSink& sink) {
     switch (type) {
         case 0:
@@ -347,10 +413,13 @@ void FigParser::dispatch(uint8_t type, const uint8_t* body, size_t length, FigSi
             break;
     }
 }
+#endif
 
-void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
+void FigParser::parse_type0(const uint8_t* body, size_t length, FigSinkTarget& sink) {
     if (length < 1) {
+#ifdef PRALINE
         ++figs_malformed_;
+#endif
         return;
     }
 
@@ -363,10 +432,12 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
     const bool next_configuration = (body[0] & 0x80) != 0;
     if (next_configuration && (extension == 1 || extension == 2 || extension == 8))
         return;
+#ifdef PRALINE
     /* OE set: about another ensemble, whose services are not in this one. */
     const bool other_ensemble = (body[0] & 0x40) != 0;
     if (other_ensemble && extension == 17)
         return;
+#endif
 
     const uint8_t* p = &body[1];
     const size_t remaining_total = length - 1;
@@ -374,7 +445,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
     switch (extension) {
         case 0: {  // Ensemble information
             if (remaining_total < 4) {
+#ifdef PRALINE
                 ++figs_malformed_;
+#endif
                 return;
             }
             const uint16_t eid = read_u16(p);
@@ -404,7 +477,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
                     offset += 3;
                 } else {
                     if (offset + 4 > remaining_total) {
+#ifdef PRALINE
                         ++figs_malformed_;
+#endif
                         return;
                     }
                     protection.kind = ProtectionKind::Eep;
@@ -412,7 +487,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
                      * would give a plausible but wrong bit rate. */
                     const uint8_t option = static_cast<uint8_t>((p[offset + 2] >> 4) & 0x07);
                     if (option > 1) {
+#ifdef PRALINE
                         ++figs_malformed_;
+#endif
                         return;
                     }
                     protection.option_b = (option == 1);
@@ -438,7 +515,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
 
                 for (uint8_t c = 0; c < component_count; ++c) {
                     if (offset + 2 > remaining_total) {
+#ifdef PRALINE
                         ++figs_malformed_;
+#endif
                         return;
                     }
 
@@ -450,10 +529,13 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
                         const uint8_t subch_id = static_cast<uint8_t>((p[offset + 1] >> 2) & 0x3F);
                         const ComponentKind kind = (tmid == 0) ? ComponentKind::MscStreamAudio : ComponentKind::MscStreamData;
                         sink.on_service_component(sid, subch_id, kind, ascty, primary);
-                    } else if (tmid == 3) {
+                    }
+#ifdef PRALINE
+                    else if (tmid == 3) {
                         const uint16_t scid = static_cast<uint16_t>(((p[offset] & 0x3F) << 6) | ((p[offset + 1] >> 2) & 0x3F));
                         sink.on_packet_component(sid, scid);
                     }
+#endif
 
                     offset += 2;
                 }
@@ -488,7 +570,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
                         sink.on_component_global_definition(sid, scids, id, !pd_long_sid);
                 } else {
                     if (offset + 2 > remaining_total) {
+#ifdef PRALINE
                         ++figs_malformed_;
+#endif
                         return;
                     }
                     /* Packet mode SCId; its subchannel is in FIG 0/3 (not parsed). */
@@ -497,7 +581,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
 
                 if (ext_flag) {
                     if (offset + 1 > remaining_total) {
+#ifdef PRALINE
                         ++figs_malformed_;
+#endif
                         return;
                     }
                     ++offset;  // Rfa
@@ -506,6 +592,7 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
             break;
         }
 
+#ifdef PRALINE
         case 9: {  // Country, LTO and international table
             if (remaining_total < 2) {
                 ++figs_malformed_;
@@ -571,12 +658,18 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSink& sink) {
             ++figs_unhandled_;
             sink.on_unhandled(0, extension);
             break;
+#else
+        default:
+            break;
+#endif
     }
 }
 
-void FigParser::parse_type1(const uint8_t* body, size_t length, FigSink& sink) {
+void FigParser::parse_type1(const uint8_t* body, size_t length, FigSinkTarget& sink) {
     if (length < 1) {
+#ifdef PRALINE
         ++figs_malformed_;
+#endif
         return;
     }
 
@@ -594,7 +687,9 @@ void FigParser::parse_type1(const uint8_t* body, size_t length, FigSink& sink) {
         case 0:    // Ensemble label
         case 1: {  // Programme service label
             if (remaining_total < 2 + kLabelBytes) {
+#ifdef PRALINE
                 ++figs_malformed_;
+#endif
                 return;
             }
             const uint32_t id = read_u16(p);
@@ -603,6 +698,7 @@ void FigParser::parse_type1(const uint8_t* body, size_t length, FigSink& sink) {
             break;
         }
 
+#ifdef PRALINE
         case 5: {  // Data service label
             if (remaining_total < 4 + kLabelBytes) {
                 ++figs_malformed_;
@@ -618,6 +714,10 @@ void FigParser::parse_type1(const uint8_t* body, size_t length, FigSink& sink) {
             ++figs_unhandled_;
             sink.on_unhandled(1, extension);
             break;
+#else
+        default:
+            break;
+#endif
     }
 }
 
@@ -654,6 +754,7 @@ DabService* EnsembleDatabase::find_or_add(uint32_t sid) {
     return &s;
 }
 
+#ifdef PRALINE
 const DabService* EnsembleDatabase::find_service(uint32_t sid) const {
     for (size_t i = 0; i < service_count_; ++i) {
         if (services_[i].sid == sid)
@@ -661,6 +762,7 @@ const DabService* EnsembleDatabase::find_service(uint32_t sid) const {
     }
     return nullptr;
 }
+#endif
 
 void EnsembleDatabase::apply_subchannel(DabService& service) {
     if (service.subch_id >= kMaxSubchannels)
@@ -781,6 +883,7 @@ void EnsembleDatabase::on_label(uint32_t id, LabelKind kind, const char* text) {
     s->label[kLabelBytes] = '\0';
 }
 
+#ifdef PRALINE
 void EnsembleDatabase::on_programme_type(uint32_t sid, uint8_t pty) {
     DabService* s = find_or_add(sid);
     if (s != nullptr)
@@ -818,5 +921,6 @@ bool EnsembleDatabase::is_complete() const {
 
     return audio_services > 0;
 }
+#endif
 
 } /* namespace ui::external_app::dab_rx::dab */

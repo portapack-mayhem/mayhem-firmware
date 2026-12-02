@@ -875,15 +875,17 @@ DeclareTargets(PHRS horus_rx)
 
 ### DAB Rx
 #
-# External app image (dab_rx). It needs a 64 KB m4_code bank and the M4 heap
-# left in a 128 KB bank 1 (~104 KB); only the PRALINE memory map has both.
-# Keep in step with application/external/external.cmake. The subchannel cap
-# (dab::kMaxCodedBitsPerCif, dab_common.hpp) sizes DabProcessor's largest
-# members, ~2.3 KB per 512 coded bits.
-if(BOARD STREQUAL "PRALINE")
+# External app image (dab_rx). Keep in step with application/external/external.cmake.
+# The subchannel cap (dab::kMaxCodedBitsPerCif, dab_common.hpp) sizes DabProcessor's
+# largest members.
 
-# -Os: the image has to fit the code bank.
-set(MODE_FLAGS "-Os")
+# -Os -falign-functions=2: fits the code bank while preserving hot-loop inlining on PRALINE;
+# on HackRF One, -fno-inline-small-functions shrinks cold code while hot leaves use always_inline.
+if(BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2")
+else()
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
 
 set(MODE_CPPSRC
 	proc_dab.cpp
@@ -896,8 +898,6 @@ set(MODE_CPPSRC
 DeclareTargets(PDAB dab_rx)
 
 set(MODE_FLAGS "-O3")
-
-endif()
 
 ### SD over USB
 

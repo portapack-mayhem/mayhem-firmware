@@ -45,6 +45,27 @@ ReedSolomon::ReedSolomon() {
     log_[0] = 0;
 }
 
+#ifndef PRALINE
+uint8_t ReedSolomon::mul(uint8_t a, uint8_t b) const {
+    if (a == 0 || b == 0)
+        return 0;
+    return exp_[log_[a] + log_[b]];
+}
+
+uint8_t ReedSolomon::div(uint8_t a, uint8_t b) const {
+    if (a == 0)
+        return 0;
+    return exp_[log_[a] + 255 - log_[b]];
+}
+
+uint8_t ReedSolomon::pow_alpha(int e) const {
+    e %= 255;
+    if (e < 0)
+        e += 255;
+    return exp_[e];
+}
+#endif
+
 void ReedSolomon::encode(uint8_t block[kRsN]) const {
     uint8_t generator[kRsParity + 1]{};
     generator[0] = 1;

@@ -28,8 +28,10 @@
 #ifndef __DAB_AAC_H__
 #define __DAB_AAC_H__
 
+#include "dab_common.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace dab {
 
@@ -45,6 +47,12 @@ constexpr size_t kAacMaxTnsOrder = 12;
 
 class AacLcDecoder {
    public:
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    AacLcDecoder() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); }
+    explicit AacLcDecoder(ZeroedTag) {}
+#pragma GCC diagnostic pop
+
     /* Borrowed, not owned and only inside decode(): holds left spectrum (960),
      * right spectrum / IMDCT workspace (960), and right Ics tail (128 floats =
      * 512 B), fitting exactly in the receiver's 8 KB FFT buffer. */
@@ -68,8 +76,13 @@ class AacLcDecoder {
     /* Last unit's DSE payload: start in bits from the unit start, length in
      * bytes (0: none). In DAB+ it carries the PAD (X-PAD, then two F-PAD bytes)
      * and need not be byte aligned. */
+#ifdef PRALINE
     size_t dse_bit() const { return dse_bit_; }
     size_t dse_bytes() const { return dse_bytes_; }
+#else
+    size_t dse_bit() const { return 0; }
+    size_t dse_bytes() const { return 0; }
+#endif
 
     void reset();
 
@@ -85,8 +98,9 @@ class AacLcDecoder {
     };
 
    private:
-    size_t dse_bit_{0};
-    uint16_t dse_bytes_{0};
+#ifdef PRALINE
+    size_t dse_bit_;
+    uint16_t dse_bytes_;
 
     /* One channel's individual_channel_stream, before dequantisation. Compacted
      * to <= 512 bytes so a CPE's second Ics fits in scratch_'s 128-float tail. */
@@ -96,6 +110,7 @@ class AacLcDecoder {
         uint8_t flags;  // bit 0: direction, bit 1: coef_compress, bit 2: coef_res
         int8_t coef[kAacMaxTnsOrder];
     };
+#endif
 
     struct Ics {
         const uint16_t* swb_offset;
@@ -107,10 +122,14 @@ class AacLcDecoder {
         uint8_t num_swb;
         uint8_t tns_present;
         uint8_t window_group_length[kAacMaxWindowGroups];
+#ifdef PRALINE
         uint8_t tns_n_filt[kAacMaxWindowGroups];
+#endif
         uint8_t sfb_cb[kAacMaxSfbFlat];
         int16_t scale_factor[kAacMaxSfbFlat];
+#ifdef PRALINE
         TnsFilter tns_filt[kAacMaxTnsFilters];
+#endif
 
         size_t band_index(uint8_t g, uint8_t sfb) const {
             return static_cast<size_t>(g) * num_swb + sfb;
@@ -124,35 +143,39 @@ class AacLcDecoder {
     bool decode_tns_data(BitReader& br, Ics& ics);
     bool decode_spectral_data(BitReader& br, const Ics& ics, float* spec);
     bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
+#ifdef PRALINE
     void apply_pulses(const Ics& ics, float* spec);
     void apply_tns(const Ics& ics, float* spec);
+#endif
     void mix_pair(const Ics& right, float* left_spec, float* right_spec, BitReader ms, uint8_t ms_mask_present);
     void store_overlap(const float* src, size_t count);
     void filterbank(const Ics& ics, int16_t* pcm);
 
-    bool configured_{false};
-    bool primed_{false};
-    uint8_t error_{0};
-    uint8_t prev_window_shape_{0};
-    uint8_t last_window_sequence_{0};
-    uint8_t last_window_shape_{0};
-    bool last_had_tns_{false};
+    bool configured_;
+    bool primed_;
+    uint8_t error_;
+    uint8_t prev_window_shape_;
+    uint8_t last_window_sequence_;
+    uint8_t last_window_shape_;
+    bool last_had_tns_;
 
     /* Block-floating-point overlap (int16 mantissas + per-frame scale: >90 dB
      * dynamic range at half the RAM). Spectrum lives in scratch_ during decode(). */
-    float overlap_scale_{0.0f};
-    int16_t overlap_[kAacFrameLength]{};
-    float* scratch_{nullptr};
+    float overlap_scale_;
+    int16_t overlap_[kAacFrameLength];
+    float* scratch_;
 
     /* A member, not a local: keeps the worker thread stack small. */
-    Ics ics_{};
+    Ics ics_;
 
+#ifdef PRALINE
     /* Pulse data patches quantised values before dequantisation. */
-    uint8_t pulse_present_{0};
-    uint8_t pulse_count_{0};
+    uint8_t pulse_present_;
+    uint8_t pulse_count_;
     uint16_t pulse_offset_[4];
     uint8_t pulse_amp_[4];
-    uint8_t pulse_start_sfb_{0};
+    uint8_t pulse_start_sfb_;
+#endif
 };
 
 } /* namespace dab */

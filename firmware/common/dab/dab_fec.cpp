@@ -140,6 +140,7 @@ bool TimeDeinterleaver::push_packed(uint8_t* cif) {
             const uint32_t old1 = through ? 0 : load_group(row1);
             uint32_t new0 = 0;
             uint32_t new1 = 0;
+#ifdef PRALINE
             /* Branch 15 has no receiver delay, so its "history" is new1,
              * whose slots a half reads are complete once that half's takes
              * are done. Halves of four keep GCC from hoisting all eight loads
@@ -163,7 +164,9 @@ bool TimeDeinterleaver::push_packed(uint8_t* cif) {
                 give_slot(cell + 40, 15, old0, h1);
                 give_slot(cell + 48, 18, old0, h1);
                 give_slot(cell + 56, 21, old0, h1);
-            } else {
+            } else
+#endif
+            {
                 for (size_t k = 0; k < n; ++k) {
                     const uint32_t at = 3 * static_cast<uint32_t>(k);
                     take_slot(cell + 8 * k, at, new0, new1);
@@ -970,9 +973,10 @@ static inline uint16_t byte_pack_odd(uint32_t v) {
     return static_cast<uint16_t>(x | (x >> 8));
 }
 
+static_assert(kViterbiStates == 64, "byte_max() assumes 16 metric words");
+#ifdef PRALINE
 /* The largest of the 64 metrics, by a UMAX8 chain unrolled over all sixteen
  * words: as a loop, -Os spent half of each iteration on loop overhead. */
-static_assert(kViterbiStates == 64, "byte_max() assumes 16 metric words");
 __attribute__((always_inline)) static inline uint32_t byte_max(const uint8_t* m) {
     uint32_t mx = byte_load32(m);
 #define DAB_BYTE_MAX(k) mx = dsp_umax8(mx, byte_load32(m + 4 * (k)))
@@ -996,6 +1000,18 @@ __attribute__((always_inline)) static inline uint32_t byte_max(const uint8_t* m)
     mx = dsp_umax8(mx, mx >> 8);
     return mx & 0xFFu;
 }
+#else
+/* The largest of the 64 metrics, compact loop (saves ~320 B over unrolling
+ * twice in best_state and advance_chunk). */
+__attribute__((noinline)) static uint32_t byte_max(const uint8_t* m) {
+    uint32_t mx = byte_load32(m);
+    for (size_t k = 1; k < 16; ++k)
+        mx = dsp_umax8(mx, byte_load32(m + 4 * k));
+    mx = dsp_umax8(mx, mx >> 16);
+    mx = dsp_umax8(mx, mx >> 8);
+    return mx & 0xFFu;
+}
+#endif
 
 size_t ViterbiDecoder::best_state(const metric_t* m) const {
     /* The winner four states at a time: the maximum, then one USUB8/SEL/USAD8
@@ -1088,6 +1104,7 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             uint8_t* __restrict ne = nxt;
             uint8_t* __restrict no = nxt + kStates / 2;
 
+#ifdef PRALINE
 /* Quad q writes next states 4q..4q+3 from the low half and 32+4q..32+4q+3 from
  * the high half: split-layout indices 2q, 2q+1 (evens) and 32+2q, 32+2q+1
  * (odds), two halfword stores per half. */
@@ -1122,6 +1139,27 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             DAB_BYTE_GROUP(5, 6, pd)
 #undef DAB_BYTE_GROUP
 #undef DAB_BYTE_QUAD
+#else
+            static constexpr uint8_t kGroupQ[4][2] = {{0, 3}, {1, 2}, {4, 7}, {5, 6}};
+            const uint32_t bp_tab[4] = {pa, pb, pc, pd};
+
+            for (size_t gi = 0; gi < 4; ++gi) {
+                const uint32_t bp = bp_tab[gi];
+                const uint32_t bn = dsp_usub8(kByteSpanWord, bp);
+                for (size_t qi = 0; qi < 2; ++qi) {
+                    const size_t q = kGroupQ[gi][qi];
+                    const uint32_t e = byte_load32(ew + 4 * q);
+                    const uint32_t o = byte_load32(ow + 4 * q);
+                    uint32_t best;
+                    dec_lo |= byte_acs(dsp_uqadd8(e, bp), dsp_uqadd8(o, bn), best) << (4 * q);
+                    byte_store16(ne + 2 * q, byte_pack_even(best));
+                    byte_store16(no + 2 * q, byte_pack_odd(best));
+                    dec_hi |= byte_acs(dsp_uqadd8(e, bn), dsp_uqadd8(o, bp), best) << (4 * q);
+                    byte_store16(ne + kStates / 4 + 2 * q, byte_pack_even(best));
+                    byte_store16(no + kStates / 4 + 2 * q, byte_pack_odd(best));
+                }
+            }
+#endif
         }
 
         decision_[t & kRingMask] = static_cast<uint64_t>(dec_lo) |
@@ -1135,7 +1173,7 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             const uint32_t top = byte_max(nxt);
             if (top > kByteCeil) {
                 const uint32_t sub = (top - kByteCeil) * 0x01010101u;
-                /* Unrolled, as in byte_max(). */
+#ifdef PRALINE
 #define DAB_BYTE_RENORM(k) \
     byte_store32(nxt + 4 * (k), dsp_uqsub8(byte_load32(nxt + 4 * (k)), sub))
                 DAB_BYTE_RENORM(0);
@@ -1155,6 +1193,10 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
                 DAB_BYTE_RENORM(14);
                 DAB_BYTE_RENORM(15);
 #undef DAB_BYTE_RENORM
+#else
+                for (size_t k = 0; k < 16; ++k)
+                    byte_store32(nxt + 4 * k, dsp_uqsub8(byte_load32(nxt + 4 * k), sub));
+#endif
             }
         }
 

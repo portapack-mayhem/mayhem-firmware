@@ -565,12 +565,9 @@ set(EXTAPPLIST
 )
 
 
-# DAB+ RX needs a 64 KB m4_code bank and 128 KB of M4 RAM, which only the
-# PRALINE memory map in rules.cmake has (dab_common.cpp is shared with its
-# baseband and stays in the firmware). Keep in step with baseband/CMakeLists.txt.
+# On non-PRALINE targets, PAD/DLS is omitted to fit the 40 KB m4_code bank.
 if(NOT BOARD STREQUAL "PRALINE")
-	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/main.cpp external/dab_rx/ui_dab.cpp external/dab_rx/dab_si.cpp external/dab_rx/dab_pad.cpp ${COMMON}/dab/dab_common.cpp)
-	list(REMOVE_ITEM EXTAPPLIST dab_rx)
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
 endif()
 
 # External apps are linked into application.elf and sorted into their own regions by

@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace dab {
 
@@ -58,24 +59,28 @@ class ReedSolomon {
     uint8_t exp_[512];
     uint8_t log_[256];
 
+#ifdef PRALINE
     uint8_t mul(uint8_t a, uint8_t b) const {
         if (a == 0 || b == 0)
             return 0;
         return exp_[log_[a] + log_[b]];
     }
-
     uint8_t div(uint8_t a, uint8_t b) const {
         if (a == 0)
             return 0;
         return exp_[log_[a] + 255 - log_[b]];
     }
-
     uint8_t pow_alpha(int e) const {
         e %= 255;
         if (e < 0)
             e += 255;
         return exp_[e];
     }
+#else
+    uint8_t mul(uint8_t a, uint8_t b) const;
+    uint8_t div(uint8_t a, uint8_t b) const;
+    uint8_t pow_alpha(int e) const;
+#endif
 };
 
 /* ---- DAB+ superframe ---- */
@@ -140,6 +145,15 @@ struct AudioUnit {
 
 class SuperframeAssembler {
    public:
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    SuperframeAssembler() {
+        std::memset(static_cast<void*>(this), 0, sizeof(*this));
+        miss_tests_ = 0xFF;
+    }
+    explicit SuperframeAssembler(ZeroedTag) {}
+#pragma GCC diagnostic pop
+
     /* Payload of one 24 ms logical frame, 1..kMaxLogicalFrameBytes. */
     bool configure(size_t logical_frame_bytes);
     /* Whether configure() would take it: a whole number of RS code words. */
@@ -169,25 +183,25 @@ class SuperframeAssembler {
    private:
     bool try_parse(bool full, const uint8_t* fifth_frame, void* rs_scratch);
 
-    size_t logical_frame_bytes_{0};
+    size_t logical_frame_bytes_;
 
     /* rs_fail_: parses with an uncorrectable word (channel quality).
      * firecode_fail_: usually a boundary in the wrong place. */
-    uint16_t rs_fail_{0};
-    uint16_t firecode_fail_{0};
+    uint16_t rs_fail_;
+    uint16_t firecode_fail_;
 
     /* Firecode passed, header failed a sanity check. */
-    uint16_t header_fail_{0};
+    uint16_t header_fail_;
 
-    uint16_t parse_calls_{0};
+    uint16_t parse_calls_;
 
     /* RS returned 0 or too few bytes. */
-    uint16_t rs_zero_{0};
+    uint16_t rs_zero_;
 
     /* Boundary tests since the last parse, 0xFF for none. For kSfPhaseMemory
      * superframes after a loss every fifth test (the old phase) runs RS in full
      * instead of bailing. */
-    uint8_t miss_tests_{0xFF};
+    uint8_t miss_tests_;
 
    public:
     uint16_t rs_failures() const { return rs_fail_; }
@@ -205,18 +219,18 @@ class SuperframeAssembler {
     }
 
    private:
-    size_t filled_{0};
-    bool synchronised_{false};
+    size_t filled_;
+    bool synchronised_;
 
-    SuperframeHeader header_{};
-    AudioUnit units_[kMaxAudioUnits]{};
-    size_t unit_count_{0};
+    SuperframeHeader header_;
+    AudioUnit units_[kMaxAudioUnits];
+    size_t unit_count_;
 
     /* Holds four logical frames; the fifth is read directly from push_logical_frame()'s
      * argument during RS decode, saving kMaxLogicalFrameBytes (336 B). */
     static constexpr size_t kBufferedBytes = kMaxLogicalFrameBytes * (kSuperframeLogicalFrames - 1);
-    uint8_t buffer_[kBufferedBytes]{};
-    uint8_t corrected_[kMaxCorrectedBytes]{};
+    uint8_t buffer_[kBufferedBytes];
+    uint8_t corrected_[kMaxCorrectedBytes];
 };
 
 /* CRC-16-CCITT, inverted, big-endian in the unit's last two bytes. */
@@ -236,6 +250,12 @@ class AudioRing {
     static void barrier() { __asm__ volatile("" ::: "memory"); }
 
    public:
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    AudioRing() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); }
+    explicit AudioRing(ZeroedTag) {}
+#pragma GCC diagnostic pop
+
     static constexpr size_t kCore = 960; /* one AAC frame, 40 ms at 24 kHz */
     static constexpr size_t kSlots = 2;
     static constexpr size_t kStorage = kCore * kSlots;
@@ -279,10 +299,11 @@ class AudioRing {
         uint32_t read = read_;
         uint32_t pos = pos_;
         int32_t gain = gain_, last = last_;
-        int32_t d0 = d0_, d1 = d1_, d2 = d2_, d3 = d3_;
         bool dry = false;
         const int16_t* frame = storage_ + (read % kSlots) * kCore;
         uint32_t* const end = out + (n & ~size_t(1));
+#ifdef PRALINE
+        int32_t d0 = d0_, d1 = d1_, d2 = d2_, d3 = d3_;
 
         while (out != end) {
             if (read != written && gain == kFade) {
@@ -337,14 +358,43 @@ class AudioRing {
             out += 2;
         }
 
-        read_ = read;
-        pos_ = pos;
-        gain_ = gain;
-        last_ = last;
         d0_ = d0;
         d1_ = d1;
         d2_ = d2;
         d3_ = d3;
+#else
+        int32_t prev = d0_;
+        while (out != end) {
+            int32_t c;
+            if (read != written) {
+                const int32_t s = frame[pos];
+                if (++pos == kCore) {
+                    pos = 0;
+                    ++read;
+                    frame = storage_ + (read % kSlots) * kCore;
+                }
+                last = s;
+                if (gain < kFade)
+                    ++gain;
+                c = (s * gain) >> kFadeShift;
+            } else {
+                dry = true;
+                if (gain > 0)
+                    --gain;
+                c = (last * gain) >> kFadeShift;
+            }
+            out[0] = pack(prev);
+            out[1] = pack((prev + c) >> 1);
+            out += 2;
+            prev = c;
+        }
+        d0_ = prev;
+#endif
+
+        read_ = read;
+        pos_ = pos;
+        gain_ = gain;
+        last_ = last;
         if (dry)
             dry_transfers_ = dry_transfers_ + 1;
     }
@@ -368,16 +418,16 @@ class AudioRing {
     }
 
    private:
-    int16_t* storage_{nullptr};
-    volatile uint32_t written_{0}; /* frames committed, thread-owned */
-    volatile uint32_t read_{0};    /* frames consumed, ISR-owned */
-    volatile uint32_t dry_transfers_{0};
+    int16_t* storage_;
+    volatile uint32_t written_; /* frames committed, thread-owned */
+    volatile uint32_t read_;    /* frames consumed, ISR-owned */
+    volatile uint32_t dry_transfers_;
 
     /* ISR-only state. */
-    uint32_t pos_{0};
-    int32_t gain_{0};
-    int32_t last_{0};
-    int32_t d0_{0}, d1_{0}, d2_{0}, d3_{0};
+    uint32_t pos_;
+    int32_t gain_;
+    int32_t last_;
+    int32_t d0_, d1_, d2_, d3_;
 };
 
 } /* namespace dab */

@@ -31,6 +31,9 @@
 
 namespace dab {
 
+/* Tag for constructing a class in already zero-filled storage (e.g. DabProcessor::operator new). */
+struct ZeroedTag {};
+
 /* ---- Frame constants ---- */
 
 /* DAB transmission mode I parameters (ETSI EN 300 401). Modes II-IV are not
