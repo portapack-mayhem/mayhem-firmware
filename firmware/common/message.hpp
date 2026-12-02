@@ -184,6 +184,10 @@ class Message {
         SubGhzChatPacket = 125,
         HorusPacket = 126,
         HorusRxStatus = 127,
+        DabConfigure = 128,
+        DabFib = 129,
+        DabPad = 130,
+        DabStatus = 131,
         MAX
     };
 
@@ -2333,4 +2337,102 @@ struct WMBusPacketMessage : public Message {
     uint16_t length = 0;
     uint8_t data[500] = {0};
 };
+
+/* DAB/DAB+ receiver messages. The M4 runs demodulation, FEC and the codec; the
+ * M0 runs FIG parsing, the service database and the UI. Only control, FIB and
+ * PAD bytes and status cross; PCM stays on the M4. Over the 2 KB queue, FIBs
+ * are 12 x 32 bytes per 96 ms frame (~4 kB/s) and PAD a few kB/s. */
+
+/* size_cu 0 means FIC only: acquire and decode the ensemble, no audio. */
+struct DabConfigureMessage : public Message {
+    constexpr DabConfigureMessage(
+        uint16_t start_cu,
+        uint16_t size_cu,
+        uint8_t protection_level,
+        bool protection_option_b,
+        bool is_dab_plus,
+        uint32_t carrier_hz)
+        : Message(Message::ID::DabConfigure),
+          start_cu(start_cu),
+          size_cu(size_cu),
+          protection_level(protection_level),
+          protection_option_b(protection_option_b),
+          is_dab_plus(is_dab_plus),
+          carrier_hz(carrier_hz) {
+    }
+
+    uint16_t start_cu;
+    uint16_t size_cu;
+    uint8_t protection_level;
+    bool protection_option_b;
+    bool is_dab_plus;
+    /* Block centre, 0 if unknown. One crystal clocks tuner and sampler, so the
+     * measured carrier offset as a fraction of this is the sample clock's. */
+    uint32_t carrier_hz;
+};
+
+/* A FIB that passed its CRC. */
+struct DabFibMessage : public Message {
+    constexpr DabFibMessage(const uint8_t* bytes)
+        : Message(Message::ID::DabFib),
+          payload{} {
+        for (size_t i = 0; i < 32; i++)
+            payload[i] = bytes[i];
+    }
+
+    std::array<uint8_t, 32> payload;
+};
+
+/* Lifted out before decoding, so DLS and slideshow survive when the codec
+ * tier cannot play the audio. */
+struct DabPadMessage : public Message {
+    static constexpr size_t max_payload = 128;
+
+    constexpr DabPadMessage(const uint8_t* bytes, uint8_t length)
+        : Message(Message::ID::DabPad),
+          length(length),
+          payload{} {
+        for (size_t i = 0; i < length && i < max_payload; i++)
+            payload[i] = bytes[i];
+    }
+
+    uint8_t length;
+    std::array<uint8_t, max_payload> payload;
+};
+
+/* Once per 96 ms frame, and once a frame's worth of samples while hunting. */
+struct DabStatusMessage : public Message {
+    enum class Sync : uint8_t {
+        Searching = 0,
+        Locked = 2,
+    };
+
+    constexpr DabStatusMessage(
+        Sync sync,
+        uint8_t fib_errors,
+        uint16_t constellation_r4,
+        uint16_t null_dip_ratio,
+        uint16_t msc_state,
+        uint8_t units_decoded,
+        uint8_t audio_dry)
+        : Message(Message::ID::DabStatus),
+          sync(sync),
+          fib_errors(fib_errors),
+          constellation_r4(constellation_r4),
+          null_dip_ratio(null_dip_ratio),
+          msc_state(msc_state),
+          units_decoded(units_decoded),
+          audio_dry(audio_dry) {}
+
+    Sync sync;
+    uint8_t fib_errors;         // failed FIBs out of the 12 in this frame
+    uint16_t constellation_r4;  // FIC DQPSK tightness, thousandths: noise ~20, good 600+
+    uint16_t null_dip_ratio;    // reference power over null power, (S+N)/N
+    /* Bit 0 a subchannel runs, bit 1 DAB+, bits 4-10 its size in CU, bits
+     * 11-15 its start / 32: a change means a new station. */
+    uint16_t msc_state;
+    uint8_t units_decoded;  // audio units decoded since the last report
+    uint8_t audio_dry;      // audio DMA transfers concealed since the last report
+};
+
 #endif /*__MESSAGE_H__*/

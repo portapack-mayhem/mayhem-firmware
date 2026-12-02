@@ -446,6 +446,13 @@ set(EXTCPPSRC
 	external/horus_rx/main.cpp
 	external/horus_rx/ui_horus_rx.cpp
 	external/horus_rx/horus_v3.cpp
+
+	#dab_rx: see the size check below
+	external/dab_rx/main.cpp
+	external/dab_rx/ui_dab.cpp
+	external/dab_rx/dab_si.cpp
+	external/dab_rx/dab_pad.cpp
+	${COMMON}/dab/dab_common.cpp
 )
 
 set(EXTAPPLIST
@@ -554,8 +561,14 @@ set(EXTAPPLIST
 	vdl2_rx
 	subghz_chat
 	horus_rx
+	dab_rx
 )
 
+
+# On non-PRALINE targets, PAD/DLS is omitted to fit the 40 KB m4_code bank.
+if(NOT BOARD STREQUAL "PRALINE")
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
+endif()
 
 # External apps are linked into application.elf and sorted into their own regions by
 # section name (see external_tier*.ld). GCC's interprocedural passes can give an app
@@ -566,3 +579,13 @@ set_source_files_properties(
 	${EXTCPPSRC}
 	PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining"
 )
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set_source_files_properties(
+		external/dab_rx/main.cpp
+		external/dab_rx/ui_dab.cpp
+		external/dab_rx/dab_si.cpp
+		${COMMON}/dab/dab_common.cpp
+		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
+	)
+endif()
