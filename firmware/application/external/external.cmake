@@ -579,3 +579,13 @@ set_source_files_properties(
 	${EXTCPPSRC}
 	PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining"
 )
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set_source_files_properties(
+		external/dab_rx/main.cpp
+		external/dab_rx/ui_dab.cpp
+		external/dab_rx/dab_si.cpp
+		${COMMON}/dab/dab_common.cpp
+		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
+	)
+endif()

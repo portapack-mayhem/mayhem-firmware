@@ -40,9 +40,7 @@
 #include "dab_ofdm.hpp"
 #include "dab_simd.hpp"
 #include "dab_fft_twiddles.hpp"
-#ifdef PRALINE
 #include "sine_table_int8.hpp"
-#endif
 #include <cmath>
 
 namespace dab {
@@ -61,23 +59,70 @@ static_assert(1u << kStages == kFftSize, "stage count must match the transform s
 /* Load-bearing: with plain inline, -Os leaves cmul() a call (3 bl/butterfly). */
 #define DAB_FFT_INLINE inline __attribute__((always_inline))
 
-/* Q15 cos(2*pi*idx/2048) for idx in [0..512], interpolated from kFftCos[129]
- * (<= 1 LSB error, -90 dB SFDR). */
+/* Q15 cos(2*pi*idx/2048) for idx in [0..512], interpolated from kFftCos[130]
+ * (<= 1 LSB error, -90 dB SFDR). Branchless via the trailing sentinel at 129. */
 DAB_FFT_INLINE int16_t fft_cos_q15(size_t idx) {
     const size_t k = idx >> 2;
-    const size_t r = idx & 3u;
+    const int32_t r = static_cast<int32_t>(idx & 3u);
     const int32_t a = kFftCos[k];
-    if (r == 0)
-        return static_cast<int16_t>(a);
     const int32_t b = kFftCos[k + 1];
-    return static_cast<int16_t>((a * static_cast<int32_t>(4 - r) + b * static_cast<int32_t>(r) + 2) >> 2);
+    return static_cast<int16_t>(a + (((b - a) * r + 2) >> 2));
 }
 
-/* W^idx = exp(-j*2*pi*idx/2048) from quarter-wave kFftCos[129]. */
+#if defined(DAB_FFT_PACKED)
+DAB_FFT_INLINE uint32_t fft_load(const FftComplex* p) {
+    uint32_t v;
+    __builtin_memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+DAB_FFT_INLINE void fft_store(FftComplex* p, uint32_t v) {
+    __builtin_memcpy(static_cast<void*>(p), &v, sizeof(v));
+}
+
+/* W^idx = exp(-j*2*pi*idx/2048) packed as (im<<16)|re from kFftCos[130]. */
 #ifdef PRALINE
 DAB_FFT_INLINE
+#else
+__attribute__((noinline))
 #endif
-FftComplex twiddle_value(size_t idx) {
+uint32_t twiddle(size_t idx) {
+    const size_t q = idx & (kFftSize / 4 - 1);
+    const int16_t c = fft_cos_q15(q);
+    const int16_t s = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - q));
+    int16_t re, im;
+    switch ((idx >> (kStages - 2)) & 3u) {
+        case 1:
+            re = s;
+            im = static_cast<int16_t>(-c);
+            break;
+        case 2:
+            re = static_cast<int16_t>(-c);
+            im = static_cast<int16_t>(-s);
+            break;
+        case 3:
+            re = static_cast<int16_t>(-s);
+            im = c;
+            break;
+        default:
+            re = c;
+            im = s;
+            break;
+    }
+    return static_cast<uint32_t>(static_cast<uint16_t>(re)) |
+           (static_cast<uint32_t>(static_cast<uint16_t>(im)) << 16);
+}
+
+/* (x*w) >> 15, truncating on the pack: SMUSD, SMUADX, ASR, and PKHBT's own
+ * shifter for the imaginary half. */
+DAB_FFT_INLINE uint32_t cmul(uint32_t x, uint32_t w) {
+    const int32_t tr = dsp_smusd(x, w) >> 15;
+    return dsp_pack_lsl1(static_cast<uint32_t>(tr),
+                         static_cast<uint32_t>(dsp_smuadx(x, w)));
+}
+#else
+/* W^idx = exp(-j*2*pi*idx/2048) from quarter-wave kFftCos[130]. */
+DAB_FFT_INLINE FftComplex twiddle(size_t idx) {
     const size_t q = idx & (kFftSize / 4 - 1);
     const int16_t c = fft_cos_q15(q);
     const int16_t s = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - q));
@@ -92,37 +137,8 @@ FftComplex twiddle_value(size_t idx) {
             return FftComplex{c, s};
     }
 }
-
-#if defined(DAB_FFT_PACKED)
-DAB_FFT_INLINE uint32_t fft_load(const FftComplex* p) {
-    uint32_t v;
-    __builtin_memcpy(&v, p, sizeof(v));
-    return v;
-}
-
-DAB_FFT_INLINE void fft_store(FftComplex* p, uint32_t v) {
-    __builtin_memcpy(static_cast<void*>(p), &v, sizeof(v));
-}
-
-DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
-    const FftComplex w = twiddle_value(idx);
-    return fft_load(&w);
-}
-
-/* (x*w) >> 15, truncating on the pack: SMUSD, SMUADX, ASR, and PKHBT's own
- * shifter for the imaginary half. */
-DAB_FFT_INLINE uint32_t cmul(uint32_t x, uint32_t w) {
-    const int32_t tr = dsp_smusd(x, w) >> 15;
-    return dsp_pack_lsl1(static_cast<uint32_t>(tr),
-                         static_cast<uint32_t>(dsp_smuadx(x, w)));
-}
-#else
-DAB_FFT_INLINE FftComplex twiddle(size_t idx) {
-    return twiddle_value(idx);
-}
 #endif
 
-#ifdef PRALINE
 /* DIT stages s and s+1, kM == 1 << s. A group is j, j+m, j+2m, j+3m of a 4m
  * block; j+2m takes W^k, j+m W^2k, j+3m W^3k. kHalve halves the first sub-stage,
  * where 3, 5, 7 and 9 land. noinline for its own register frame; kM a constant
@@ -206,11 +222,11 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
 #endif
     }
 }
-#else
-/* DIT stages s and s+1, m == 1 << s. A group is j, j+m, j+2m, j+3m of a 4m
- * block; j+2m takes W^k, j+m W^2k, j+3m W^3k. Single non-templated function
- * saves ~1 KB of M4 code bank over 5 template instantiations. */
-__attribute__((noinline)) void radix4_pass(FftComplex* data, size_t m, bool halve) {
+#ifndef PRALINE
+/* Halving DIT radix-4 pass (stages 3..10, m = 8, 32, 128, 512) shared across
+ * passes to stay compact on HackRF One. Walks a single pointer by +/-m so the
+ * inner butterfly loop holds all live values in registers with zero spills. */
+__attribute__((noinline)) void radix4_pass_halve(FftComplex* data, size_t m) {
     const size_t group = 4 * m;
     const size_t step = kFftSize / group;
 
@@ -223,27 +239,31 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data, size_t m, bool halv
         const uint32_t w3 = twiddle(3 * i1);
 
         FftComplex* p = data + j;
-        size_t n = step;
+        FftComplex* const end = p + kFftSize;
         do {
-            const uint32_t a = fft_load(p);
-            const uint32_t tc = cmul(fft_load(p + m), w2);
-            const uint32_t tb = cmul(fft_load(p + 2 * m), w1);
-            const uint32_t td = cmul(fft_load(p + 3 * m), w3);
+            FftComplex* q = p;
+            const uint32_t a = fft_load(q);
+            q += m;
+            const uint32_t tc = cmul(fft_load(q), w2);
+            q += m;
+            const uint32_t tb = cmul(fft_load(q), w1);
+            q += m;
+            const uint32_t td = cmul(fft_load(q), w3);
 
-            const uint32_t s0 = halve ? dsp_shadd16(a, tc) : dsp_qadd16(a, tc);
-            const uint32_t s1 = halve ? dsp_shsub16(a, tc) : dsp_qsub16(a, tc);
-            const uint32_t s2 = halve ? dsp_shadd16(tb, td) : dsp_qadd16(tb, td);
-            const uint32_t s3 = halve ? dsp_shsub16(tb, td) : dsp_qsub16(tb, td);
+            const uint32_t s0 = dsp_shadd16(a, tc);
+            const uint32_t s1 = dsp_shsub16(a, tc);
+            const uint32_t s2 = dsp_shadd16(tb, td);
+            const uint32_t s3 = dsp_shsub16(tb, td);
 
-            /* The second sub-stage's -j rotation is free: QSAX and QASX
-             * combine s1 and s3 with the halves exchanged. */
+            fft_store(q, dsp_qasx(s1, s3));
+            q -= m;
+            fft_store(q, dsp_qsub16(s0, s2));
+            q -= m;
+            fft_store(q, dsp_qsax(s1, s3));
             fft_store(p, dsp_qadd16(s0, s2));
-            fft_store(p + m, dsp_qsax(s1, s3));
-            fft_store(p + 2 * m, dsp_qsub16(s0, s2));
-            fft_store(p + 3 * m, dsp_qasx(s1, s3));
 
             p += group;
-        } while (--n);
+        } while (p != end);
 #else
         const FftComplex w1 = twiddle(i1);
         const FftComplex w2 = twiddle(2 * i1);
@@ -267,14 +287,14 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data, size_t m, bool halv
             const int32_t tdr = (int32_t(p3->re) * w3.re - int32_t(p3->im) * w3.im) >> 15;
             const int32_t tdi = (int32_t(p3->re) * w3.im + int32_t(p3->im) * w3.re) >> 15;
 
-            const int32_t s0r = halve ? (ar + tcr) >> 1 : ar + tcr;
-            const int32_t s0i = halve ? (ai + tci) >> 1 : ai + tci;
-            const int32_t s1r = halve ? (ar - tcr) >> 1 : ar - tcr;
-            const int32_t s1i = halve ? (ai - tci) >> 1 : ai - tci;
-            const int32_t s2r = halve ? (tbr + tdr) >> 1 : tbr + tdr;
-            const int32_t s2i = halve ? (tbi + tdi) >> 1 : tbi + tdi;
-            const int32_t s3r = halve ? (tbr - tdr) >> 1 : tbr - tdr;
-            const int32_t s3i = halve ? (tbi - tdi) >> 1 : tbi - tdi;
+            const int32_t s0r = (ar + tcr) >> 1;
+            const int32_t s0i = (ai + tci) >> 1;
+            const int32_t s1r = (ar - tcr) >> 1;
+            const int32_t s1i = (ai - tci) >> 1;
+            const int32_t s2r = (tbr + tdr) >> 1;
+            const int32_t s2i = (tbi + tdi) >> 1;
+            const int32_t s3r = (tbr - tdr) >> 1;
+            const int32_t s3i = (tbi - tdi) >> 1;
 
             p0->re = saturate16(s0r + s2r);
             p0->im = saturate16(s0i + s2i);
@@ -335,10 +355,10 @@ static void fft2048_step(FftComplex* data, uint8_t step) {
 #endif
             }
             break;
-#ifdef PRALINE
         case 2:
             radix4_pass<2, false>(data);
             break; /* stages 1, 2                */
+#ifdef PRALINE
         case 3:
             radix4_pass<8, true>(data);
             break; /* stages 3, 4 -- halve at 3  */
@@ -352,12 +372,11 @@ static void fft2048_step(FftComplex* data, uint8_t step) {
             radix4_pass<512, true>(data);
             break; /* stages 9, 10 -- halve at 9 */
 #else
-        case 2:
         case 3:
         case 4:
         case 5:
         case 6:
-            radix4_pass(data, size_t(2) << (2 * (step - 2)), step > 2);
+            radix4_pass_halve(data, size_t(8) << (2 * (step - 3)));
             break;
 #endif
         default:
@@ -880,33 +899,9 @@ void FrequencyCorrector::set_offset(float offset_hz) {
 }
 
 namespace {
-#ifdef PRALINE
 DAB_FFT_INLINE int32_t sine_i8(uint8_t index) {
     return sine_table_i8[index];
 }
-#else
-/* 8-bit sine in [-127, 127] from kFftCos[129] (reuses the FFT cosine table so
- * sine_table_i8's 256 B stays out of the M4 code bank). */
-DAB_FFT_INLINE int32_t sine_i8(uint8_t index) {
-    const uint8_t q = index & 63u;
-    int32_t v;
-    switch (index >> 6) {
-        case 0:
-            v = kFftCos[128u - 2u * q] >> 8;
-            break;
-        case 1:
-            v = kFftCos[2u * q] >> 8;
-            break;
-        case 2:
-            v = -(kFftCos[128u - 2u * q] >> 8);
-            break;
-        default:
-            v = -(kFftCos[2u * q] >> 8);
-            break;
-    }
-    return v;
-}
-#endif
 
 #if defined(__ARM_FEATURE_SIMD32)
 /* cos low, sin high for SMUSD/SMUADX. */
@@ -914,6 +909,17 @@ DAB_FFT_INLINE uint32_t pack_twiddle_i8(uint8_t index) {
     const uint32_t c = static_cast<uint16_t>(static_cast<int16_t>(sine_i8(static_cast<uint8_t>(index + 64))));
     const uint32_t s = static_cast<uint16_t>(static_cast<int16_t>(sine_i8(index)));
     return c | (s << 16);
+}
+
+/* Load a 2-byte Iq8 pair and sign-extend both bytes to 16-bit SIMD lanes
+ * (low=i, high=q) via one halfword load + SXTB16. */
+DAB_FFT_INLINE uint32_t load_iq8_packed(const Iq8* p) {
+    uint16_t raw;
+    __builtin_memcpy(&raw, p, sizeof(raw));
+    const uint32_t spread = static_cast<uint32_t>(raw) | (static_cast<uint32_t>(raw) << 8);
+    uint32_t out;
+    __asm("sxtb16 %0, %1" : "=r"(out) : "r"(spread));
+    return out;
 }
 #endif
 }  // namespace
@@ -973,21 +979,23 @@ void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count
     }
 
 #if defined(__ARM_FEATURE_SIMD32)
+    uint32_t phase = phase_;
+    const uint32_t inc = static_cast<uint32_t>(phase_increment_);
     const int shift = 7 - static_cast<int>(boost_);
+    const uint32_t rshift = shift >= 0 ? static_cast<uint32_t>(shift) : 0u;
+    const uint32_t lshift = shift < 0 ? static_cast<uint32_t>(-shift) : 0u;
     for (size_t n = 0; n < count; n++) {
-        const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
-        const uint32_t tw = pack_twiddle_i8(index);
-        const uint32_t sample = static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].i))) |
-                                (static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].q))) << 16);
+        const uint32_t tw = pack_twiddle_i8(static_cast<uint8_t>(phase >> 24));
+        phase += inc;
+        const uint32_t sample = load_iq8_packed(&samples[n]);
 
-        const int32_t re = dsp_smusd(sample, tw);
-        const int32_t im = dsp_smuadx(sample, tw);
-
-        out[n].re = saturate16(shift >= 0 ? (re >> shift) : (re << -shift));
-        out[n].im = saturate16(shift >= 0 ? (im >> shift) : (im << -shift));
-
-        phase_ += static_cast<uint32_t>(phase_increment_);
+        const int32_t re = (dsp_smusd(sample, tw) << lshift) >> rshift;
+        const int32_t im = (dsp_smuadx(sample, tw) << lshift) >> rshift;
+        const uint32_t packed = static_cast<uint32_t>(static_cast<uint16_t>(saturate16(re))) |
+                                (static_cast<uint32_t>(static_cast<uint16_t>(saturate16(im))) << 16);
+        fft_store(&out[n], packed);
     }
+    phase_ = phase;
 #else
     for (size_t n = 0; n < count; n++) {
         const uint8_t index = static_cast<uint8_t>(phase_ >> 24);

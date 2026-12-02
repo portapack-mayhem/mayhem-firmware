@@ -457,15 +457,14 @@ bool fill_keep(uint32_t vector, uint8_t keep[8]) {
     return true;
 }
 
-inline uint16_t fetch_step_3bit(const uint8_t* run, size_t code, uint8_t keep) {
-    static constexpr uint16_t kMask[5] = {0x0000u, 0x000Fu, 0x00FFu, 0x0FFFu, 0xFFFFu};
+inline __attribute__((always_inline)) uint16_t fetch_step_3bit(const uint8_t* run, size_t code, uint8_t keep) {
     const size_t bit = code * 3;
     uint32_t w;
     __builtin_memcpy(&w, run + (bit >> 3), sizeof(w));
     w >>= (bit & 7u);
     uint32_t n = (w & 0x007u) | ((w & 0x038u) << 1) | ((w & 0x1C0u) << 2) | ((w & 0xE00u) << 3);
     n |= (n & 0x4444u) << 1;
-    return static_cast<uint16_t>(n & kMask[keep]);
+    return static_cast<uint16_t>(n & (0xFFFFu >> (16u - (keep << 2))));
 }
 }  // namespace
 
@@ -507,24 +506,24 @@ size_t DepunctureStream::next(uint16_t* out, size_t max_steps) {
     size_t c = code;
     uint8_t g = group;
 
-    while (n < max_steps && steps1 > 0) {
-        const uint8_t k = keep1[g];
+    while (n < max_steps) {
+        uint8_t k;
+        if (steps1 > 0) {
+            k = keep1[g];
+            g = static_cast<uint8_t>((g + 1u) & 7u);
+            --steps1;
+        } else if (steps2 > 0) {
+            k = keep2[g];
+            g = static_cast<uint8_t>((g + 1u) & 7u);
+            --steps2;
+        } else if (tail > 0) {
+            k = 2;
+            --tail;
+        } else {
+            break;
+        }
         out[n++] = fetch_step_3bit(src, c, k);
         c += k;
-        g = static_cast<uint8_t>((g + 1u) & 7u);
-        --steps1;
-    }
-    while (n < max_steps && steps2 > 0) {
-        const uint8_t k = keep2[g];
-        out[n++] = fetch_step_3bit(src, c, k);
-        c += k;
-        g = static_cast<uint8_t>((g + 1u) & 7u);
-        --steps2;
-    }
-    while (n < max_steps && tail > 0) {
-        out[n++] = fetch_step_3bit(src, c, 2);
-        c += 2;
-        --tail;
     }
 
     code = c;
@@ -1013,6 +1012,33 @@ __attribute__((noinline)) static uint32_t byte_max(const uint8_t* m) {
 }
 #endif
 
+#ifndef PRALINE
+/* Two quads (qa and qa^3) sharing one branch-metric pattern: isolated in its
+ * own register frame so -Os keeps all variables in registers with zero spills. */
+__attribute__((noinline)) static uint64_t viterbi_group(const uint8_t* __restrict cur,
+                                                        uint8_t* __restrict nxt,
+                                                        uint32_t bp,
+                                                        uint32_t qa) {
+    const uint32_t bn = dsp_usub8(kByteSpanWord, bp);
+    uint32_t dec_lo = 0;
+    uint32_t dec_hi = 0;
+    uint32_t q = qa;
+    for (int iter = 0; iter < 2; ++iter) {
+        const uint32_t e = byte_load32(cur + 4 * q);
+        const uint32_t o = byte_load32(cur + kViterbiStates / 2 + 4 * q);
+        uint32_t best;
+        dec_lo |= byte_acs(dsp_uqadd8(e, bp), dsp_uqadd8(o, bn), best) << (4 * q);
+        byte_store16(nxt + 2 * q, byte_pack_even(best));
+        byte_store16(nxt + kViterbiStates / 2 + 2 * q, byte_pack_odd(best));
+        dec_hi |= byte_acs(dsp_uqadd8(e, bn), dsp_uqadd8(o, bp), best) << (4 * q);
+        byte_store16(nxt + kViterbiStates / 4 + 2 * q, byte_pack_even(best));
+        byte_store16(nxt + kViterbiStates / 2 + kViterbiStates / 4 + 2 * q, byte_pack_odd(best));
+        q ^= 3u;
+    }
+    return static_cast<uint64_t>(dec_lo) | (static_cast<uint64_t>(dec_hi) << 32);
+}
+#endif
+
 size_t ViterbiDecoder::best_state(const metric_t* m) const {
     /* The winner four states at a time: the maximum, then one USUB8/SEL/USAD8
      * per word for the lanes holding it. Ties go to the first index. */
@@ -1064,9 +1090,6 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
         /* Correlation metric: agreeing with a confident soft value scores
          * high, an erasure (0) scores nothing either way. */
 
-        uint32_t dec_lo = 0;
-        uint32_t dec_hi = 0;
-
         /* Next states ns and ns+32 share predecessors 2i, 2i+1 and differ only
          * in register bit 6, set in every generator, so their branch metrics
          * are negatives. In the split layout (even state s at s/2, odd at
@@ -1099,12 +1122,15 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             const uint32_t pc = wm + pu - pv;
             const uint32_t pd = wp - pu - pv;
 
+#ifdef PRALINE
+            uint32_t dec_lo = 0;
+            uint32_t dec_hi = 0;
+
             const uint8_t* __restrict ew = cur;
             const uint8_t* __restrict ow = cur + kStates / 2;
             uint8_t* __restrict ne = nxt;
             uint8_t* __restrict no = nxt + kStates / 2;
 
-#ifdef PRALINE
 /* Quad q writes next states 4q..4q+3 from the low half and 32+4q..32+4q+3 from
  * the high half: split-layout indices 2q, 2q+1 (evens) and 32+2q, 32+2q+1
  * (odds), two halfword stores per half. */
@@ -1139,31 +1165,15 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             DAB_BYTE_GROUP(5, 6, pd)
 #undef DAB_BYTE_GROUP
 #undef DAB_BYTE_QUAD
+            decision_[t & kRingMask] = static_cast<uint64_t>(dec_lo) |
+                                       (static_cast<uint64_t>(dec_hi) << 32);
 #else
-            static constexpr uint8_t kGroupQ[4][2] = {{0, 3}, {1, 2}, {4, 7}, {5, 6}};
-            const uint32_t bp_tab[4] = {pa, pb, pc, pd};
-
-            for (size_t gi = 0; gi < 4; ++gi) {
-                const uint32_t bp = bp_tab[gi];
-                const uint32_t bn = dsp_usub8(kByteSpanWord, bp);
-                for (size_t qi = 0; qi < 2; ++qi) {
-                    const size_t q = kGroupQ[gi][qi];
-                    const uint32_t e = byte_load32(ew + 4 * q);
-                    const uint32_t o = byte_load32(ow + 4 * q);
-                    uint32_t best;
-                    dec_lo |= byte_acs(dsp_uqadd8(e, bp), dsp_uqadd8(o, bn), best) << (4 * q);
-                    byte_store16(ne + 2 * q, byte_pack_even(best));
-                    byte_store16(no + 2 * q, byte_pack_odd(best));
-                    dec_hi |= byte_acs(dsp_uqadd8(e, bn), dsp_uqadd8(o, bp), best) << (4 * q);
-                    byte_store16(ne + kStates / 4 + 2 * q, byte_pack_even(best));
-                    byte_store16(no + kStates / 4 + 2 * q, byte_pack_odd(best));
-                }
-            }
+            decision_[t & kRingMask] = viterbi_group(cur, nxt, pa, 0) |
+                                       viterbi_group(cur, nxt, pb, 1) |
+                                       viterbi_group(cur, nxt, pc, 4) |
+                                       viterbi_group(cur, nxt, pd, 5);
 #endif
         }
-
-        decision_[t & kRingMask] = static_cast<uint64_t>(dec_lo) |
-                                   (static_cast<uint64_t>(dec_hi) << 32);
 
         /* Renormalise against a ceiling: a saturating subtract pulls the
          * maximum down to kByteCeil, which bounds the top and floors states

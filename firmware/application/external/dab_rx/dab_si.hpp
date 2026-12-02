@@ -74,16 +74,10 @@ const BlockTable& l_band_blocks();
 /* Both bands. nullptr for an unknown or null name (cache input is unvalidated). */
 const Block* find_block(const char* name);
 #else
-/* Compact Band III table (6 B/entry, zero pointer relocations): every Band III
- * DAB centre frequency is an exact multiple of 16 kHz. */
-struct CompactBlock {
-    char name[4];
-    uint16_t freq_16khz;
-    uint32_t frequency_hz() const { return static_cast<uint32_t>(freq_16khz) * 16000u; }
-};
-
+/* Compact Band III lookup (82 B tables, 41 blocks 5A..13F). Writes the
+ * NUL-terminated block name into `name` (if non-null) and returns Hz. */
 constexpr size_t kBandIiiCount = 41;
-const CompactBlock* band_iii_compact();
+uint32_t band_iii_block(size_t index, char name[4]);
 #endif
 
 /* ---- FIG parsing ---- */

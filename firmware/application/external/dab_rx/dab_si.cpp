@@ -296,19 +296,35 @@ const Block* find_block(const char* name) {
     return find_in(lb.items, lb.count, name);
 }
 #else
-const CompactBlock* band_iii_compact() {
-    static constexpr CompactBlock table[kBandIiiCount] = {
-        {"5A", 10933}, {"5B", 11040}, {"5C", 11147}, {"5D", 11254},
-        {"6A", 11371}, {"6B", 11478}, {"6C", 11585}, {"6D", 11692},
-        {"7A", 11808}, {"7B", 11915}, {"7C", 12022}, {"7D", 12129},
-        {"8A", 12246}, {"8B", 12353}, {"8C", 12460}, {"8D", 12567},
-        {"9A", 12683}, {"9B", 12790}, {"9C", 12897}, {"9D", 13004},
-        {"10A", 13121}, {"10N", 13131}, {"10B", 13228}, {"10C", 13335}, {"10D", 13442},
-        {"11A", 13558}, {"11N", 13568}, {"11B", 13665}, {"11C", 13772}, {"11D", 13879},
-        {"12A", 13996}, {"12N", 14006}, {"12B", 14103}, {"12C", 14210}, {"12D", 14317},
-        {"13A", 14424}, {"13B", 14531}, {"13C", 14638}, {"13D", 14736}, {"13E", 14843}, {"13F", 14950},
-    };
-    return table;
+uint32_t band_iii_block(size_t index, char name[4]) {
+    static constexpr uint8_t kDelta16k[kBandIiiCount] = {
+        0, 107, 107, 107, 117, 107, 107, 107, 116, 107, 107, 107, 117, 107, 107, 107,
+        116, 107, 107, 107, 117, 10, 97, 107, 107, 116, 10, 97, 107, 107, 117, 10,
+        97, 107, 107, 107, 107, 107, 98, 107, 107};
+    static constexpr uint8_t kCode[kBandIiiCount] = {
+        0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27,
+        32, 33, 34, 35, 40, 46, 41, 42, 43, 48, 54, 49, 50, 51, 56, 62,
+        57, 58, 59, 64, 65, 66, 67, 68, 69};
+    static constexpr char kSub[] = "ABCDEFN";
+
+    if (index >= kBandIiiCount)
+        return 0;
+
+    if (name != nullptr) {
+        const uint8_t c = kCode[index];
+        const uint8_t ch = static_cast<uint8_t>((c >> 3) + 5u);
+        char* p = name;
+        if (ch >= 10u)
+            *p++ = '1';
+        *p++ = static_cast<char>('0' + (ch % 10u));
+        *p++ = kSub[c & 7u];
+        *p = '\0';
+    }
+
+    uint32_t khz16 = 10933u;
+    for (size_t i = 1; i <= index; ++i)
+        khz16 += kDelta16k[i];
+    return khz16 * 16000u;
 }
 #endif
 

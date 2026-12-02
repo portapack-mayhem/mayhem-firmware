@@ -141,12 +141,18 @@ static inline uint32_t dsp_pack_lsl1(uint32_t lo_shifted, uint32_t hi_raw) {
 }
 #endif
 
-static inline int16_t saturate16(int32_t v) {
+static inline __attribute__((always_inline)) int16_t saturate16(int32_t v) {
+#if defined(__ARM_ARCH_7EM__) || defined(__ARM_FEATURE_SAT)
+    int32_t r;
+    __asm("ssat %0, #16, %1" : "=r"(r) : "r"(v));
+    return static_cast<int16_t>(r);
+#else
     if (v > 32767)
         return 32767;
     if (v < -32768)
         return -32768;
     return static_cast<int16_t>(v);
+#endif
 }
 
 static inline __attribute__((always_inline)) uint32_t reverse_bits32(uint32_t v) {
