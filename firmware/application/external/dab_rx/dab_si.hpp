@@ -54,6 +54,7 @@ size_t to_display(const uint8_t* in, size_t length, uint8_t charset, char* out, 
 
 /* DAB channel raster for Band III and L-Band, per ETSI EN 300 401 Annex A. */
 
+#ifdef PRALINE
 struct Block {
     const char* name;
     uint32_t frequency_hz;
@@ -72,6 +73,18 @@ const BlockTable& l_band_blocks();
 
 /* Both bands. nullptr for an unknown or null name (cache input is unvalidated). */
 const Block* find_block(const char* name);
+#else
+/* Compact Band III table (6 B/entry, zero pointer relocations): every Band III
+ * DAB centre frequency is an exact multiple of 16 kHz. */
+struct CompactBlock {
+    char name[4];
+    uint16_t freq_16khz;
+    uint32_t frequency_hz() const { return static_cast<uint32_t>(freq_16khz) * 16000u; }
+};
+
+constexpr size_t kBandIiiCount = 41;
+const CompactBlock* band_iii_compact();
+#endif
 
 /* ---- FIG parsing ---- */
 
@@ -97,6 +110,7 @@ enum class ComponentKind : uint8_t {
     MscPacketData = 3,
 };
 
+#ifdef PRALINE
 struct DabTime {
     uint32_t mjd{0};  // Modified Julian Date
     uint8_t hours{0};
@@ -145,6 +159,19 @@ class FigParser {
     uint32_t figs_unhandled_{0};
     uint32_t figs_malformed_{0};
 };
+#else
+class EnsembleDatabase;
+
+class FigParser {
+   public:
+    bool parse_fib(const uint8_t fib[kFibBytes], EnsembleDatabase& sink);
+    void reset_counters() {}
+
+   private:
+    void parse_type0(const uint8_t* body, size_t length, EnsembleDatabase& sink);
+    void parse_type1(const uint8_t* body, size_t length, EnsembleDatabase& sink);
+};
+#endif
 
 /* ---- Ensemble database ---- */
 
@@ -202,6 +229,7 @@ struct DabService {
     bool is_resolved() const { return has_label() && (has_subchannel() || is_uep()); }
 };
 
+#ifdef PRALINE
 class EnsembleDatabase : public FigSink {
    public:
     EnsembleDatabase() { clear(); }
@@ -235,6 +263,27 @@ class EnsembleDatabase : public FigSink {
     void on_programme_type(uint32_t sid, uint8_t pty) override;
     void on_country(uint8_t ecc) override;
     void on_user_application(uint32_t sid, uint16_t app_type) override;
+#else
+class EnsembleDatabase {
+   public:
+    EnsembleDatabase() { clear(); }
+
+    void clear();
+
+    const DabService* services() const { return services_; }
+    size_t service_count() const { return service_count_; }
+
+    bool has_ensemble_id() const { return has_ensemble_id_; }
+
+    bool reconfiguration_pending() const { return reconfiguration_; }
+    void acknowledge_reconfiguration() { reconfiguration_ = false; }
+
+    void on_ensemble(uint16_t eid, uint16_t cif_count, bool reconfiguration);
+    void on_subchannel(uint8_t subch_id, uint16_t start_cu, uint16_t size_cu, const ProtectionProfile& protection);
+    void on_service_component(uint32_t sid, uint8_t subch_id, ComponentKind kind, uint8_t ascty, bool primary);
+    void on_component_global_definition(uint32_t sid, uint8_t scids, uint8_t subch_id, bool programme_service);
+    void on_label(uint32_t id, LabelKind kind, const char* text);
+#endif
 
    private:
     struct Subchannel {

@@ -29,6 +29,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace dab {
 
@@ -170,7 +171,11 @@ constexpr size_t kInterleaverLatencyCifs = 15;
 
 class TimeDeinterleaver {
    public:
-    TimeDeinterleaver() = default;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    TimeDeinterleaver() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); }
+    explicit TimeDeinterleaver(ZeroedTag) {}
+#pragma GCC diagnostic pop
 
     /* `bits_per_cif` must be a non-zero multiple of 16, at most
      * kMaxCodedBitsPerCif. `storage` holds storage_bytes_for() bytes, outlives
@@ -200,16 +205,16 @@ class TimeDeinterleaver {
     static uint8_t branch_delay(uint8_t branch);
 
    private:
-    size_t bits_per_cif_{0};
-    size_t per_branch_{0};
-    size_t row_{0};
-    uint16_t offset_[kInterleaverBranches]{};
-    uint8_t head_[kInterleaverBranches]{};
-    uint8_t depth_[kInterleaverBranches]{};
-    size_t pushed_{0};
+    size_t bits_per_cif_;
+    size_t per_branch_;
+    size_t row_;
+    uint16_t offset_[kInterleaverBranches];
+    uint8_t head_[kInterleaverBranches];
+    uint8_t depth_[kInterleaverBranches];
+    size_t pushed_;
 
-    uint8_t* storage_{nullptr};
-    size_t storage_bytes_{0};
+    uint8_t* storage_;
+    size_t storage_bytes_;
 
     /* Advances every branch's head; true once the pipeline has filled. */
     inline bool end_cif();
@@ -247,14 +252,19 @@ size_t depuncture_fic_packed(const int8_t* punctured, uint16_t* out, size_t out_
  * does not balance (corrupt FIG 0/1, unsupported profile) is rejected. */
 
 struct MscSchedule {
-    uint16_t l1{0};  // blocks punctured with pi1
-    uint8_t pi1{0};  // puncturing vector index, 1..24
-    uint16_t l2{0};  // blocks punctured with pi2
-    uint8_t pi2{0};  // pi1 - 1
-    uint32_t payload_bits{0};
-    uint32_t mother_bits{0};
-    uint32_t punctured_bits{0};  // equals capacity, size_cu * 64
-    bool valid{false};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    MscSchedule() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); }
+    explicit MscSchedule(ZeroedTag) {}
+#pragma GCC diagnostic pop
+    uint16_t l1;  // blocks punctured with pi1
+    uint8_t pi1;  // puncturing vector index, 1..24
+    uint16_t l2;  // blocks punctured with pi2
+    uint8_t pi2;  // pi1 - 1
+    uint32_t payload_bits;
+    uint32_t mother_bits;
+    uint32_t punctured_bits;  // equals capacity, size_cu * 64
+    bool valid;
 };
 
 /* At most two CIF symbols: an 84 CU subchannel over three decodes about half
@@ -319,14 +329,19 @@ size_t depuncture_msc_packed(const MscSchedule& schedule,
  * emits trellis step words a slice at a time so no 5.4 KB mother buffer is
  * needed. `packed_soft` must stay readable four bytes past its last code. */
 struct DepunctureStream {
-    const uint8_t* src{nullptr};
-    size_t code{0};
-    uint32_t steps1{0};
-    uint32_t steps2{0};
-    uint8_t tail{0};
-    uint8_t group{0};
-    uint8_t keep1[8]{};
-    uint8_t keep2[8]{};
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    DepunctureStream() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); }
+    explicit DepunctureStream(ZeroedTag) {}
+#pragma GCC diagnostic pop
+    const uint8_t* src;
+    size_t code;
+    uint32_t steps1;
+    uint32_t steps2;
+    uint8_t tail;
+    uint8_t group;
+    uint8_t keep1[8];
+    uint8_t keep2[8];
 
     bool init_fic(const uint8_t* packed_soft);
     bool init_msc(const MscSchedule& schedule, const uint8_t* packed_soft);
@@ -361,7 +376,14 @@ class ViterbiDecoder {
     using Soft = uint16_t;
     static constexpr size_t kSoftPerStep = 1;
 
-    ViterbiDecoder() { reset(); }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    ViterbiDecoder() {
+        std::memset(static_cast<void*>(this), 0, sizeof(*this));
+        reset();
+    }
+    explicit ViterbiDecoder(ZeroedTag) {}
+#pragma GCC diagnostic pop
 
     void reset();
 
@@ -402,18 +424,18 @@ class ViterbiDecoder {
     size_t best_state(const metric_t* m) const;
     static size_t predecessor(size_t state, uint64_t decisions);
 
-    const Soft* in_{nullptr};
-    uint8_t* out_{nullptr};
-    size_t steps_total_{0};
-    size_t step_{0};
-    size_t payload_bits_{0};
-    bool busy_{false};
+    const Soft* in_;
+    uint8_t* out_;
+    size_t steps_total_;
+    size_t step_;
+    size_t payload_bits_;
+    bool busy_;
 
     /* Word aligned: the trellis reads and writes metrics four at a time. */
     alignas(4) metric_t metric_[kStates];
     alignas(4) metric_t next_metric_[kStates];
     uint64_t decision_[kRing];
-    size_t emitted_{0};
+    size_t emitted_;
 };
 
 /* Test encoder: `in_bits` payload bits (packed MSB first) to one byte per coded

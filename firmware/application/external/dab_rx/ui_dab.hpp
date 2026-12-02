@@ -30,21 +30,29 @@
 #include "ui_navigation.hpp"
 #include "ui_receiver.hpp"
 #include "ui_freq_field.hpp"
+#ifdef PRALINE
 #include "ui_rssi.hpp"
+#endif
 
 #include "app_settings.hpp"
 #include "file_path.hpp"
 #include "radio_state.hpp"
 
 #include "dab_si.hpp"
+#ifdef PRALINE
 #include "dab_pad.hpp"
+#endif
 
 #include <cstdint>
 #include <string>
 
 namespace ui::external_app::dab_rx {
 
+#ifdef PRALINE
 class DabView : public View, private dab::XpadSink {
+#else
+class DabView : public View {
+#endif
    public:
     DabView(NavigationView& nav);
     ~DabView();
@@ -61,11 +69,17 @@ class DabView : public View, private dab::XpadSink {
 
     void tune_block(size_t table_index);
     void on_fib(const uint8_t* fib);
+#ifdef PRALINE
     void on_pad(const uint8_t* data, size_t length);
+#endif
     void on_status(const DabStatusMessage& m);
     void refresh();
+#ifdef PRALINE
     void set_message(const std::string& text);
     void render_message();
+#else
+    void set_message(const char* text);
+#endif
     void refresh_service_options();
     void select_service(size_t index);
     void stop_audio();
@@ -77,9 +91,11 @@ class DabView : public View, private dab::XpadSink {
     void manage_engagement(bool locked, uint16_t constellation_r4);
     void retry_if_silent(uint16_t msc_state, uint8_t units_decoded);
 
+#ifdef PRALINE
     /* MOT slideshow groups are not taken: reassembly needs 32 KB of the M0's
      * 64 KB RAM, and this view cannot draw the image anyway. */
     void on_dls_group(const uint8_t* data, size_t length) override;
+#endif
 
     NavigationView& nav_;
 
@@ -88,7 +104,11 @@ class DabView : public View, private dab::XpadSink {
      * expects, but without an audio demodulator touching the codec. */
     RxRadioState radio_state_{
         225648000 /* frequency */,
+#ifdef PRALINE
         1750000 /* bandwidth, the MAX2831 floor and above DAB's 1.536 MHz */,
+#else
+        3500000 /* bandwidth: fits DAB's 1.536 MHz shifted by fs/4 = 512 kHz */,
+#endif
         dab::kSampleRate /* 2.048 Msps, DAB mode I native */,
         ReceiverModel::Mode::Capture};
 
@@ -108,8 +128,10 @@ class DabView : public View, private dab::XpadSink {
 
     dab::FigParser parser_{};
     dab::EnsembleDatabase database_{};
+#ifdef PRALINE
     dab::XpadParser xpad_{};
     dab::DlsAssembler dls_{};
+#endif
 
     uint8_t fib_error_rate_{0};
 
@@ -117,6 +139,7 @@ class DabView : public View, private dab::XpadSink {
      * of audio concealed over the last ~10 s (the baseband's dry-transfer
      * count, 144 transfers a frame). Counting starts after 1 s of flowing audio
      * (the deinterleaver fill is not a loss) or after 15 s regardless. */
+#ifdef PRALINE
     void account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry);
     static constexpr size_t kLostBuckets = 11;
     static constexpr uint16_t kLostBucketFrames = 10;
@@ -131,6 +154,9 @@ class DabView : public View, private dab::XpadSink {
     uint16_t warm_frames_{0};
     uint8_t warm_flow_{0};
     bool warm_{false};
+#else
+    uint16_t lost_state_{0};
+#endif
     bool locked_{false};
     uint16_t snr16_{0};
 
@@ -181,12 +207,16 @@ class DabView : public View, private dab::XpadSink {
      * its options. */
     size_t picker_count_{0};
 
+#ifdef PRALINE
     std::string message_{};
     size_t message_offset_{0};
     uint8_t message_tick_{0};
     uint8_t message_hold_{0};
     static constexpr uint8_t kMessageTicksPerChar = 3;
     static constexpr uint8_t kMessageHold = 20;
+#else
+    const char* message_{""};
+#endif
 
     Labels labels{
         {{UI_POS_X(0), UI_POS_Y(2)}, "BLK:", Theme::getInstance()->fg_light->foreground},
@@ -204,8 +234,10 @@ class DabView : public View, private dab::XpadSink {
     VGAGainField field_vga{
         {UI_POS_X(18), UI_POS_Y(0)}};
 
+#ifdef PRALINE
     RSSI rssi{
         {UI_POS_X(21), UI_POS_Y(0), UI_POS_WIDTH_REMAINING(24), 4}};
+#endif
 
     /* In the two columns the RSSI meter leaves free, as in other receivers:
      * this view starts the audio output, so it needs the control too. */
@@ -241,12 +273,14 @@ class DabView : public View, private dab::XpadSink {
             this->on_fib(message->payload.data());
         }};
 
+#ifdef PRALINE
     MessageHandlerRegistration message_handler_pad{
         Message::ID::DabPad,
         [this](Message* const p) {
             const auto message = static_cast<const DabPadMessage*>(p);
             this->on_pad(message->payload.data(), message->length);
         }};
+#endif
 
     MessageHandlerRegistration message_handler_status{
         Message::ID::DabStatus,

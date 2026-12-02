@@ -40,8 +40,8 @@ namespace dab {
  * saturates. */
 
 struct FftComplex {
-    int16_t re{0};
-    int16_t im{0};
+    int16_t re;
+    int16_t im;
 };
 
 /* In place, natural order in and out. The unscaled spectrum is the output
@@ -127,8 +127,8 @@ struct Iq16 {
 
 /* Layout matches complex8_t, the front end's own samples. */
 struct Iq8 {
-    int8_t i{0};
-    int8_t q{0};
+    int8_t i;
+    int8_t q;
 };
 
 /* The null symbol is the lowest-energy 2656-sample window. False if the buffer
@@ -161,6 +161,12 @@ void correct_frequency_offset(Iq16* samples, size_t count, float offset_hz);
  * up to 120 Hz, ~54 degrees per symbol, enough to cross DQPSK boundaries. */
 class FrequencyCorrector {
    public:
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+    FrequencyCorrector() : phase_{0}, phase_increment_{0}, boost_{0} {}
+    explicit FrequencyCorrector(ZeroedTag) {}
+#pragma GCC diagnostic pop
+
     /* Offset to remove, in Hz; restarts the phase. */
     void set_offset(float offset_hz);
 
@@ -180,9 +186,9 @@ class FrequencyCorrector {
     bool active() const { return phase_increment_ != 0; }
 
    private:
-    uint32_t phase_{0};
-    int32_t phase_increment_{0};
-    uint8_t boost_{0};
+    uint32_t phase_;
+    int32_t phase_increment_;
+    uint8_t boost_;
 };
 
 /* `bins`: FFT output, bin 0 at DC. `out`: kCarriers, frequency-deinterleaved. */

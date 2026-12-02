@@ -36,7 +36,9 @@
 
 #include "baseband_processor.hpp"
 #include "baseband_thread.hpp"
+#ifdef PRALINE
 #include "rssi_thread.hpp"
+#endif
 #include "message.hpp"
 
 #include "dab/dab_common.hpp"
@@ -52,6 +54,9 @@
 
 class DabProcessor : public BasebandProcessor {
    public:
+    static void* operator new(size_t size);
+    static void operator delete(void* ptr) noexcept;
+
     DabProcessor();
     ~DabProcessor();
     DabProcessor(const DabProcessor&) = delete;
@@ -73,12 +78,12 @@ class DabProcessor : public BasebandProcessor {
 
     /* A DabConfigureMessage, latched by on_message() and applied by execute(). */
     struct PendingConfig {
-        uint16_t start_cu{0};
-        uint16_t size_cu{0};
-        uint8_t protection_level{0};
-        bool protection_option_b{false};
-        bool is_dab_plus{false};
-        uint32_t carrier_hz{0};
+        uint16_t start_cu;
+        uint16_t size_cu;
+        uint8_t protection_level;
+        bool protection_option_b;
+        bool is_dab_plus;
+        uint32_t carrier_hz;
     };
 
     /* ---- Work handed from execute() to the worker, in symbol order ---- */
@@ -101,22 +106,22 @@ class DabProcessor : public BasebandProcessor {
     static constexpr uint8_t kJobRehunt = 4;      // Reset: after a failed grid, not a release
     static constexpr uint8_t kJobSetOffset = 0x80;  // Corrector: offset_hz is primed (low nibble = boost)
     struct Job {
-        JobKind kind{JobKind::Transform};
-        uint8_t slot{kNoSlot};  // window, or kNoSlot for a symbol that has none
-        uint8_t index{0};       // frame symbol, or FrameStart fic_rotate
-        uint8_t flags{0};       // Transform/Reset flags, Prs epoch, or Corrector boost|kJobSetOffset
+        JobKind kind;
+        uint8_t slot;   // window, or kNoSlot for a symbol that has none
+        uint8_t index;  // frame symbol, or FrameStart fic_rotate
+        uint8_t flags;  // Transform/Reset flags, Prs epoch, or Corrector boost|kJobSetOffset
         union {
             float offset_hz;
             uint32_t packed_config;
-        } arg{0.0f};
+        } arg;
     };
     static_assert(sizeof(Job) == 8, "Job must stay compact");
     /* A power of two. Transforms are bounded by the slots, so 16 easily holds
      * a full frame's small jobs. */
     static constexpr size_t kJobs = 16;
-    std::array<Job, kJobs> jobs_{};
-    volatile uint32_t jobs_head_{0};  // written by execute()
-    volatile uint32_t jobs_tail_{0};  // written by the worker
+    std::array<Job, kJobs> jobs_;
+    volatile uint32_t jobs_head_;  // written by execute()
+    volatile uint32_t jobs_tail_;  // written by the worker
     bool push_job(const Job& job);
 
     /* Transform windows awaiting the worker, which then demaps into them. A
@@ -125,15 +130,15 @@ class DabProcessor : public BasebandProcessor {
      * symbols a CIF has out at once (host model, also with the worker 1.4x
      * slower), and what fits the heap at 84 CU. A missing one erases a symbol. */
     static constexpr size_t kSlots = 3;
-    alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_{};
+    alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_;
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
-    std::array<volatile uint8_t, kSlots> slot_refs_{};
+    std::array<volatile uint8_t, kSlots> slot_refs_;
     uint8_t find_free_slot() const;
     void release_slot(uint8_t slot);
 
-    BinarySemaphore worker_sem_{};
-    Thread* worker_thread_{nullptr};
-    volatile bool worker_stop_{false};
+    BinarySemaphore worker_sem_;
+    Thread* worker_thread_;
+    volatile bool worker_stop_;
 
     /* ---- execute(): the sample path ---- */
 
@@ -150,8 +155,8 @@ class DabProcessor : public BasebandProcessor {
     /* `rehunt`: the grid failed, as against a release. */
     void restart_acquisition(bool rehunt = false);
 
-    PendingConfig pending_config_{};
-    volatile bool pending_config_valid_{false};
+    PendingConfig pending_config_;
+    volatile bool pending_config_valid_;
 
     static constexpr size_t baseband_fs = dab::kSampleRate;
 
@@ -164,14 +169,14 @@ class DabProcessor : public BasebandProcessor {
     static constexpr size_t kMscSymbolsPerCif = dab::kMscSymbols / dab::kCifsPerFrame;
     static constexpr size_t kSoftBitsPerSymbol = 2 * dab::kCarriers;
 
-    State state_{State::Searching};
+    State state_;
 
     /* idle_samples_ paces status while unsynchronised. */
     static constexpr size_t kSamplesPerFrame = (dab::kSampleRate * dab::kFrameDurationMs) / 1000;
-    size_t idle_samples_{0};
+    size_t idle_samples_;
 
-    uint32_t block_power_{0};
-    size_t block_fill_{0};
+    uint32_t block_power_;
+    size_t block_fill_;
     uint32_t reference_power_{1};
 
     /* reference = reference - (reference >> 12) + (window >> 12) in a scaled
@@ -185,16 +190,16 @@ class DabProcessor : public BasebandProcessor {
      * null for ~1,400 samples, where a full-length one may never fit at all. */
     static constexpr size_t kNullWindowBlocks = kNullBlocks / 2;
 
-    std::array<uint32_t, kNullWindowBlocks> block_history_{};
-    size_t history_write_{0};
-    uint32_t window_power_{0};
-    bool window_filled_{false};
+    std::array<uint32_t, kNullWindowBlocks> block_history_;
+    size_t history_write_;
+    uint32_t window_power_;
+    bool window_filled_;
 
     /* The deepest envelope dip this frame against the reference: the null's
      * depth, (S+N)/N. */
     uint32_t frame_dip_window_{0xFFFFFFFF};
     uint32_t frame_dip_reference_{1};
-    uint16_t null_dip_ratio_{0};
+    uint16_t null_dip_ratio_;
 
     /* Which symbol the FIC starts on (dab::fic_offset). */
     uint8_t fic_start_ = 1;
@@ -205,7 +210,7 @@ class DabProcessor : public BasebandProcessor {
      * of kFftBoostPower / 4, where the receiver runs bit for bit as before. */
     static constexpr uint32_t kFftBoostPower = 1024; /* mean i^2 + q^2 */
     static constexpr uint8_t kFftBoostMax = 4;
-    uint8_t fft_boost_{0};
+    uint8_t fft_boost_;
 
     /* How far inside the guard the transform window sits, in samples. Decoding
      * holds for window errors of about -600..+100 and falls off a cliff late,
@@ -229,99 +234,99 @@ class DabProcessor : public BasebandProcessor {
     static constexpr uint16_t kTimingFreezeR4 = 350;
     /* Samples the grid is nudged by at the end of the next frame, and the
      * total trim since the null last placed the frame. */
-    int32_t timing_adjust_{0};
-    int32_t timing_total_{0};
+    int32_t timing_adjust_;
+    int32_t timing_total_;
     static constexpr int32_t kTimingTrimLimit = 1000; /* under half a symbol, so it cannot reach the neighbour */
 
     /* The frequency estimate is gated on the guard correlation that produced
      * it and then smoothed: its median is right and its tail is not. */
     static constexpr uint16_t kCorrectorGate = 300;
     static constexpr float kCorrectorIir = 32.0f;
-    float corrector_offset_{0.0f};
-    bool corrector_primed_{false};
+    float corrector_offset_;
+    bool corrector_primed_;
 
     /* Guard correlation summed over a frame's data symbols, as the reference
      * receivers estimate the offset. */
-    int32_t freq_acc_re_{0};
-    int32_t freq_acc_im_{0};
-    uint16_t freq_acc_n_{0};
+    int32_t freq_acc_re_;
+    int32_t freq_acc_im_;
+    uint16_t freq_acc_n_;
     static constexpr uint16_t kFreqAccMinSymbols = 32;
 
-    uint16_t guard_quality_{0};
+    uint16_t guard_quality_;
 
     /* Bits to drop from the input samples: 0 at the native 8-bit scale. */
     static constexpr int kInputShift = 0;
 
-    size_t symbol_fill_{0};
-    size_t symbol_index_{0};
+    size_t symbol_fill_;
+    size_t symbol_index_;
 
     /* The null ends inside a power block, so the transition is always a little
      * late. Late timing eats the next symbol and cannot be undone; early only
      * reaches into the guard, a phase slope the differential cancels. */
     static constexpr size_t kPreRollSamples = 2 * kPowerBlock;
-    std::array<dab::Iq8, kPreRollSamples> preroll_{};
-    size_t preroll_write_{0};
+    std::array<dab::Iq8, kPreRollSamples> preroll_;
+    size_t preroll_write_;
 
     /* Guard interval [0..503] of the current symbol; the useful window
      * [kWindowStart..kWindowStart+kFftSize) streams straight into slots_[write_slot_]
      * when needed, and guard correlations run on the fly over [2048..2551].
      * Eliminates the 5.1 KB symbol_ buffer and claim_slot() copy. */
-    alignas(4) std::array<dab::Iq8, dab::kGuardSamples> guard_{};
+    alignas(4) std::array<dab::Iq8, dab::kGuardSamples> guard_;
     uint8_t write_slot_{kNoSlot};
-    bool sym_want_fic_{false};
-    bool sym_want_fic_last_{false};
-    bool sym_want_msc_{false};
-    bool sym_want_prs_{false};
-    int32_t sym_freq_re_{0};
-    int32_t sym_freq_im_{0};
-    uint32_t sym0_en_{0};
-    uint32_t sym0_power_sum_{0};
-    int32_t gate_re_[3]{};
-    int32_t gate_im_[3]{};
+    bool sym_want_fic_;
+    bool sym_want_fic_last_;
+    bool sym_want_msc_;
+    bool sym_want_prs_;
+    int32_t sym_freq_re_;
+    int32_t sym_freq_im_;
+    uint32_t sym0_en_;
+    uint32_t sym0_power_sum_;
+    int32_t gate_re_[3];
+    int32_t gate_im_[3];
 
     /* The subchannel as execute() sees it: which symbols to send. */
-    bool msc_on_{false};
-    dab::FrameSymbolMask msc_wanted_{};
+    bool msc_on_;
+    dab::FrameSymbolMask msc_wanted_;
     bool msc_symbol_wanted(size_t index) const { return msc_wanted_.test(index); }
 
     /* Which FIC codeword this frame decodes, and the frames between FIC
      * decodes while a subchannel runs. Higher saves cycles but fills the
      * service list slower (FIG 0/1). Not 0: r4 is measured only on FIC
      * symbols and frames_since_fib_ would never reset. */
-    uint8_t fic_rotate_{0};
+    uint8_t fic_rotate_;
     static constexpr uint8_t kFicDutyFrames = 4;
-    uint8_t fic_duty_{0};
+    uint8_t fic_duty_;
 
     /* The phase reference correlation runs one frame in kPrsFrameDivider; the
      * offset being looked for does not move. Its result comes back as
      * prs_timing_error_ with prs_timing_seq_ bumped, tagged with the grid
      * (epoch) the window was taken on. */
     static constexpr uint8_t kPrsFrameDivider = 4;
-    uint8_t prs_frame_{0};
-    uint8_t grid_epoch_{0};
-    uint32_t prs_timing_used_{0};
+    uint8_t prs_frame_;
+    uint8_t grid_epoch_;
+    uint32_t prs_timing_used_;
     /* The measured window error is applied a few times per acquisition rather
      * than as a servo, which saturates at kTimingTrimLimit. Errors reach ~1,100
      * samples, so three shots of kPrsMaxStep. */
     static constexpr uint8_t kPrsTimingShots = 3;
-    uint8_t prs_timing_shots_{0};
+    uint8_t prs_timing_shots_;
 
     /* Null samples still to run when the window went quiet. Counted down:
      * waiting for the window to clear lags by its own length. */
-    uint32_t null_remaining_{0};
+    uint32_t null_remaining_;
 
     /* Frames free-run since the last search. A periodic re-hunt bounds how long
      * a wrong lock persists without a search every frame, and needs nothing to
      * have decoded, which a wrong timing never does. Long enough for the
      * timing trim to converge and stay converged. */
     static constexpr uint16_t kFramesBeforeRehunt = 256;
-    uint16_t frames_since_hunt_{0};
+    uint16_t frames_since_hunt_;
 
     /* Frames since a FIB last passed CRC: tells a real lock from one that is
      * merely tight, for the keep-lock test. The worker counts FIBs, this
      * catches up on the count once a frame. */
-    uint16_t frames_since_fib_{0};
-    uint32_t fib_ok_seen_{0};
+    uint16_t frames_since_fib_;
+    uint32_t fib_ok_seen_;
 
     /* Keep a lock the constellation says is real at the periodic re-hunt,
      * which can turn a good lock bad. Noise reads r4 15-25, a working receiver
@@ -332,12 +337,12 @@ class DabProcessor : public BasebandProcessor {
     static constexpr uint8_t kRehuntGrace = 12;
     /* Samples a frame drifts per Hz of carrier offset (kSamplesPerFrame /
      * carrier), 0 until configured; and the fraction of a sample owed. */
-    float drift_per_hz_{0.0f};
-    float drift_owed_{0.0f};
+    float drift_per_hz_;
+    float drift_owed_;
     /* The accumulated steer below a power block: pre-roll samples the next
      * symbol phase skips. */
-    uint8_t fine_phase_{0};
-    uint8_t r4_low_frames_{0};
+    uint8_t fine_phase_;
+    uint8_t r4_low_frames_;
 
     /* Re-roll the grid after this many frames with no FIB, on a hunt at least
      * as old: a working grid decodes within a frame or two. */
@@ -358,38 +363,38 @@ class DabProcessor : public BasebandProcessor {
     /* Largest single correction; kTimingTrimLimit bounds the sum. 500 is worse:
      * two shots reach the limit and the third is rejected whole. */
     static constexpr int32_t kPrsMaxStep = 400;
-    volatile int32_t prs_timing_error_{0};
-    volatile uint8_t prs_timing_epoch_{0};
-    volatile uint32_t prs_timing_seq_{0};
+    volatile int32_t prs_timing_error_;
+    volatile uint8_t prs_timing_epoch_;
+    volatile uint32_t prs_timing_seq_;
     int16_t prs_shift_{-kPrsSweep};
-    uint16_t prs_sweep_best_{0};
-    int16_t prs_sweep_best_shift_{0};
+    uint16_t prs_sweep_best_;
+    int16_t prs_sweep_best_shift_;
     /* Re-roll the grid when the correlation peak stays under kPrsHuntMin for
      * kPrsHuntSweeps sweeps: symbol 0 is not the phase reference. Misnumbered
      * grids peak near 100, working ones at 1,800+, and guard and r4 cannot tell
      * them apart. */
     static constexpr uint16_t kPrsHuntMin = 500;
     static constexpr uint8_t kPrsHuntSweeps = 2;
-    volatile uint8_t prs_low_sweeps_{0};
+    volatile uint8_t prs_low_sweeps_;
     bool count_prs_low();
 
     /* Once a sweep wins at shift 0 above kPrsHuntMin, stop sweeping, so the
      * hunt gate gets a verdict every correlation (4 frames), not every sweep (36). */
-    bool prs_pinned_{false};
+    bool prs_pinned_;
 
     /* The pin survives a re-hunt (the carrier offset belongs to the tuner, not
      * the grid); after kPrsPinRetries re-hunts without a good correlation the
      * offset is the suspect, so unpin. */
     static constexpr uint8_t kPrsPinRetries = 2;
-    uint8_t prs_pinned_hunts_{0};
+    uint8_t prs_pinned_hunts_;
 
     /* Best peak-to-mean over a complete sweep, or the last one when pinned. */
-    uint16_t prs_peak_{0};
+    uint16_t prs_peak_;
 
     /* The last symbol that produced carriers, for the differential: a pair is
      * demapped only when its symbols are consecutive in one frame. */
-    bool have_reference_{false};
-    uint8_t reference_index_{0};
+    bool have_reference_;
+    uint8_t reference_index_;
 
     void accumulate_fic(size_t pair, const int8_t* soft);
     void accumulate_msc(size_t index_in_cif, const int8_t* soft);
@@ -403,7 +408,7 @@ class DabProcessor : public BasebandProcessor {
 
     /* A CIF completing while the trellis is busy waits in msc_in_ until
      * advance_viterbi() finishes the current codeword. */
-    bool msc_pending_{false};
+    bool msc_pending_;
     bool start_msc_codeword();
     bool advance_viterbi();
 
@@ -412,56 +417,58 @@ class DabProcessor : public BasebandProcessor {
         Fic,
         Msc,
     };
-    ViterbiOwner viterbi_owner_{ViterbiOwner::None};
-    dab::DepunctureStream depuncture_{};
+    ViterbiOwner viterbi_owner_;
+    dab::DepunctureStream depuncture_;
 
     void handle_logical_frame(const uint8_t* data, size_t length);
     /* True when the unit reached the audio path. */
     bool decode_audio(const uint8_t* frame, size_t length);
     /* One pending audio unit per free playout slot. */
     bool advance_audio_decode();
+#ifdef PRALINE
     void emit_pad(const uint8_t* frame, size_t length);
     void emit_aac_pad(const uint8_t* unit, size_t length);
+#endif
     void publish_status(bool locked);
     uint8_t report_fib_errors() const;
 
     /* Constellation tightness of the last FIC symbol pair. */
-    float r4_acc_re_{0.0f};
-    float r4_acc_im_{0.0f};
-    uint32_t r4_count_{0};
+    float r4_acc_re_;
+    float r4_acc_im_;
+    uint32_t r4_count_;
 
-    volatile uint16_t constellation_r4_{0};
+    volatile uint16_t constellation_r4_;
 
     /* Transform working array, natural order in and out. Word aligned: the
      * AAC decoder borrows it as float scratch, and the FPU faults on an
      * unaligned load. */
-    alignas(4) std::array<dab::FftComplex, dab::kFftSize> fft_{};
+    alignas(4) std::array<dab::FftComplex, dab::kFftSize> fft_;
 
     /* Single block-scaled Iq8 reference symbol updated in place during demap:
      * saves 9.2 KB over two Iq16 buffers and avoids the 3 KB frequency_map BSS. */
-    std::array<dab::Iq8, dab::kCarriers> carriers_{};
-    int32_t carriers_mean_mag_{0};
+    std::array<dab::Iq8, dab::kCarriers> carriers_;
+    int32_t carriers_mean_mag_;
 
     /* FIC codeword as 3-bit packed soft codes (8 codes per 3 bytes); +4 because
      * the streaming depuncturer fetches words. */
-    alignas(4) std::array<uint8_t, dab::kFicPuncturedBits / 8 * 3 + 4> fic_soft_{};
-    size_t fic_fill_{0};
-    uint8_t fic_codeword_{0};
+    alignas(4) std::array<uint8_t, dab::kFicPuncturedBits / 8 * 3 + 4> fic_soft_;
+    size_t fic_fill_;
+    uint8_t fic_codeword_;
 
     /* A completed FIC codeword awaiting the shared Viterbi decoder. */
-    bool fic_ready_{false};
+    bool fic_ready_;
 
     /* Subchannel soft bits of the CIF being assembled, deinterleaved in place,
      * as 4-bit packed codes (dab_fec.hpp). */
-    alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 2 + 4> msc_in_{};
+    alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 2 + 4> msc_in_;
 
     /* 3-bit packed snapshot of the deinterleaved CIF while the shared trellis
      * streams from it on the fly (37% the size of a full mother_ array). */
-    alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 8 * 3 + 4> msc_coded_{};
+    alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 8 * 3 + 4> msc_coded_;
 
     /* Deinterleaver history. Not in the AHB bank the linker calls the USB
      * buffer: that region overlaps the M0's RAM. */
-    std::array<uint8_t, dab::TimeDeinterleaver::storage_bytes_for(dab::kMaxCodedBitsPerCif)> deinterleaver_storage_{};
+    std::array<uint8_t, dab::TimeDeinterleaver::storage_bytes_for(dab::kMaxCodedBitsPerCif)> deinterleaver_storage_;
 
     static constexpr size_t kMaxMotherBits =
         (dab::kFicMotherBits > 4 * (dab::kViterbiMaxPayloadBits + 6))
@@ -469,53 +476,55 @@ class DabProcessor : public BasebandProcessor {
             : 4 * (dab::kViterbiMaxPayloadBits + 6);
 
     /* Shared trellis output (FIC 96 B, MSC up to 336 B). */
-    alignas(4) std::array<uint8_t, dab::kViterbiMaxPayloadBits / 8> decoded_{};
+    alignas(4) std::array<uint8_t, dab::kViterbiMaxPayloadBits / 8> decoded_;
 
-    dab::FrequencyCorrector corrector_{};
-    dab::ViterbiDecoder viterbi_{};
-    dab::TimeDeinterleaver deinterleaver_{};
+    dab::FrequencyCorrector corrector_;
+    dab::ViterbiDecoder viterbi_;
+    dab::TimeDeinterleaver deinterleaver_;
     /* Produces the 24 kHz core, played at 48 kHz with each sample twice:
      * nothing above 12 kHz until SBR exists. */
-    dab::AacLcDecoder aac_lc_{};
-    bool aac_lc_configured_{false};
-    uint32_t aac_core_rate_{0};
-    uint8_t aac_channels_{0};
-    alignas(4) std::array<int16_t, 2 * dab::kAacFrameLength> aac_pcm_{};
+    dab::AacLcDecoder aac_lc_;
+    bool aac_lc_configured_;
+    uint32_t aac_core_rate_;
+    uint8_t aac_channels_;
+    alignas(4) std::array<int16_t, 2 * dab::kAacFrameLength> aac_pcm_;
     /* aac_pcm_ as two 24 kHz core slots, drained by the audio DMA interrupt. */
-    dab::AudioRing audio_ring_{};
-    uint32_t audio_ring_dry_last_{0};
+    dab::AudioRing audio_ring_;
+    uint32_t audio_ring_dry_last_;
     static_assert(dab::AudioRing::kCore == dab::kAacFrameLength &&
                       dab::AudioRing::kStorage == 2 * dab::kAacFrameLength,
                   "the ring lives in aac_pcm_");
-    dab::SuperframeAssembler superframe_{};
+    dab::SuperframeAssembler superframe_;
 
     /* The subchannel as the worker decodes it; size_cu 0 means the FIC only. */
-    bool msc_enabled_{false};
-    bool msc_is_dab_plus_{false};
-    uint16_t msc_start_cu_{0};
-    uint16_t msc_size_cu_{0};
-    dab::MscSchedule msc_schedule_{};
-    uint8_t audio_tier_{0};
+    bool msc_enabled_;
+    bool msc_is_dab_plus_;
+    uint16_t msc_start_cu_;
+    uint16_t msc_size_cu_;
+    dab::MscSchedule msc_schedule_;
+    uint8_t audio_tier_;
 
     /* Indices into superframe_.audio_units(), one per playout slot, valid
      * until the next superframe parses 120 ms later. */
-    uint8_t pending_unit_count_{0};
-    uint8_t pending_unit_next_{0};
+    uint8_t pending_unit_count_;
+    uint8_t pending_unit_next_;
     /* Audio units decoded per report: none for a while means a retry. */
-    uint8_t msc_units_dec_{0};
+    uint8_t msc_units_dec_;
 
-    uint8_t fib_errors_{0};
+    uint8_t fib_errors_;
     /* FIBs put to the CRC this frame; one not evaluated counts as failed. */
-    uint8_t fibs_seen_{0};
+    uint8_t fibs_seen_;
     /* FIBs that passed CRC, ever; execute() reads it for frames_since_fib_. */
-    volatile uint32_t fib_ok_count_{0};
+    volatile uint32_t fib_ok_count_;
 
     /* Threads must be the last members, started from the constructor body:
      * started from their own constructors they run before EventDispatcher::run()
      * sets shared_memory.baseband_ready ("Baseband Sync Fail" on the M0). */
     BasebandThread baseband_thread{baseband_fs, this, baseband::Direction::Receive,
                                    /*auto_start*/ false};
+#ifdef PRALINE
     RSSIThread rssi_thread{/*auto_start*/ false};
+#endif
 };
 
 #endif /*__PROC_DAB_H__*/
