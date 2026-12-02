@@ -49,7 +49,7 @@ constexpr uint8_t kOnlyLong = 0, kLongStart = 1, kEightShort = 2, kLongStop = 3;
 
 constexpr uint8_t kZeroHcb = 0, kNoiseHcb = 13, kIntensityHcb2 = 14; /* 15: INTENSITY_HCB */
 
-/* Errors, reported through last_error(). */
+/* Errors, reported through last_error() (unused on HackRF One firmware). */
 enum : uint8_t {
     kErrNone = 0,
     kErrOverrun = 1,
@@ -62,6 +62,12 @@ enum : uint8_t {
     kErrGainControl = 8,
     kErrScaleFactor = 9,
 };
+
+#ifdef PRALINE
+#define DAB_AAC_SET_ERR(e) (error_ = (e))
+#else
+#define DAB_AAC_SET_ERR(e) ((void)0)
+#endif
 
 /* Band edges in units of 4 lines (every edge is a multiple of 4): half the
  * flash of uint16_t. Read through Ics::swb().
@@ -311,7 +317,7 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
     } else {
         ics.max_sfb = uint8_t(br.read(6));
         if (br.read(1) != 0) {  // predictor_data_present: main profile only
-            error_ = kErrPredictor;
+            DAB_AAC_SET_ERR(kErrPredictor);
             return false;
         }
         ics.num_windows = 1;
@@ -326,7 +332,7 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
                   "flat sfb table too small for 24 kHz frames");
 
     if (ics.max_sfb > ics.num_swb) {
-        error_ = kErrMaxSfb;
+        DAB_AAC_SET_ERR(kErrMaxSfb);
         return false;
     }
     return true;
@@ -348,7 +354,7 @@ bool AacLcDecoder::decode_section_data(BitReader& br, Ics& ics) {
             }
             len += incr;
             if (k + len > ics.max_sfb || br.overrun()) {
-                error_ = kErrSection;
+                DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             for (uint32_t i = 0; i < len; i++)
@@ -383,7 +389,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
             }
             const int32_t d = decode_symbol(br, kScaleFactorBook);
             if (d < 0) {
-                error_ = kErrHuffman;
+                DAB_AAC_SET_ERR(kErrHuffman);
                 return false;
             }
             if (cb >= kNoiseHcb) {
@@ -394,7 +400,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
             }
             sf += d - 60;
             if (sf < 0 || sf > 255) {
-                error_ = kErrScaleFactor;
+                DAB_AAC_SET_ERR(kErrScaleFactor);
                 return false;
             }
             ics.scale_factor[bi] = int16_t(sf);
@@ -407,7 +413,7 @@ bool AacLcDecoder::decode_pulse_data(BitReader& br, const Ics& ics) {
     const uint8_t count = uint8_t(br.read(2) + 1);
     const uint8_t start_sfb = uint8_t(br.read(6));
     if (start_sfb > ics.num_swb) {
-        error_ = kErrSection;
+        DAB_AAC_SET_ERR(kErrSection);
         return false;
     }
 #ifdef PRALINE
@@ -475,7 +481,7 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
             br.skip(is_short ? 4 : 6);
             const uint8_t order = uint8_t(br.read(is_short ? 3 : 5));
             if (order > (is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong)) {
-                error_ = kErrSection;
+                DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             if (order != 0) {
@@ -503,7 +509,7 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
             if (cb == kZeroHcb || cb >= kNoiseHcb)
                 continue;
             if (cb > 11) {
-                error_ = kErrSection;
+                DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             const BookInfo& info = kBooks[cb - 1];
@@ -725,8 +731,15 @@ constexpr size_t kQuadrant = kFftMax / 4;
 
 constexpr float kQ15 = 1.0f / 32768.0f;
 
-constexpr float cos_quadrant(size_t m) {
+DAB_AAC_INLINE constexpr float cos_quadrant(size_t m) {
+#ifdef PRALINE
     return float(aac::kCosQuadrantQ15[m]) * kQ15;
+#else
+    const size_t k = m >> 1;
+    const int32_t v = (m & 1u) ? ((int32_t(aac::kCosQuadrantQ15[k]) + int32_t(aac::kCosQuadrantQ15[k + 1])) >> 1)
+                               : int32_t(aac::kCosQuadrantQ15[k]);
+    return float(v) * kQ15;
+#endif
 }
 
 #ifdef PRALINE
@@ -739,9 +752,6 @@ constexpr Cplx twiddle_quadrant(size_t m) {
 /* exp(+2*pi*i*m/480) for m < 480, by symmetry from the Q15 cosine quadrant. */
 #ifdef PRALINE
 DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
-#else
-constexpr Cplx w480(size_t m) {
-#endif
     if (m <= kQuadrant)
         return twiddle_quadrant(m);
     if (m <= 2 * kQuadrant) {
@@ -755,6 +765,18 @@ constexpr Cplx w480(size_t m) {
     const Cplx q = twiddle_quadrant(kFftMax - m);
     return {q.re, -q.im};
 }
+#else
+constexpr Cplx w480(size_t m) {
+    const bool flip_re = m > kQuadrant && m <= 3 * kQuadrant;
+    const bool flip_im = m > 2 * kQuadrant;
+    const size_t qm = (m <= kQuadrant)     ? m
+                    : (m <= 2 * kQuadrant) ? (2 * kQuadrant - m)
+                    : (m <= 3 * kQuadrant) ? (m - 2 * kQuadrant)
+                                           : (kFftMax - m);
+    const Cplx q = twiddle_quadrant(qm);
+    return {flip_re ? -q.re : q.re, flip_im ? -q.im : q.im};
+}
+#endif
 
 constexpr Cplx w15(size_t m) {
     return w480((m % kRadix1) * (kFftMax / kRadix1));
@@ -1025,6 +1047,7 @@ inline int16_t float_to_pcm16(float v) {
  * kCosQuadrantQ15 (-88 dB, <1.4 LSB); KBD linearly interpolated from stride-16
  * (long, -70 dB) / stride-2 (short, -67 dB) knots. */
 float window_val(uint8_t shape, bool is_short, size_t i) {
+#ifdef PRALINE
     if (!shape) {
         if (is_short)
             return 0.5f * float(int32_t(aac::kCosQuadrantQ15[kQuadrant - i]) +
@@ -1043,6 +1066,20 @@ float window_val(uint8_t shape, bool is_short, size_t i) {
     const int32_t a = aac::kKbdLongKnots[idx];
     const int32_t b = aac::kKbdLongKnots[idx + 1];
     return float(a) + float(b - a) * (float(i & 15u) * 0.0625f);
+#else
+    if (!shape) {
+        const size_t idx = is_short ? (i >> 1) : (i >> 4);
+        const int32_t a = aac::kCosQuadrantQ15[60 - idx];
+        const int32_t b = aac::kCosQuadrantQ15[59 - idx];
+        const float frac = is_short ? (float(i & 1u) + 0.5f) * 0.5f
+                                    : (float(i & 15u) + 0.5f) * 0.0625f;
+        return float(a) + float(b - a) * frac;
+    }
+    const size_t idx = is_short ? (i >> 2) : (i >> 5);
+    const int16_t* tbl = is_short ? aac::kKbdShortKnots : aac::kKbdLongKnots;
+    const float frac = is_short ? float(i & 3u) * 0.25f : float(i & 31u) * 0.03125f;
+    return float(tbl[idx]) + float(tbl[idx + 1] - tbl[idx]) * frac;
+#endif
 }
 
 }  // namespace
@@ -1183,7 +1220,7 @@ bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info
     if (ics.tns_present && !decode_tns_data(br, ics))
         return false;
     if (br.read(1) != 0) {  // gain_control_data_present
-        error_ = kErrGainControl;
+        DAB_AAC_SET_ERR(kErrGainControl);
         return false;
     }
     if (!decode_spectral_data(br, ics, spec))
@@ -1200,7 +1237,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
 #ifdef PRALINE
     dse_bytes_ = 0;
 #endif
-    error_ = kErrNone;
+    DAB_AAC_SET_ERR(kErrNone);
     if (!configured_ || au == nullptr || length == 0 || pcm == nullptr)
         return 0;
 
@@ -1216,7 +1253,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     for (;;) {
         const uint8_t id = uint8_t(br.read(3));
         if (br.overrun()) {
-            error_ = kErrOverrun;
+            DAB_AAC_SET_ERR(kErrOverrun);
             return 0;
         }
         if (id == kIdEnd)
@@ -1224,7 +1261,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
 
         if (id == kIdSce) {
             if (got_channel) {
-                error_ = kErrElement;
+                DAB_AAC_SET_ERR(kErrElement);
                 return 0;
             }
             br.skip(4);  // element_instance_tag
@@ -1238,7 +1275,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
             /* Mixed to (L+R)/2. Without a common window (no M/S, rare) the
              * first channel plays, as it does if the second does not parse. */
             if (got_channel) {
-                error_ = kErrElement;
+                DAB_AAC_SET_ERR(kErrElement);
                 return 0;
             }
             br.skip(4);  // element_instance_tag
@@ -1250,7 +1287,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                     return 0;
                 ms_mask_present = uint8_t(br.read(2));
                 if (ms_mask_present == 3) {
-                    error_ = kErrElement;
+                    DAB_AAC_SET_ERR(kErrElement);
                     return 0;
                 }
                 ms = br;
@@ -1273,7 +1310,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                     mixed = true;
 #endif
                 } else {
-                    error_ = kErrNone;
+                    DAB_AAC_SET_ERR(kErrNone);
                 }
             }
             break;
@@ -1285,7 +1322,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 count += br.read(8) - 1;
             br.bit += size_t(count) * 8;
             if (br.overrun()) {
-                error_ = kErrOverrun;
+                DAB_AAC_SET_ERR(kErrOverrun);
                 return 0;
             }
             continue;
