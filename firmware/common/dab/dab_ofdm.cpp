@@ -751,23 +751,12 @@ void FrequencyCorrector::set_offset(float offset_hz) {
 
 #if defined(__ARM_FEATURE_SIMD32)
 namespace {
-/* cos low, sin high for SMUSD/SMUADX, one load per sample; packing per sample
- * costs more than the dual multiplies save. Built into .bss:
- * .rodata shares the nearly full bank 2 with code. */
-int32_t g_packed_twiddle[256];
-/* The boost the table holds; 0xFF until built. */
-uint8_t g_packed_twiddle_boost = 0xFF;
-
-void build_packed_twiddle(uint8_t boost) {
-    const int32_t scale = 1 << boost;
-    for (int i = 0; i < 256; ++i)
-        g_packed_twiddle[i] = static_cast<int32_t>(
-            (static_cast<uint32_t>(static_cast<uint16_t>(
-                 static_cast<int16_t>(sine_table_i8[i] * scale)))
-             << 16) |
-            static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(
-                sine_table_i8[static_cast<uint8_t>(i + 64)] * scale))));
-    g_packed_twiddle_boost = boost;
+/* cos low, sin high for SMUSD/SMUADX directly from sine_table_i8 (no 1 KB
+ * BSS table); boost is folded into the post-shift so the result is bit-exact. */
+inline uint32_t pack_twiddle_i8(uint8_t index) {
+    const uint32_t c = static_cast<uint16_t>(static_cast<int16_t>(sine_table_i8[static_cast<uint8_t>(index + 64)]));
+    const uint32_t s = static_cast<uint16_t>(static_cast<int16_t>(sine_table_i8[index]));
+    return c | (s << 16);
 }
 }  // namespace
 #endif
@@ -777,22 +766,21 @@ void FrequencyCorrector::apply(Iq16* samples, size_t count) {
         return;
 
 #if defined(__ARM_FEATURE_SIMD32)
-    if (g_packed_twiddle_boost != boost_)
-        build_packed_twiddle(boost_);
+    const int shift = 7 - static_cast<int>(boost_);
     /* Sample i low, q high; twiddle cos low, sin high:
      *   smusd  = i*cos - q*sin,  smuadx = i*sin + q*cos
      * 32-bit accumulation as in the scalar form, so bit-identical. */
     for (size_t n = 0; n < count; n++) {
         const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
-        const int32_t tw = g_packed_twiddle[index];
+        const uint32_t tw = pack_twiddle_i8(index);
         uint32_t sample;
         __builtin_memcpy(&sample, &samples[n], sizeof(sample));
 
-        const int32_t re = dsp_smusd(sample, static_cast<uint32_t>(tw));
-        const int32_t im = dsp_smuadx(sample, static_cast<uint32_t>(tw));
+        const int32_t re = dsp_smusd(sample, tw);
+        const int32_t im = dsp_smuadx(sample, tw);
 
-        samples[n].i = saturate16(re >> 7);
-        samples[n].q = saturate16(im >> 7);
+        samples[n].i = saturate16(shift >= 0 ? (re >> shift) : (re << -shift));
+        samples[n].q = saturate16(shift >= 0 ? (im >> shift) : (im << -shift));
 
         phase_ += static_cast<uint32_t>(phase_increment_);
     }
@@ -828,19 +816,18 @@ void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count
     }
 
 #if defined(__ARM_FEATURE_SIMD32)
-    if (g_packed_twiddle_boost != boost_)
-        build_packed_twiddle(boost_);
+    const int shift = 7 - static_cast<int>(boost_);
     for (size_t n = 0; n < count; n++) {
         const uint8_t index = static_cast<uint8_t>(phase_ >> 24);
-        const int32_t tw = g_packed_twiddle[index];
+        const uint32_t tw = pack_twiddle_i8(index);
         const uint32_t sample = static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].i))) |
                                 (static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(samples[n].q))) << 16);
 
-        const int32_t re = dsp_smusd(sample, static_cast<uint32_t>(tw));
-        const int32_t im = dsp_smuadx(sample, static_cast<uint32_t>(tw));
+        const int32_t re = dsp_smusd(sample, tw);
+        const int32_t im = dsp_smuadx(sample, tw);
 
-        out[n].re = saturate16(re >> 7);
-        out[n].im = saturate16(im >> 7);
+        out[n].re = saturate16(shift >= 0 ? (re >> shift) : (re << -shift));
+        out[n].im = saturate16(shift >= 0 ? (im >> shift) : (im << -shift));
 
         phase_ += static_cast<uint32_t>(phase_increment_);
     }
@@ -947,6 +934,129 @@ void dqpsk_demap(const Iq16* previous, const Iq16* current, size_t count, int8_t
         soft_out[k] = static_cast<int8_t>(clamp127_neg(rs));
         soft_out[k + count] = static_cast<int8_t>(clamp127_neg(is));
     }
+}
+
+void demap_from_fft(const FftComplex* fft,
+                    size_t bin_base,
+                    Iq8* carriers,
+                    int32_t* mean_mag_io,
+                    bool chained,
+                    int8_t* soft_out,
+                    float* r4_re,
+                    float* r4_im,
+                    uint32_t* r4_count) {
+    if (fft == nullptr || carriers == nullptr || mean_mag_io == nullptr)
+        return;
+
+    /* Find peak active-carrier component so the stored Iq8 reference uses the
+     * full 8-bit dynamic range (~40 dB SQNR, far above the 3-bit Viterbi input). */
+    int32_t max_abs = 0;
+    for (size_t pi = 256; pi <= 1792; ++pi) {
+        if (pi == 1024)
+            continue;
+        const FftComplex& c = fft[(pi + bin_base) & (kFftSize - 1)];
+        const int32_t ai = c.re < 0 ? -static_cast<int32_t>(c.re) : static_cast<int32_t>(c.re);
+        const int32_t aq = c.im < 0 ? -static_cast<int32_t>(c.im) : static_cast<int32_t>(c.im);
+        if (ai > max_abs) max_abs = ai;
+        if (aq > max_abs) max_abs = aq;
+    }
+
+    uint8_t cur_shift = 0;
+    while ((max_abs >> cur_shift) > 127)
+        ++cur_shift;
+    int32_t round = cur_shift ? (1 << (cur_shift - 1)) : 0;
+    if (cur_shift > 0 && ((max_abs + round) >> cur_shift) > 127) {
+        ++cur_shift;
+        round = 1 << (cur_shift - 1);
+    }
+
+    constexpr int32_t kSoftScale = 72;
+    constexpr int32_t kScaleShift = 12;
+    constexpr int32_t kScaleMax = 43000;
+
+    const bool do_demap = chained && soft_out != nullptr;
+    int32_t scale_q = 0;
+    if (do_demap) {
+        const int32_t prev_mean = *mean_mag_io;
+        if (prev_mean <= 0) {
+            for (size_t k = 0; k < 2 * kCarriers; ++k)
+                soft_out[k] = 0;
+        } else {
+            scale_q = static_cast<int32_t>((kSoftScale * (1 << kScaleShift)) / prev_mean);
+            if (scale_q > kScaleMax)
+                scale_q = kScaleMax;
+        }
+    }
+
+    const bool want_r4 = chained && r4_re != nullptr && r4_im != nullptr && r4_count != nullptr;
+    float acc_re = want_r4 ? *r4_re : 0.0f;
+    float acc_im = want_r4 ? *r4_im : 0.0f;
+    uint32_t acc_n = want_r4 ? *r4_count : 0;
+
+    int32_t cur_mag_total = 0;
+    uint32_t pi = 0;
+    size_t k = 0;
+    /* Generate the EN 300 401 frequency-interleaving permutation on the fly:
+     * avoids the 3 KB frequency_map() BSS table and touches each bin once. */
+    for (size_t i = 0; i < kFftSize && k < kCarriers; ++i) {
+        pi = (13u * pi + 511u) & (kFftSize - 1);
+        if (pi < 256u || pi > 1792u || pi == 1024u)
+            continue;
+
+        const FftComplex& c = fft[(pi + bin_base) & (kFftSize - 1)];
+        const int32_t ci = c.re;
+        const int32_t cq = c.im;
+
+        if ((k & 3u) == 0u)
+            cur_mag_total += magnitude(ci, cq);
+
+        if (chained) {
+            const int32_t pi_ = carriers[k].i;
+            const int32_t pq = carriers[k].q;
+            const int32_t real = ci * pi_ + cq * pq;
+            const int32_t imag = cq * pi_ - ci * pq;
+
+            if (want_r4) {
+                const float re = static_cast<float>(real);
+                const float im = static_cast<float>(imag);
+                const float m2 = re * re + im * im;
+                if (m2 > 0.0f) {
+                    const float z2re = re * re - im * im;
+                    const float z2im = 2.0f * re * im;
+                    const float inv = 1.0f / (m2 * m2);
+                    acc_re += (z2re * z2re - z2im * z2im) * inv;
+                    acc_im += (2.0f * z2re * z2im) * inv;
+                    ++acc_n;
+                }
+            }
+
+            if (scale_q > 0) {
+                const int32_t mag = magnitude(pi_, pq);
+                if (mag == 0) {
+                    soft_out[k] = 0;
+                    soft_out[k + kCarriers] = 0;
+                } else {
+                    const int32_t rs = ((real / mag) * scale_q) >> kScaleShift;
+                    const int32_t is = ((imag / mag) * scale_q) >> kScaleShift;
+                    soft_out[k] = static_cast<int8_t>(clamp127_neg(rs));
+                    soft_out[k + kCarriers] = static_cast<int8_t>(clamp127_neg(is));
+                }
+            }
+        }
+
+        carriers[k] = Iq8{
+            static_cast<int8_t>((ci + round) >> cur_shift),
+            static_cast<int8_t>((cq + round) >> cur_shift),
+        };
+        ++k;
+    }
+
+    if (want_r4) {
+        *r4_re = acc_re;
+        *r4_im = acc_im;
+        *r4_count = acc_n;
+    }
+    *mean_mag_io = cur_mag_total / static_cast<int32_t>((kCarriers + 3) / 4);
 }
 
 } /* namespace dab */

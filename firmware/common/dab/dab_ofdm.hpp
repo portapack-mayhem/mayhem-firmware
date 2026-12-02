@@ -193,6 +193,21 @@ void extract_carriers(const Iq16* bins, Iq16* out);
  * Normalised per symbol, so a faded carrier stays smaller. */
 void dqpsk_demap(const Iq16* previous, const Iq16* current, size_t count, int8_t* soft_out);
 
+/* Fused carrier extraction, DQPSK demap, optional r4 accumulation, and in-place
+ * reference update directly from the FFT bins (no frequency_map table and a
+ * single block-scaled Iq8 reference buffer). `bin_base` is (1536 + shift) & 2047
+ * for the fs/4 front end. `mean_mag_io` carries the previous symbol's unshifted
+ * mean magnitude in and receives the current symbol's out. */
+void demap_from_fft(const FftComplex* fft,
+                    size_t bin_base,
+                    Iq8* carriers,
+                    int32_t* mean_mag_io,
+                    bool chained,
+                    int8_t* soft_out,
+                    float* r4_re = nullptr,
+                    float* r4_im = nullptr,
+                    uint32_t* r4_count = nullptr);
+
 } /* namespace dab */
 
 #endif /*__DAB_OFDM_H__*/
