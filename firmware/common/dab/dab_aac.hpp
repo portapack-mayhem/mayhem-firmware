@@ -37,13 +37,18 @@ constexpr size_t kAacFrameLength = 960;
 constexpr size_t kAacShortLength = kAacFrameLength / 8;
 constexpr size_t kAacMaxSfb = 51;
 constexpr size_t kAacMaxWindowGroups = 8;
+/* 24 kHz 960-sample frames have at most 46 long bands (1 group) or 15 short
+ * bands (up to 8 groups -> 120), and at most 3 long or 8 short TNS filters. */
+constexpr size_t kAacMaxSfbFlat = 120;
+constexpr size_t kAacMaxTnsFilters = 8;
+constexpr size_t kAacMaxTnsOrder = 12;
 
 class AacLcDecoder {
    public:
-    /* Borrowed, not owned and only inside decode() (a pair's second channel,
-     * then the transform), so the receiver's FFT buffer serves and 7.7 KB
-     * stays off a 25 KB heap. */
-    static constexpr size_t kScratchFloats = 2 * kAacFrameLength;
+    /* Borrowed, not owned and only inside decode(): holds left spectrum (960),
+     * right spectrum / IMDCT workspace (960), and right Ics tail (128 floats =
+     * 512 B), fitting exactly in the receiver's 8 KB FFT buffer. */
+    static constexpr size_t kScratchFloats = 2048;
 
     /* `sample_rate` is the *core* rate: 24000 for a 48 kHz service with SBR. */
     bool configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats);
@@ -83,28 +88,33 @@ class AacLcDecoder {
     size_t dse_bit_{0};
     uint16_t dse_bytes_{0};
 
-    /* One channel's individual_channel_stream, before dequantisation. */
+    /* One channel's individual_channel_stream, before dequantisation. Compacted
+     * to <= 512 bytes so a CPE's second Ics fits in scratch_'s 128-float tail. */
+    struct TnsFilter {
+        uint8_t length;
+        uint8_t order;
+        uint8_t flags;  // bit 0: direction, bit 1: coef_compress, bit 2: coef_res
+        int8_t coef[kAacMaxTnsOrder];
+    };
+
     struct Ics {
+        const uint16_t* swb_offset;
         uint8_t window_sequence;
         uint8_t window_shape;
         uint8_t max_sfb;
         uint8_t num_windows;
         uint8_t num_window_groups;
-        uint8_t window_group_length[kAacMaxWindowGroups];
         uint8_t num_swb;
-        uint16_t swb_offset[kAacMaxSfb + 1];
-
-        uint8_t sfb_cb[kAacMaxWindowGroups][kAacMaxSfb];
-        int16_t scale_factor[kAacMaxWindowGroups][kAacMaxSfb];
-
         uint8_t tns_present;
+        uint8_t window_group_length[kAacMaxWindowGroups];
         uint8_t tns_n_filt[kAacMaxWindowGroups];
-        uint8_t tns_order[kAacMaxWindowGroups][3];
-        uint8_t tns_length[kAacMaxWindowGroups][3];
-        uint8_t tns_direction[kAacMaxWindowGroups][3];
-        int8_t tns_coef[kAacMaxWindowGroups][3][20];
-        uint8_t tns_coef_res[kAacMaxWindowGroups];
-        uint8_t tns_coef_compress[kAacMaxWindowGroups][3];
+        uint8_t sfb_cb[kAacMaxSfbFlat];
+        int16_t scale_factor[kAacMaxSfbFlat];
+        TnsFilter tns_filt[kAacMaxTnsFilters];
+
+        size_t band_index(uint8_t g, uint8_t sfb) const {
+            return static_cast<size_t>(g) * num_swb + sfb;
+        }
     };
 
     bool decode_ics_info(BitReader& br, Ics& ics);
@@ -116,7 +126,8 @@ class AacLcDecoder {
     bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
     void apply_pulses(const Ics& ics, float* spec);
     void apply_tns(const Ics& ics, float* spec);
-    void mix_pair(const Ics& right, float* right_spec, BitReader ms, uint8_t ms_mask_present);
+    void mix_pair(const Ics& right, float* left_spec, float* right_spec, BitReader ms, uint8_t ms_mask_present);
+    void store_overlap(const float* src, size_t count);
     void filterbank(const Ics& ics, int16_t* pcm);
 
     bool configured_{false};
@@ -127,12 +138,13 @@ class AacLcDecoder {
     uint8_t last_window_shape_{0};
     bool last_had_tns_{false};
 
-    /* Dequantised as decoded (scalefactors are known by then). */
-    float spec_[kAacFrameLength];
-    float overlap_[kAacFrameLength];
+    /* Block-floating-point overlap (int16 mantissas + per-frame scale: >90 dB
+     * dynamic range at half the RAM). Spectrum lives in scratch_ during decode(). */
+    float overlap_scale_{0.0f};
+    int16_t overlap_[kAacFrameLength]{};
     float* scratch_{nullptr};
 
-    /* A member, not a local: ~2 KB against a 4.4 KB thread stack. */
+    /* A member, not a local: keeps the worker thread stack small. */
     Ics ics_{};
 
     /* Pulse data patches quantised values before dequantisation. */

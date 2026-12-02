@@ -247,6 +247,7 @@ int32_t decode_symbol(AacLcDecoder::BitReader& br, const Codebook& cb) {
 
 void AacLcDecoder::reset() {
     std::memset(overlap_, 0, sizeof(overlap_));
+    overlap_scale_ = 0.0f;
     primed_ = false;
     prev_window_shape_ = 0;
     error_ = kErrNone;
@@ -284,8 +285,7 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
             }
         }
         ics.num_swb = kNumSwbShort24;
-        for (uint8_t i = 0; i <= kNumSwbShort24; i++)
-            ics.swb_offset[i] = kSwbShort24[i];
+        ics.swb_offset = kSwbShort24;
     } else {
         ics.max_sfb = uint8_t(br.read(6));
         if (br.read(1) != 0) {  // predictor_data_present: main profile only
@@ -296,9 +296,12 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
         ics.num_window_groups = 1;
         ics.window_group_length[0] = 1;
         ics.num_swb = kNumSwbLong24;
-        for (uint8_t i = 0; i <= kNumSwbLong24; i++)
-            ics.swb_offset[i] = kSwbLong24[i];
+        ics.swb_offset = kSwbLong24;
     }
+
+    static_assert(kAacMaxWindowGroups * kNumSwbShort24 <= kAacMaxSfbFlat &&
+                      kNumSwbLong24 <= kAacMaxSfbFlat,
+                  "flat sfb table too small for 24 kHz frames");
 
     if (ics.max_sfb > ics.num_swb) {
         error_ = kErrMaxSfb;
@@ -327,7 +330,7 @@ bool AacLcDecoder::decode_section_data(BitReader& br, Ics& ics) {
                 return false;
             }
             for (uint32_t i = 0; i < len; i++)
-                ics.sfb_cb[g][k + i] = cb;
+                ics.sfb_cb[ics.band_index(g, uint8_t(k + i))] = cb;
             k = uint8_t(k + len);
         }
     }
@@ -342,9 +345,10 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
 
     for (uint8_t g = 0; g < ics.num_window_groups; g++) {
         for (uint8_t sfb = 0; sfb < ics.max_sfb; sfb++) {
-            const uint8_t cb = ics.sfb_cb[g][sfb];
+            const size_t bi = ics.band_index(g, sfb);
+            const uint8_t cb = ics.sfb_cb[bi];
             if (cb == kZeroHcb) {
-                ics.scale_factor[g][sfb] = 0;
+                ics.scale_factor[bi] = 0;
                 continue;
             }
             /* Perceptual noise substitution: the first band carries a 9-bit
@@ -352,7 +356,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
             if (cb == kNoiseHcb && !noise_started) {
                 noise += int32_t(br.read(9));
                 noise_started = true;
-                ics.scale_factor[g][sfb] = int16_t(noise);
+                ics.scale_factor[bi] = int16_t(noise);
                 continue;
             }
             const int32_t d = decode_symbol(br, kScaleFactorBook);
@@ -363,7 +367,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
             if (cb >= kNoiseHcb) {
                 int32_t& acc = (cb == kNoiseHcb) ? noise : position;
                 acc += d - 60;
-                ics.scale_factor[g][sfb] = int16_t(acc);
+                ics.scale_factor[bi] = int16_t(acc);
                 continue;
             }
             sf += d - 60;
@@ -371,7 +375,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
                 error_ = kErrScaleFactor;
                 return false;
             }
-            ics.scale_factor[g][sfb] = int16_t(sf);
+            ics.scale_factor[bi] = int16_t(sf);
         }
     }
     return true;
@@ -397,27 +401,32 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     const uint8_t length_bits = is_short ? 4 : 6;
     const uint8_t order_bits = is_short ? 3 : 5;
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
+    static_assert(kTnsMaxOrderLong <= kAacMaxTnsOrder && kTnsMaxOrderShort <= kAacMaxTnsOrder,
+                  "TnsFilter coef array too small");
 
     for (uint8_t w = 0; w < ics.num_windows; w++) {
         ics.tns_n_filt[w] = uint8_t(br.read(n_filt_bits));
         if (ics.tns_n_filt[w] == 0)
             continue;
-        ics.tns_coef_res[w] = uint8_t(br.read(1));
-        for (uint8_t f = 0; f < ics.tns_n_filt[w] && f < 3; f++) {
-            ics.tns_length[w][f] = uint8_t(br.read(length_bits));
+        const uint8_t coef_res = uint8_t(br.read(1));
+        const uint8_t max_f = is_short ? 1 : 3;
+        for (uint8_t f = 0; f < ics.tns_n_filt[w] && f < max_f; f++) {
+            TnsFilter& tf = ics.tns_filt[is_short ? w : f];
+            tf.length = uint8_t(br.read(length_bits));
             const uint8_t order = uint8_t(br.read(order_bits));
-            ics.tns_order[w][f] = order;
+            tf.order = order;
             if (order > max_order) {
                 error_ = kErrSection;
                 return false;
             }
             if (order == 0)
                 continue;
-            ics.tns_direction[w][f] = uint8_t(br.read(1));
-            ics.tns_coef_compress[w][f] = uint8_t(br.read(1));
-            const uint8_t coef_bits = uint8_t(ics.tns_coef_res[w] + 3 - ics.tns_coef_compress[w][f]);
+            const uint8_t dir = uint8_t(br.read(1));
+            const uint8_t comp = uint8_t(br.read(1));
+            tf.flags = uint8_t((dir & 1u) | ((comp & 1u) << 1) | ((coef_res & 1u) << 2));
+            const uint8_t coef_bits = uint8_t(coef_res + 3 - comp);
             for (uint8_t i = 0; i < order; i++)
-                ics.tns_coef[w][f][i] = int8_t(br.read(coef_bits));
+                tf.coef[i] = int8_t(br.read(coef_bits));
         }
     }
     return true;
@@ -433,7 +442,8 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
     for (uint8_t g = 0; g < ics.num_window_groups; g++) {
         const uint8_t group_windows = ics.window_group_length[g];
         for (uint8_t sfb = 0; sfb < ics.max_sfb; sfb++) {
-            const uint8_t cb = ics.sfb_cb[g][sfb];
+            const size_t bi = ics.band_index(g, sfb);
+            const uint8_t cb = ics.sfb_cb[bi];
             if (cb == kZeroHcb || cb >= kNoiseHcb)
                 continue;
             if (cb > 11) {
@@ -445,7 +455,7 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
             const uint16_t lo = ics.swb_offset[sfb];
             const uint16_t hi = ics.swb_offset[sfb + 1];
             /* Dequantise here: keeping quantised values would cost 1.9 KB RAM. */
-            const float gain = exp2_quarter(int32_t(ics.scale_factor[g][sfb]) - 100);
+            const float gain = exp2_quarter(int32_t(ics.scale_factor[bi]) - 100);
 
             for (uint8_t w = 0; w < group_windows; w++) {
                 float* out = &spec[size_t(window_base + w) * window_len];
@@ -515,7 +525,7 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
             break;
         while (sfb + 1 < ics.max_sfb && ics.swb_offset[sfb + 1] <= k)
             sfb++;
-        const float gain = exp2_quarter(int32_t(ics.scale_factor[0][sfb]) - 100);
+        const float gain = exp2_quarter(int32_t(ics.scale_factor[ics.band_index(0, sfb)]) - 100);
         if (gain <= 0.0f)
             continue;
         const float scaled = spec[k] / gain;
@@ -533,13 +543,15 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
     const uint8_t max_band = is_short ? kTnsMaxBandsShort24 : kTnsMaxBandsLong24;
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
+    const uint8_t max_f = is_short ? 1 : 3;
 
     for (uint8_t w = 0; w < ics.num_windows; w++) {
         uint16_t bottom = ics.num_swb;
-        for (uint8_t f = 0; f < ics.tns_n_filt[w] && f < 3; f++) {
+        for (uint8_t f = 0; f < ics.tns_n_filt[w] && f < max_f; f++) {
+            const TnsFilter& tf = ics.tns_filt[is_short ? w : f];
             const uint16_t top = bottom;
-            bottom = (top > ics.tns_length[w][f]) ? uint16_t(top - ics.tns_length[w][f]) : 0;
-            uint8_t order = ics.tns_order[w][f];
+            bottom = (top > tf.length) ? uint16_t(top - tf.length) : 0;
+            uint8_t order = tf.order;
             if (order == 0)
                 continue;
             if (order > max_order)
@@ -547,12 +559,11 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
 
             /* Reflection coefficients to LPC, by the usual step-up. */
             float lpc[kTnsMaxOrderLong + 1];
-            const float* tbl = kTnsCoef[2 * (ics.tns_coef_compress[w][f] != 0) +
-                                        (ics.tns_coef_res[w] != 0)];
+            const float* tbl = kTnsCoef[2 * ((tf.flags >> 1) & 1u) + ((tf.flags >> 2) & 1u)];
             lpc[0] = 1.0f;
             for (uint8_t m = 1; m <= order; m++) {
                 float b[kTnsMaxOrderLong + 1];
-                lpc[m] = tbl[uint8_t(ics.tns_coef[w][f][m - 1]) & 0x0F];
+                lpc[m] = tbl[uint8_t(tf.coef[m - 1]) & 0x0F];
                 for (uint8_t i = 1; i < m; i++)
                     b[i] = lpc[i] + lpc[m] * lpc[m - i];
                 for (uint8_t i = 1; i < m; i++)
@@ -571,7 +582,7 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
             const uint16_t size = uint16_t(end - start);
             int step = 1;
             uint16_t at = start;
-            if (ics.tns_direction[w][f]) {
+            if (tf.flags & 1u) {
                 step = -1;
                 at = uint16_t(end - 1);
             }
@@ -593,28 +604,29 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     }
 }
 
-/* spec_ (channel 0) and `rs` (channel 1) of a common-window pair to (L+R)/2,
+/* `ls` (channel 0) and `rs` (channel 1) of a common-window pair to (L+R)/2,
  * in FAAD2's order: M/S (not where the right band is intensity or the left is
  * noise), intensity, then each channel's own TNS. `ms` is at the M/S mask. */
-void AacLcDecoder::mix_pair(const Ics& r, float* rs, BitReader ms, uint8_t ms_mask_present) {
+void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, uint8_t ms_mask_present) {
     const Ics& l = ics_;
     const unsigned window_len = (l.window_sequence == kEightShort) ? kAacShortLength : kAacFrameLength;
     unsigned window_base = 0;
     for (unsigned g = 0; g < l.num_window_groups; g++) {
         for (unsigned sfb = 0; sfb < l.max_sfb; sfb++) {
             const bool ms_bit = ms_mask_present == 1 && ms.read(1);
-            const uint8_t cb = r.sfb_cb[g][sfb];
+            const size_t bi = r.band_index(uint8_t(g), uint8_t(sfb));
+            const uint8_t cb = r.sfb_cb[bi];
             const bool intensity = cb >= kIntensityHcb2;
             float scale = 0.0f;
             if (intensity) {
-                scale = exp2_quarter(-int32_t(r.scale_factor[g][sfb]));
+                scale = exp2_quarter(-int32_t(r.scale_factor[bi]));
                 if ((cb == kIntensityHcb2) != ms_bit)
                     scale = -scale;
-            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[g][sfb] == kNoiseHcb) {
+            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[bi] == kNoiseHcb) {
                 continue;
             }
             for (unsigned w = window_base; w < window_base + l.window_group_length[g]; w++) {
-                float* a = &spec_[w * window_len];
+                float* a = &ls[w * window_len];
                 float* b = &rs[w * window_len];
                 for (unsigned k = l.swb_offset[sfb]; k < l.swb_offset[sfb + 1]; k++) {
                     const float m = a[k], s = b[k];
@@ -630,10 +642,10 @@ void AacLcDecoder::mix_pair(const Ics& r, float* rs, BitReader ms, uint8_t ms_ma
         window_base += l.window_group_length[g];
     }
     /* With tns_present 0 every tns_n_filt is 0 and this is a no-op. */
-    apply_tns(l, spec_);
+    apply_tns(l, ls);
     apply_tns(r, rs);
     for (size_t k = 0; k < kAacFrameLength; k++)
-        spec_[k] = 0.5f * (spec_[k] + rs[k]);
+        ls[k] = 0.5f * (ls[k] + rs[k]);
 }
 
 namespace {
@@ -837,18 +849,12 @@ void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
     }
 }
 
-/* N/4-point-FFT IMDCT, `half` coefficients into 2*half samples, `z` in place.
- * Iteration k reads z[k].re and z[n4-1-k].im, iteration n4-1-k the other
- * halves, so a pair reads exactly the four floats it writes (n4 is even).
- * Addressed through Cplx only; the one type pun is the caller's. */
-void imdct(Cplx* z, size_t half, float* out, bool is_short) {
-    /* `out` is the transform's scratch until the final reorder; it must not
-     * overlap `z`. */
-    Cplx* const scratch = reinterpret_cast<Cplx*>(out);
-    const size_t n = half * 2;
-    const size_t n2 = half;
-    const size_t n4 = n / 4;
-    const size_t n8 = n / 8;
+/* N/4-point-FFT IMDCT core, `half` coefficients transformed in place in `z`.
+ * `scratch` holds half/2 Cplx (half floats) for fft15x2 and must not overlap `z`.
+ * Samples are read directly via imdct_first_half / imdct_second_half so no
+ * 2*half time array is needed. */
+void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
+    const size_t n4 = half / 2;
 
     for (size_t k = 0; k < n4 / 2; k++) {
         const size_t j = n4 - 1 - k;
@@ -878,28 +884,40 @@ void imdct(Cplx* z, size_t half, float* out, bool is_short) {
         z[k].im = im * c + re * s;
         z[k].re = re * c - im * s;
     }
+}
 
-    for (size_t k = 0; k < n8; k += 2) {
-        out[2 * k] = z[n8 + k].im;
-        out[2 + 2 * k] = z[n8 + 1 + k].im;
-        out[1 + 2 * k] = -z[n8 - 1 - k].re;
-        out[3 + 2 * k] = -z[n8 - 2 - k].re;
-
-        out[n4 + 2 * k] = z[k].re;
-        out[n4 + 2 + 2 * k] = z[1 + k].re;
-        out[n4 + 1 + 2 * k] = -z[n4 - 1 - k].im;
-        out[n4 + 3 + 2 * k] = -z[n4 - 2 - k].im;
-
-        out[n2 + 2 * k] = z[n8 + k].re;
-        out[n2 + 2 + 2 * k] = z[n8 + 1 + k].re;
-        out[n2 + 1 + 2 * k] = -z[n8 - 1 - k].im;
-        out[n2 + 3 + 2 * k] = -z[n8 - 2 - k].im;
-
-        out[n2 + n4 + 2 * k] = -z[k].im;
-        out[n2 + n4 + 2 + 2 * k] = -z[1 + k].im;
-        out[n2 + n4 + 1 + 2 * k] = z[n4 - 1 - k].re;
-        out[n2 + n4 + 3 + 2 * k] = z[n4 - 2 - k].re;
+DAB_AAC_INLINE float imdct_first_half(const Cplx* z, size_t half, size_t i) {
+    const size_t n4 = half >> 1;
+    const size_t n8 = half >> 2;
+    if (i < n4) {
+        const size_t m = i >> 1;
+        return (i & 1u) ? -z[n8 - 1 - m].re : z[n8 + m].im;
     }
+    const size_t j = i - n4;
+    const size_t m = j >> 1;
+    return (j & 1u) ? -z[n4 - 1 - m].im : z[m].re;
+}
+
+DAB_AAC_INLINE float imdct_second_half(const Cplx* z, size_t half, size_t i) {
+    const size_t n4 = half >> 1;
+    const size_t n8 = half >> 2;
+    if (i < n4) {
+        const size_t m = i >> 1;
+        return (i & 1u) ? -z[n8 - 1 - m].im : z[n8 + m].re;
+    }
+    const size_t j = i - n4;
+    const size_t m = j >> 1;
+    return (j & 1u) ? z[n4 - 1 - m].re : -z[m].im;
+}
+
+inline int16_t float_to_pcm16(float v) {
+    if (v > 32767.0f)
+        v = 32767.0f;
+    else if (v < -32768.0f)
+        v = -32768.0f;
+    else if (v != v)
+        v = 0.0f; /* a CRC-valid but hostile unit can drive TNS past float range */
+    return int16_t(v);
 }
 
 /* Q15 windows in flash, rising half only (gen_aac_windows.cpp). Both shapes
@@ -915,10 +933,32 @@ inline const int16_t* rise_window(uint8_t shape, bool is_short) {
 
 }  // namespace
 
+void AacLcDecoder::store_overlap(const float* src, size_t count) {
+    float max_abs = 0.0f;
+    for (size_t i = 0; i < count; i++) {
+        const float v = src[i];
+        const float a = (v < 0.0f) ? -v : v;
+        if (a > max_abs)
+            max_abs = a;
+    }
+    if (max_abs <= 0.0f || !(max_abs < 1.0e30f)) {
+        overlap_scale_ = 0.0f;
+        std::memset(overlap_, 0, sizeof(overlap_));
+        return;
+    }
+    overlap_scale_ = max_abs * (1.0f / 32767.0f);
+    const float inv = 32767.0f / max_abs;
+    for (size_t i = 0; i < count; i++) {
+        const float q = src[i] * inv;
+        overlap_[i] = float_to_pcm16(q >= 0.0f ? q + 0.5f : q - 0.5f);
+    }
+    for (size_t i = count; i < kAacFrameLength; i++)
+        overlap_[i] = 0;
+}
+
 void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
     const bool is_short = ics.window_sequence == kEightShort;
     const size_t half = kAacFrameLength;
-    float* const time = scratch_; /* 2*kAacFrameLength floats */
 
     /* The IMDCT's 2/N uses each transform's own N (1920 long, 240 short); one
      * factor for the frame leaves short blocks eight times too small, a hole
@@ -933,75 +973,78 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
     const int16_t* rise_s = rise_window(prev_window_shape_, true);
     const int16_t* fall_s = rise_window(ics.window_shape, true);
     const size_t flat = (kAacFrameLength - kAacShortLength) / 2;
+    const float ov_scale = overlap_scale_;
 
     if (!is_short) {
-        imdct(reinterpret_cast<Cplx*>(spec_), half, time, false);
+        Cplx* const z = reinterpret_cast<Cplx*>(scratch_);
+        float* const next_ov = scratch_ + kAacFrameLength;
+        imdct_core(z, half, reinterpret_cast<Cplx*>(next_ov), false);
 
-        /* In place: the second half becomes the next frame's overlap. */
+        /* Stream directly from z into pcm and next_ov (which reuses scratch_+960). */
         for (size_t i = 0; i < half; i++) {
-            float w;
+            float w1;
             if (ics.window_sequence == kLongStop) {
                 if (i < flat)
-                    w = 0.0f;
+                    w1 = 0.0f;
                 else if (i < flat + kAacShortLength)
-                    w = float(rise_s[i - flat]);
+                    w1 = float(rise_s[i - flat]);
                 else
-                    w = 32767.0f;
+                    w1 = 32767.0f;
             } else {
-                w = float(rise[i]);
+                w1 = float(rise[i]);
             }
-            time[i] *= w * norm_long;
-        }
-        for (size_t i = 0; i < half; i++) {
-            float w;
+            const float t1 = imdct_first_half(z, half, i) * w1 * norm_long;
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale + t1);
+
+            float w2;
             if (ics.window_sequence == kLongStart) {
                 if (i < flat)
-                    w = 32767.0f;
+                    w2 = 32767.0f;
                 else if (i < flat + kAacShortLength)
-                    w = float(fall_s[kAacShortLength - 1 - (i - flat)]);
+                    w2 = float(fall_s[kAacShortLength - 1 - (i - flat)]);
                 else
-                    w = 0.0f;
+                    w2 = 0.0f;
             } else {
-                w = float(fall[half - 1 - i]);
+                w2 = float(fall[half - 1 - i]);
             }
-            time[half + i] *= w * norm_long;
+            next_ov[i] = imdct_second_half(z, half, i) * w2 * norm_long;
         }
+        store_overlap(next_ov, half);
     } else {
-        /* Eight 120 -> 240 transforms at 120-sample steps from 420. Each lands
-         * in the last 240 floats of `time`, beyond the accumulation (420 +
-         * 7*120 + 239 = 1499 of 1920), saving 960 bytes; cleared after, since
-         * the overlap-add reads all of `time`. */
-        static_assert(2 * kAacFrameLength - 2 * kAacShortLength >
-                          (kAacFrameLength - kAacShortLength) / 2 + 9 * kAacShortLength,
-                      "the block buffer must sit past everything the accumulation writes");
-        float* const block = &time[2 * kAacFrameLength - 2 * kAacShortLength];
-        std::memset(time, 0, 2 * kAacFrameLength * sizeof(float));
+        /* Eight 120 -> 240 transforms land in time[420..1499] = 1,080 floats,
+         * which fits in scratch_[960..2039]. Window 0 borrows acc[240..359] as
+         * its 120-float FFT scratch; windows 1..7 borrow the consumed scratch_[0..119]. */
+        constexpr size_t kShortSpan = 9 * kAacShortLength; /* 1080 floats */
+        static_assert(kAacFrameLength + kShortSpan <= kScratchFloats,
+                      "short-window accumulator outgrew scratch");
+        float* const acc = scratch_ + kAacFrameLength;
+        std::memset(acc, 0, 2 * kAacShortLength * sizeof(float));
+
         for (size_t w = 0; w < 8; w++) {
-            imdct(reinterpret_cast<Cplx*>(&spec_[w * kAacShortLength]),
-                  kAacShortLength, block, true);
+            Cplx* const z = reinterpret_cast<Cplx*>(&scratch_[w * kAacShortLength]);
+            Cplx* const tmp = (w == 0)
+                                  ? reinterpret_cast<Cplx*>(acc + 2 * kAacShortLength)
+                                  : reinterpret_cast<Cplx*>(scratch_);
+            imdct_core(z, kAacShortLength, tmp, true);
+            if (w == 0)
+                std::memset(acc + 2 * kAacShortLength, 0, (kShortSpan - 2 * kAacShortLength) * sizeof(float));
+
             const int16_t* r = (w == 0) ? rise_s : fall_s;
-            const size_t base = flat + w * kAacShortLength;
+            const size_t base = w * kAacShortLength;
             for (size_t i = 0; i < kAacShortLength; i++) {
-                time[base + i] += block[i] * float(r[i]) * norm_short;
-                time[base + kAacShortLength + i] +=
-                    block[kAacShortLength + i] * float(fall_s[kAacShortLength - 1 - i]) * norm_short;
+                acc[base + i] += imdct_first_half(z, kAacShortLength, i) * float(r[i]) * norm_short;
+                acc[base + kAacShortLength + i] +=
+                    imdct_second_half(z, kAacShortLength, i) * float(fall_s[kAacShortLength - 1 - i]) * norm_short;
             }
         }
-        std::memset(block, 0, 2 * kAacShortLength * sizeof(float));
-    }
 
-    /* Each overlap sample is used and replaced before the next; coefficients
-     * are already in output units. */
-    for (size_t i = 0; i < half; i++) {
-        float v = overlap_[i] + time[i];
-        overlap_[i] = time[half + i];
-        if (v > 32767.0f)
-            v = 32767.0f;
-        else if (v < -32768.0f)
-            v = -32768.0f;
-        else if (v != v)
-            v = 0.0f; /* a CRC-valid but hostile unit can drive TNS past float range */
-        pcm[i] = int16_t(v);
+        for (size_t i = 0; i < flat; i++)
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale);
+        for (size_t i = flat; i < half; i++)
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale + acc[i - flat]);
+
+        const size_t ov_count = kShortSpan - (half - flat);
+        store_overlap(acc + (half - flat), ov_count);
     }
 
     prev_window_shape_ = ics.window_shape;
@@ -1044,6 +1087,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     BitReader br{au, length, 0};
     Ics& ics = ics_;
     ics = Ics{};
+    float* const spec = scratch_;
     bool got_channel = false;
     bool mixed = false;
 
@@ -1062,7 +1106,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 return 0;
             }
             br.skip(4);  // element_instance_tag
-            if (!decode_channel_stream(br, ics, true, spec_))
+            if (!decode_channel_stream(br, ics, true, spec))
                 return 0;
             got_channel = true;
             continue;
@@ -1091,16 +1135,18 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 if (ms_mask_present == 1)
                     br.bit += size_t(ics.num_window_groups) * ics.max_sfb;
             }
-            if (!decode_channel_stream(br, ics, !common_window, spec_))
+            if (!decode_channel_stream(br, ics, !common_window, spec))
                 return 0;
             got_channel = true;
             if (common_window) {
-                /* In scratch_, free until filterbank(): its spectrum, then its Ics. */
-                static_assert(sizeof(Ics) <= kAacFrameLength * sizeof(float), "Ics outgrew scratch");
-                float* const rs = scratch_;
-                Ics& r = *new (scratch_ + kAacFrameLength) Ics(ics);
+                /* In scratch_: left spectrum [0..959], right spectrum
+                 * [960..1919], right Ics in the 512 B tail [1920..2047]. */
+                static_assert(sizeof(Ics) <= (kScratchFloats - 2 * kAacFrameLength) * sizeof(float),
+                              "Ics outgrew scratch tail");
+                float* const rs = scratch_ + kAacFrameLength;
+                Ics& r = *new (scratch_ + 2 * kAacFrameLength) Ics(ics);
                 if (decode_channel_stream(br, r, false, rs)) {
-                    mix_pair(r, rs, ms, ms_mask_present);
+                    mix_pair(r, spec, rs, ms, ms_mask_present);
                     mixed = true;
                 } else {
                     error_ = kErrNone;
@@ -1155,7 +1201,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     last_had_tns_ = ics.tns_present != 0;
 
     if (!mixed)
-        apply_tns(ics, spec_);
+        apply_tns(ics, spec);
     filterbank(ics, pcm);
 
     if (ok != nullptr)

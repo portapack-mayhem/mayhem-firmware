@@ -58,7 +58,7 @@ bool TimeDeinterleaver::configure(size_t bits_per_cif, uint8_t* storage, size_t 
     size_t running = 0;
     for (uint8_t j = 0; j < kInterleaverBranches; ++j) {
         depth_[j] = static_cast<uint8_t>(kInterleaverLatencyCifs - branch_delay(j));
-        offset_[j] = running;
+        offset_[j] = static_cast<uint16_t>(running);
         running += static_cast<size_t>(depth_[j]) * row_;
     }
 
@@ -79,7 +79,7 @@ void TimeDeinterleaver::reset() {
 bool TimeDeinterleaver::end_cif() {
     for (uint8_t j = 0; j < kInterleaverBranches; ++j) {
         if (depth_[j] != 0)
-            head_[j] = (head_[j] + 1) % depth_[j];
+            head_[j] = static_cast<uint8_t>((head_[j] + 1) % depth_[j]);
     }
 
     ++pushed_;
@@ -444,6 +444,91 @@ size_t depuncture_msc_packed(const MscSchedule& schedule,
     return static_cast<size_t>(dst - out) * 4;
 }
 
+namespace {
+bool fill_keep(uint32_t vector, uint8_t keep[8]) {
+    GroupPlan g{};
+    if (!g.build(vector))
+        return false;
+    for (size_t i = 0; i < 8; ++i)
+        keep[i] = g.keep[i];
+    return true;
+}
+
+inline uint16_t fetch_step_3bit(const uint8_t* run, size_t code, uint8_t keep) {
+    static constexpr uint16_t kMask[5] = {0x0000u, 0x000Fu, 0x00FFu, 0x0FFFu, 0xFFFFu};
+    const size_t bit = code * 3;
+    uint32_t w;
+    __builtin_memcpy(&w, run + (bit >> 3), sizeof(w));
+    w >>= (bit & 7u);
+    uint32_t n = (w & 0x007u) | ((w & 0x038u) << 1) | ((w & 0x1C0u) << 2) | ((w & 0xE00u) << 3);
+    n |= (n & 0x4444u) << 1;
+    return static_cast<uint16_t>(n & kMask[keep]);
+}
+}  // namespace
+
+bool DepunctureStream::init_fic(const uint8_t* packed_soft) {
+    if (packed_soft == nullptr)
+        return false;
+    if (!fill_keep(puncturing_vector(16), keep1) ||
+        !fill_keep(puncturing_vector(15), keep2))
+        return false;
+    src = packed_soft;
+    code = 0;
+    steps1 = kBlocksPi16 * (kMotherBitsPerBlock / 4);
+    steps2 = kBlocksPi15 * (kMotherBitsPerBlock / 4);
+    tail = kTailMotherBits / 4;
+    group = 0;
+    return true;
+}
+
+bool DepunctureStream::init_msc(const MscSchedule& schedule, const uint8_t* packed_soft) {
+    if (!schedule.valid || packed_soft == nullptr)
+        return false;
+    if (!fill_keep(puncturing_vector(schedule.pi1), keep1) ||
+        !fill_keep(puncturing_vector(schedule.pi2), keep2))
+        return false;
+    src = packed_soft;
+    code = 0;
+    steps1 = static_cast<uint32_t>(schedule.l1) * (kMotherBitsPerBlock / 4);
+    steps2 = static_cast<uint32_t>(schedule.l2) * (kMotherBitsPerBlock / 4);
+    tail = kTailMotherBits / 4;
+    group = 0;
+    return true;
+}
+
+size_t DepunctureStream::next(uint16_t* out, size_t max_steps) {
+    if (src == nullptr || out == nullptr)
+        return 0;
+
+    size_t n = 0;
+    size_t c = code;
+    uint8_t g = group;
+
+    while (n < max_steps && steps1 > 0) {
+        const uint8_t k = keep1[g];
+        out[n++] = fetch_step_3bit(src, c, k);
+        c += k;
+        g = static_cast<uint8_t>((g + 1u) & 7u);
+        --steps1;
+    }
+    while (n < max_steps && steps2 > 0) {
+        const uint8_t k = keep2[g];
+        out[n++] = fetch_step_3bit(src, c, k);
+        c += k;
+        g = static_cast<uint8_t>((g + 1u) & 7u);
+        --steps2;
+    }
+    while (n < max_steps && tail > 0) {
+        out[n++] = fetch_step_3bit(src, c, 2);
+        c += 2;
+        --tail;
+    }
+
+    code = c;
+    group = g;
+    return n;
+}
+
 size_t depuncture_msc(const MscSchedule& schedule,
                       const int8_t* punctured,
                       int8_t* out,
@@ -654,9 +739,22 @@ bool ViterbiDecoder::begin(const Soft* soft_in,
                            size_t coded_bits,
                            uint8_t* out_bytes,
                            size_t out_capacity_bytes) {
+    if (soft_in == nullptr) {
+        busy_ = false;
+        return false;
+    }
+    if (!begin_stream(coded_bits, out_bytes, out_capacity_bytes))
+        return false;
+    in_ = soft_in;
+    return true;
+}
+
+bool ViterbiDecoder::begin_stream(size_t coded_bits,
+                                  uint8_t* out_bytes,
+                                  size_t out_capacity_bytes) {
     busy_ = false;
 
-    if (soft_in == nullptr || out_bytes == nullptr)
+    if (out_bytes == nullptr)
         return false;
     if (coded_bits == 0 || (coded_bits % 4) != 0)
         return false;
@@ -677,7 +775,7 @@ bool ViterbiDecoder::begin(const Soft* soft_in,
     for (size_t i = 0; i < (payload + 7) / 8; ++i)
         out_bytes[i] = 0;
 
-    in_ = soft_in;
+    in_ = nullptr;
     out_ = out_bytes;
     steps_total_ = steps;
     step_ = 0;
@@ -921,8 +1019,13 @@ size_t ViterbiDecoder::best_state(const metric_t* m) const {
 bool ViterbiDecoder::advance(size_t max_steps) {
     if (!busy_)
         return true;
+    return advance_chunk(in_ + step_, max_steps);
+}
 
-    const Soft* soft_in = in_;
+bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
+    if (!busy_)
+        return true;
+
     uint8_t* out_bytes = out_;
     const size_t payload_bits = payload_bits_;
 
@@ -940,7 +1043,7 @@ bool ViterbiDecoder::advance(size_t max_steps) {
     while (step < steps_total && done < max_steps) {
         const size_t t = step;
 
-        const uint32_t codes = soft_in[t];
+        const uint32_t codes = soft_slice[done];
 
         /* Correlation metric: agreeing with a confident soft value scores
          * high, an erasure (0) scores nothing either way. */

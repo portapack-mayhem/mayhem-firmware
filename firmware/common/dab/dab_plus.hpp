@@ -52,16 +52,11 @@ class ReedSolomon {
     int decode(uint8_t block[kRsN]) const;
 
     /* Fills block[110..119] from the data bytes. Tests only. */
-    void encode(uint8_t block[kRsN]);
+    void encode(uint8_t block[kRsN]) const;
 
    private:
     uint8_t exp_[512];
     uint8_t log_[256];
-    uint8_t generator_[kRsParity + 1];
-
-    /* mul(v, a^i) for every v, one table per syndrome (2560 bytes): decode()
-     * takes all the syndromes in one pass, a table read per byte each. */
-    uint8_t root_mul_[kRsParity][256];
 
     uint8_t mul(uint8_t a, uint8_t b) const {
         if (a == 0 || b == 0)
@@ -102,8 +97,14 @@ constexpr size_t kMaxCorrectedBytes = (kMaxSuperframeBytes / kRsBlockLength) * k
 /* `raw` is superframe_bytes, a non-zero multiple of 120; `out` gets
  * (superframe_bytes / 120) * 110. An uncorrectable word passes through raw for
  * the firecode and unit CRCs to judge. 0 on bad arguments or when `bail` gives
- * up (kRsBailRun in dab_plus.cpp). */
-size_t rs_correct_superframe(const uint8_t* raw, size_t superframe_bytes, uint8_t* out, size_t out_capacity, bool bail = true);
+ * up (kRsBailRun in dab_plus.cpp). `rs_scratch`, if non-null, must hold at
+ * least sizeof(ReedSolomon) bytes so no static BSS table is needed. */
+size_t rs_correct_superframe(const uint8_t* raw,
+                             size_t superframe_bytes,
+                             uint8_t* out,
+                             size_t out_capacity,
+                             bool bail = true,
+                             void* rs_scratch = nullptr);
 
 uint8_t rs_last_good_words();
 
@@ -151,8 +152,10 @@ class SuperframeAssembler {
     void reset();
 
     /* True when a firecode-valid superframe has been parsed. Unsynchronised it
-     * slides one frame per push, finding the boundary within five frames. */
-    bool push_logical_frame(const uint8_t* data);
+     * slides one frame per push, finding the boundary within five frames.
+     * `rs_scratch` (optional, >= sizeof(ReedSolomon) bytes) keeps the GF
+     * tables off static BSS and the worker stack. */
+    bool push_logical_frame(const uint8_t* data, void* rs_scratch = nullptr);
 
     const SuperframeHeader& header() const { return header_; }
     const AudioUnit* audio_units() const { return units_; }
@@ -164,7 +167,7 @@ class SuperframeAssembler {
     }
 
    private:
-    bool try_parse(bool full);
+    bool try_parse(bool full, const uint8_t* fifth_frame, void* rs_scratch);
 
     size_t logical_frame_bytes_{0};
 
@@ -209,7 +212,10 @@ class SuperframeAssembler {
     AudioUnit units_[kMaxAudioUnits]{};
     size_t unit_count_{0};
 
-    uint8_t buffer_[kMaxSuperframeBytes]{};
+    /* Holds four logical frames; the fifth is read directly from push_logical_frame()'s
+     * argument during RS decode, saving kMaxLogicalFrameBytes (336 B). */
+    static constexpr size_t kBufferedBytes = kMaxLogicalFrameBytes * (kSuperframeLogicalFrames - 1);
+    uint8_t buffer_[kBufferedBytes]{};
     uint8_t corrected_[kMaxCorrectedBytes]{};
 };
 

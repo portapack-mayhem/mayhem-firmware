@@ -86,8 +86,9 @@ void audio_ring_refill(audio::sample_t* p, size_t count) {
     ring->render(reinterpret_cast<uint32_t*>(p), count);
 }
 
-/* The AAC decoder runs here, so the stack is the baseband thread's size. */
-WORKING_AREA(dab_worker_wa, 4096);
+/* Large buffers (Ics, RS tables, IMDCT scratch) stay off the stack; peak call
+ * depth is ~710 B including ISR frame, so 1536 B leaves >2x headroom. */
+WORKING_AREA(dab_worker_wa, 1536);
 
 msg_t dab_worker_main(void* arg) {
     static_cast<DabProcessor*>(arg)->worker_run();
@@ -138,16 +139,13 @@ bool DabProcessor::push_job(const Job& job) {
     return true;
 }
 
-/* Copies symbol_'s transform window into a free slot that `refs` jobs will
- * read; kNoSlot when the worker holds them all. */
-uint8_t DabProcessor::claim_slot(uint8_t refs) {
+/* Returns the index of a free slot for execute() to stream into, or kNoSlot
+ * when the worker holds them all. slot_refs_ stays 0 until on_symbol_complete()
+ * publishes the slot in a Job. */
+uint8_t DabProcessor::find_free_slot() const {
     for (size_t k = 0; k < kSlots; k++) {
-        if (slot_refs_[k] != 0)
-            continue;
-        std::memcpy(slots_[k].data(), &symbol_[kWindowStart], sizeof(slots_[k]));
-        barrier();
-        slot_refs_[k] = refs;
-        return static_cast<uint8_t>(k);
+        if (slot_refs_[k] == 0)
+            return static_cast<uint8_t>(k);
     }
     return kNoSlot;
 }
@@ -217,7 +215,12 @@ void DabProcessor::apply_configure(const PendingConfig& config) {
 
     Job job{};
     job.kind = JobKind::Configure;
-    job.config = config;
+    job.arg.packed_config =
+        (static_cast<uint32_t>(config.start_cu & 0x3FFu)) |
+        (static_cast<uint32_t>(config.size_cu & 0x3FFu) << 10) |
+        (static_cast<uint32_t>(config.protection_level & 0x7u) << 20) |
+        (config.protection_option_b ? (1u << 23) : 0u) |
+        (config.is_dab_plus ? (1u << 24) : 0u);
     push_job(job);
 
     /* A selection does not restart acquisition: the grid is unrelated, and
@@ -236,6 +239,7 @@ void DabProcessor::restart_acquisition(bool rehunt) {
      * signal, not the frame, and rebuilding them costs a null. */
     symbol_fill_ = 0;
     symbol_index_ = 0;
+    write_slot_ = kNoSlot;
     idle_samples_ = 0;
     preroll_write_ = 0;
     /* Re-prime the frequency estimate: the corrector's reset clears only the
@@ -377,12 +381,96 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
         }
 
         static_assert(sizeof(dab::Iq8) == sizeof(complex8_t) && kInputShift == 0,
-                      "symbol_ holds the front end's samples as they come");
-        std::memcpy(static_cast<void*>(&symbol_[symbol_fill_]), src, n * sizeof(complex8_t));
+                      "guard_ and slots_ hold the front end's samples as they come");
+        const size_t pos = symbol_fill_;
+        const size_t end = pos + n;
+
+        /* Guard [0..kGuardSamples) into guard_. */
+        if (pos < dab::kGuardSamples) {
+            const size_t g_end = end < dab::kGuardSamples ? end : dab::kGuardSamples;
+            std::memcpy(static_cast<void*>(&guard_[pos]), src, (g_end - pos) * sizeof(complex8_t));
+        }
+
+        /* Transform window [kWindowStart..kWindowStart+kFftSize) directly into
+         * the claimed slot, only when this symbol needs a transform or PRS. */
+        if (write_slot_ != kNoSlot && end > kWindowStart && pos < kWindowStart + dab::kFftSize) {
+            const size_t w_from = pos > kWindowStart ? pos : kWindowStart;
+            const size_t w_to = end < (kWindowStart + dab::kFftSize) ? end : (kWindowStart + dab::kFftSize);
+            std::memcpy(static_cast<void*>(&slots_[write_slot_][w_from - kWindowStart]),
+                        &src[w_from - pos], (w_to - w_from) * sizeof(complex8_t));
+        }
+
+        /* Symbol 0: mean useful-part power on even samples for set_fft_boost(). */
+        if (symbol_index_ == 0 && end > dab::kGuardSamples) {
+            size_t s = pos > dab::kGuardSamples ? pos : dab::kGuardSamples;
+            if (s & 1u)
+                ++s;
+            uint32_t sum = sym0_power_sum_;
+            for (; s < end; s += 2) {
+                const int32_t ii = src[s - pos].real();
+                const int32_t qq = src[s - pos].imag();
+                sum += static_cast<uint32_t>(ii * ii + qq * qq);
+            }
+            sym0_power_sum_ = sum;
+        }
+
+        /* Tail [kFftSize..kSymbolSamples): guard correlation on the fly against
+         * guard_[0..kGuardSamples). */
+        if (end > dab::kFftSize) {
+            const size_t c_from = pos > dab::kFftSize ? pos : dab::kFftSize;
+            int32_t re = sym_freq_re_;
+            int32_t im = sym_freq_im_;
+            if (symbol_index_ != 0) {
+                for (size_t s = c_from; s < end; ++s) {
+                    const auto& a = guard_[s - dab::kFftSize];
+                    const int32_t bi = src[s - pos].real();
+                    const int32_t bq = src[s - pos].imag();
+                    re += bi * a.i + bq * a.q;
+                    im += bq * a.i - bi * a.q;
+                }
+            } else {
+                constexpr size_t kGateEarly = static_cast<size_t>(kGateBias);
+                constexpr size_t kGateCentre = static_cast<size_t>(64 + kGateBias);
+                constexpr size_t kGateLate = static_cast<size_t>(128 + kGateBias);
+                static_assert((kGateEarly & 3u) == (kGateCentre & 3u) &&
+                                  (kGateCentre & 3u) == (kGateLate & 3u),
+                              "all three early-late gate taps share stride phase");
+                uint32_t en = sym0_en_;
+                for (size_t s = c_from; s < end; ++s) {
+                    const size_t gn = s - dab::kFftSize;
+                    const auto& a = guard_[gn];
+                    const int32_t bi = src[s - pos].real();
+                    const int32_t bq = src[s - pos].imag();
+                    const int32_t pr = bi * a.i + bq * a.q;
+                    const int32_t pi = bq * a.i - bi * a.q;
+                    re += pr;
+                    im += pi;
+                    en += static_cast<uint32_t>(static_cast<int32_t>(a.i) * a.i + static_cast<int32_t>(a.q) * a.q +
+                                                bi * bi + bq * bq);
+                    if ((gn & 3u) == (kGateEarly & 3u)) {
+                        if (gn >= kGateEarly && gn < kGateEarly + 256) {
+                            gate_re_[0] += pr;
+                            gate_im_[0] += pi;
+                        }
+                        if (gn >= kGateCentre && gn < kGateCentre + 256) {
+                            gate_re_[1] += pr;
+                            gate_im_[1] += pi;
+                        }
+                        if (gn >= kGateLate && gn < kGateLate + 256) {
+                            gate_re_[2] += pr;
+                            gate_im_[2] += pi;
+                        }
+                    }
+                }
+                sym0_en_ = en;
+            }
+            sym_freq_re_ = re;
+            sym_freq_im_ = im;
+        }
 
         block_power_ = power;
         block_fill_ += n;
-        symbol_fill_ += n;
+        symbol_fill_ = end;
         idle_samples_ += n;
         i += n;
 
@@ -429,10 +517,13 @@ void DabProcessor::on_power_block(bool quiet) {
         state_ = State::Symbols;
 
         /* Replay the pre-roll so the symbol starts before the detected edge
-         * rather than after it. */
+         * rather than after it. kPreRollSamples (128) fits strictly inside
+         * guard_ (504) and before kWindowStart (312). */
+        static_assert(kPreRollSamples <= kWindowStart && kPreRollSamples <= dab::kGuardSamples,
+                      "preroll must stay within guard_ before the transform window");
         symbol_fill_ = 0;
         for (size_t n = fine_phase_; n < kPreRollSamples; n++)
-            symbol_[symbol_fill_++] = preroll_[(preroll_write_ + n) % kPreRollSamples];
+            guard_[symbol_fill_++] = preroll_[(preroll_write_ + n) % kPreRollSamples];
 
         /* The frame's deepest dip against the reference is the null's depth:
          * (S+N)/N, which the view shows as an SNR. */
@@ -452,6 +543,8 @@ void DabProcessor::on_power_block(bool quiet) {
         else
             fic_rotate_ = static_cast<uint8_t>((fic_rotate_ + 1) % dab::kFicCodewordsPerFrame);
 
+        begin_symbol();
+
         Job job{};
         job.kind = JobKind::FrameStart;
         job.index = fic_rotate_;
@@ -459,47 +552,65 @@ void DabProcessor::on_power_block(bool quiet) {
     }
 }
 
-/* Partial guard correlation at a shifted window, in arbitrary units. Only the
- * magnitude relative to its neighbours matters, so this skips the
- * normalisation and every fourth sample. */
-static uint32_t guard_energy(const dab::Iq8* symbol, int32_t shift, int32_t bias) {
-    /* The far tap, base + t + kFftSize, stays inside kSymbolSamples (2552) for
-     * shifts in [-64, +64]: at bias 0 it reaches 2428. The static_assert on
-     * kGateBias bounds `bias`. */
-    const size_t base = static_cast<size_t>(64 + bias + shift);
-    int64_t re = 0, im = 0;
-    for (size_t t = 0; t < 256; t += 4) {
-        const auto& a = symbol[base + t];
-        const auto& b = symbol[base + t + dab::kFftSize];
-        re += static_cast<int32_t>(b.i) * a.i + static_cast<int32_t>(b.q) * a.q;
-        im += static_cast<int32_t>(b.q) * a.i - static_cast<int32_t>(b.i) * a.q;
-    }
-    const int64_t mag2 = re * re + im * im;
+namespace {
+uint32_t gate_energy(int32_t re, int32_t im) {
+    const int64_t mag2 = static_cast<int64_t>(re) * re + static_cast<int64_t>(im) * im;
     return static_cast<uint32_t>(mag2 >> 20);
+}
+}  // namespace
+
+/* Decides whether the upcoming symbol needs a transform slot and clears its
+ * streaming guard-correlation accumulators. */
+void DabProcessor::begin_symbol() {
+    const size_t fic_first = fic_start_;
+    const size_t cw_first_bit = static_cast<size_t>(fic_rotate_) * dab::kFicPuncturedBits;
+    const size_t cw_last_bit = cw_first_bit + dab::kFicPuncturedBits - 1;
+    const size_t pair_first = cw_first_bit / kSoftBitsPerSymbol;
+    const size_t pair_last = cw_last_bit / kSoftBitsPerSymbol;
+
+    const bool fic_this_frame = !msc_on_ || (fic_duty_ == 0);
+    sym_want_fic_ = fic_this_frame &&
+                    symbol_index_ + 1 >= fic_first + pair_first &&
+                    symbol_index_ <= fic_first + pair_last;
+    sym_want_fic_last_ = sym_want_fic_ && (symbol_index_ == fic_first + pair_last);
+    sym_want_msc_ = msc_on_ && symbol_index_ >= dab::kFicSymbols &&
+                    (msc_symbol_wanted(symbol_index_) || msc_symbol_wanted(symbol_index_ + 1));
+    sym_want_prs_ = false;
+    if (symbol_index_ == 0 && ++prs_frame_ >= kPrsFrameDivider) {
+        prs_frame_ = 0;
+        sym_want_prs_ = true;
+    }
+
+    const bool need_slot = sym_want_fic_ || sym_want_msc_ || sym_want_prs_;
+    write_slot_ = need_slot ? find_free_slot() : kNoSlot;
+
+    sym_freq_re_ = 0;
+    sym_freq_im_ = 0;
+    if (symbol_index_ == 0) {
+        sym0_en_ = 0;
+        sym0_power_sum_ = 0;
+        gate_re_[0] = gate_re_[1] = gate_re_[2] = 0;
+        gate_im_[0] = gate_im_[1] = gate_im_[2] = 0;
+    }
 }
 
 /* From every other sample of symbol 0's useful part: as many doublings as keep
  * the mean power at most kFftBoostPower. */
 void DabProcessor::set_fft_boost() {
-    uint32_t sum = 0;
-    for (size_t n = dab::kGuardSamples; n < dab::kSymbolSamples; n += 2) {
-        const int32_t i = symbol_[n].i;
-        const int32_t q = symbol_[n].q;
-        sum += static_cast<uint32_t>(i * i + q * q);
-    }
-    const uint32_t mean = sum / (dab::kFftSize / 2);
+    const uint32_t mean = sym0_power_sum_ / (dab::kFftSize / 2);
     uint8_t boost = 0;
     while (boost < kFftBoostMax && (mean << (2 * (boost + 1))) <= kFftBoostPower)
         ++boost;
     fft_boost_ = boost;
 }
 
-/* The frame's control loop runs here, on the raw symbol; what needs a
- * transform goes to the worker as a copy of the window. */
+/* The frame's control loop runs here, on the streamed guard correlations; what
+ * needs a transform is already in slots_[write_slot_]. */
 void DabProcessor::on_symbol_complete() {
     /* Symbol 0 is skipped, as the references do. */
     if (symbol_index_ != 0) {
-        dab::accumulate_frequency_offset(symbol_.data(), &freq_acc_re_, &freq_acc_im_);
+        freq_acc_re_ += sym_freq_re_ >> 6;
+        freq_acc_im_ += sym_freq_im_ >> 6;
         if (freq_acc_n_ < 0xFFFF)
             ++freq_acc_n_;
     }
@@ -534,9 +645,9 @@ void DabProcessor::on_symbol_complete() {
             timing_adjust_ = 0;
         } else {
             /* Early-late gate on the guard correlation (plateau ~640 samples). */
-            const uint32_t early = guard_energy(symbol_.data(), -64, kGateBias);
-            const uint32_t centre = guard_energy(symbol_.data(), 0, kGateBias);
-            const uint32_t late = guard_energy(symbol_.data(), +64, kGateBias);
+            const uint32_t early = gate_energy(gate_re_[0], gate_im_[0]);
+            const uint32_t centre = gate_energy(gate_re_[1], gate_im_[1]);
+            const uint32_t late = gate_energy(gate_re_[2], gate_im_[2]);
             int32_t step = 0;
             if (late > centre && late > early)
                 step = kTimingStep;
@@ -569,9 +680,18 @@ void DabProcessor::on_symbol_complete() {
         /* guard_quality_ from symbol 0 says where the window sits. The offset
          * comes from the sum over the frame's data symbols when there are
          * enough: symbol 0 alone is far noisier. */
-        float error = dab::estimate_frequency_offset(symbol_.data(), &guard_quality_);
-        if (freq_acc_n_ >= kFreqAccMinSymbols)
-            error = dab::frequency_offset_from_sum(freq_acc_re_, freq_acc_im_);
+        guard_quality_ = 0;
+        if (sym0_en_ > 0) {
+            const float re_f = static_cast<float>(sym_freq_re_);
+            const float im_f = static_cast<float>(sym_freq_im_);
+            const float energy_f = 0.5f * static_cast<float>(sym0_en_);
+            const float ratio = __builtin_sqrtf(re_f * re_f + im_f * im_f) / energy_f;
+            const uint32_t scaled = static_cast<uint32_t>(ratio * 1000.0f);
+            guard_quality_ = static_cast<uint16_t>(scaled > 0xFFFF ? 0xFFFF : scaled);
+        }
+        float error = (freq_acc_n_ >= kFreqAccMinSymbols)
+                          ? dab::frequency_offset_from_sum(freq_acc_re_, freq_acc_im_)
+                          : dab::frequency_offset_from_sum(sym_freq_re_, sym_freq_im_);
         freq_acc_re_ = 0;
         freq_acc_im_ = 0;
         freq_acc_n_ = 0;
@@ -591,55 +711,33 @@ void DabProcessor::on_symbol_complete() {
 
         Job job{};
         job.kind = JobKind::Corrector;
-        job.set_offset = corrector_primed_;
-        job.offset_hz = corrector_offset_;
-        job.boost = fft_boost_;
+        job.flags = static_cast<uint8_t>((fft_boost_ & 0x0Fu) | (corrector_primed_ ? kJobSetOffset : 0u));
+        job.arg.offset_hz = corrector_offset_;
         push_job(job);
     }
 
-    /* The reference is the symbol at fic_offset - 1 and the FIC the three after
-     * it; offset 1 is the specification's layout (dab_common.hpp). */
-    const size_t fic_first = fic_start_;
-
-    /* Only the symbols this frame's codeword is made of. A codeword is 2304
-     * bits and a symbol pair yields 3072, so codeword r spans pairs
-     * floor(r*2304/3072) to floor(((r+1)*2304-1)/3072): {0}, {0,1}, {1,2},
-     * {2} for r = 0..3. */
-    const size_t cw_first_bit = static_cast<size_t>(fic_rotate_) * dab::kFicPuncturedBits;
-    const size_t cw_last_bit = cw_first_bit + dab::kFicPuncturedBits - 1;
-    const size_t pair_first = cw_first_bit / kSoftBitsPerSymbol;
-    const size_t pair_last = cw_last_bit / kSoftBitsPerSymbol;
-
-    /* Once a subchannel runs the FIC is only a watch for reconfigurations,
-     * which are announced seconds ahead: decode one frame in kFicDutyFrames
-     * and leave the transforms and the trellis to the MSC. */
-    const bool fic_this_frame = !msc_on_ || (fic_duty_ == 0);
-    const bool want_fic = fic_this_frame &&
-                          symbol_index_ + 1 >= fic_first + pair_first &&
-                          symbol_index_ <= fic_first + pair_last;
-    /* The subchannel's symbols plus the one before each, the differential
-     * reference: for a subchannel from CU 0 that is the FIC's last symbol. */
-    const bool want_msc = msc_on_ && symbol_index_ >= dab::kFicSymbols &&
-                          (msc_symbol_wanted(symbol_index_) || msc_symbol_wanted(symbol_index_ + 1));
-    bool want_prs = false;
-    if (symbol_index_ == 0 && ++prs_frame_ >= kPrsFrameDivider) {
-        prs_frame_ = 0;
-        want_prs = true;
-    }
-
+    const bool want_fic = sym_want_fic_;
+    const bool want_msc = sym_want_msc_;
+    const bool want_prs = sym_want_prs_;
     const bool want_transform = want_fic || want_msc;
     const uint8_t refs = static_cast<uint8_t>((want_transform ? 1 : 0) + (want_prs ? 1 : 0));
     /* Room for this symbol's jobs, else the window is not taken: a slot whose
      * job was dropped would never come back. */
     const bool room = jobs_head_ - jobs_tail_ + 4 <= kJobs;
-    const uint8_t slot = (refs != 0 && room) ? claim_slot(refs) : kNoSlot;
+    uint8_t slot = kNoSlot;
+    if (write_slot_ != kNoSlot && refs != 0 && room) {
+        slot = write_slot_;
+        barrier();
+        slot_refs_[slot] = refs;
+    }
+    write_slot_ = kNoSlot;
 
     /* The correlation first: the transform writes its demap over the window. */
     if (want_prs && slot != kNoSlot) {
         Job job{};
         job.kind = JobKind::Prs;
         job.slot = slot;
-        job.epoch = grid_epoch_;
+        job.flags = grid_epoch_;
         push_job(job);
     }
     if (want_transform) {
@@ -648,7 +746,7 @@ void DabProcessor::on_symbol_complete() {
         job.slot = slot;
         job.index = static_cast<uint8_t>(symbol_index_);
         if (want_fic)
-            job.flags = static_cast<uint8_t>(kJobFic | (symbol_index_ == fic_first + pair_last ? kJobFicLast : 0));
+            job.flags = static_cast<uint8_t>(kJobFic | (sym_want_fic_last_ ? kJobFicLast : 0));
         push_job(job);
     }
 
@@ -665,6 +763,8 @@ void DabProcessor::on_symbol_complete() {
     ++symbol_index_;
     if (symbol_index_ >= dab::kSymbolsPerFrame)
         end_of_frame();
+    else
+        begin_symbol();
 }
 
 void DabProcessor::end_of_frame() {
@@ -766,9 +866,14 @@ bool DabProcessor::worker_step() {
         barrier();
         jobs_tail_ = tail + 1;
         run_job(job);
-    } else if (fic_ready_ && !fic_viterbi_.busy()) {
-        decode_fic_codeword();
-    } else if (!advance_fic_decode() && !advance_msc_decode() && !advance_audio_decode()) {
+    } else if (viterbi_.busy()) {
+        advance_viterbi();
+    } else if (fic_ready_) {
+        start_fic_codeword();
+    } else if (msc_pending_) {
+        msc_pending_ = false;
+        start_msc_codeword();
+    } else if (!advance_audio_decode()) {
         worked = false;
     }
 
@@ -799,13 +904,21 @@ void DabProcessor::run_job(const Job& job) {
             publish_status(false);
             break;
         case JobKind::Corrector:
-            if (job.set_offset)
-                corrector_.set_offset(job.offset_hz);
-            corrector_.set_boost(job.boost);
+            if ((job.flags & kJobSetOffset) != 0)
+                corrector_.set_offset(job.arg.offset_hz);
+            corrector_.set_boost(job.flags & 0x0Fu);
             break;
-        case JobKind::Configure:
-            configure_job(job.config);
+        case JobKind::Configure: {
+            const uint32_t p = job.arg.packed_config;
+            PendingConfig cfg{};
+            cfg.start_cu = static_cast<uint16_t>(p & 0x3FFu);
+            cfg.size_cu = static_cast<uint16_t>((p >> 10) & 0x3FFu);
+            cfg.protection_level = static_cast<uint8_t>((p >> 20) & 0x7u);
+            cfg.protection_option_b = ((p >> 23) & 1u) != 0;
+            cfg.is_dab_plus = ((p >> 24) & 1u) != 0;
+            configure_job(cfg);
             break;
+        }
         case JobKind::Reset:
             reset_job((job.flags & kJobRehunt) != 0);
             break;
@@ -816,6 +929,10 @@ void DabProcessor::configure_job(const PendingConfig& config) {
     msc_enabled_ = false;
     msc_schedule_ = dab::MscSchedule{};
     msc_pending_ = false;
+    if (viterbi_owner_ == ViterbiOwner::Msc) {
+        viterbi_.reset();
+        viterbi_owner_ = ViterbiOwner::None;
+    }
     audio_tier_ = 0;
     aac_lc_.reset();
     aac_lc_configured_ = false;
@@ -854,12 +971,11 @@ void DabProcessor::reset_job(bool rehunt) {
      * nothing a working receiver would have played was dropped. */
     pending_unit_count_ = 0;
     pending_unit_next_ = 0;
-    /* Both trellises: advance_msc_decode() gates on busy(), not msc_enabled_.
-     * And use_a_, which pairs carriers_a_ and carriers_b_ by toggle. */
+    /* Shared trellis: advance_viterbi() gates on busy(), not msc_enabled_. */
     viterbi_.reset();
-    fic_viterbi_.reset();
+    viterbi_owner_ = ViterbiOwner::None;
     msc_pending_ = false;
-    use_a_ = true;
+    carriers_mean_mag_ = 0;
 
     if (!rehunt)
         return;
@@ -908,49 +1024,19 @@ void DabProcessor::transform_job(const Job& job) {
 
         dab::fft2048(fft_.data(), nullptr);
 
-        /* Pull the active carriers out in frequency-deinterleaved order. Adding
-         * kFftSize/4 to the bin is the whole of the fs/4 down-conversion. */
-        constexpr size_t kFsOver4Bins = dab::kFftSize / 4;
-        auto& current = use_a_ ? carriers_a_ : carriers_b_;
-        const auto& previous = use_a_ ? carriers_b_ : carriers_a_;
-        const int16_t* map = dab::variant_freq_inverse() ? dab::frequency_map_inverse()
-                                                         : dab::frequency_map();
-
-        /* An integer carrier offset moves every carrier by whole bins and is
-         * invisible to the guard correlation; see dab_common.hpp. Not a table:
-         * it would cost 3 KB of heap to save an add. */
+        /* Fused frequency deinterleave (generated on the fly), optional r4
+         * accumulation, DQPSK demap, and in-place reference update. Adding
+         * 1536 (= kFftSize - 1024 + kFftSize/4) absorbs the fs/4 front end. */
         const int16_t shift = static_cast<int16_t>(dab::carrier_shift) - dab::kCarrierShiftBias;
+        const size_t bin_base = static_cast<size_t>(1536 + shift) & (dab::kFftSize - 1);
 
-        for (size_t k = 0; k < dab::kCarriers; k++) {
-            const size_t bin =
-                (dab::carrier_to_fft_bin(static_cast<int16_t>(map[k] + shift)) + kFsOver4Bins) &
-                (dab::kFftSize - 1);
-            current[k] = dab::Iq16{fft_[bin].re, fft_[bin].im};
-        }
+        dab::demap_from_fft(fft_.data(), bin_base, carriers_.data(), &carriers_mean_mag_,
+                            chained, chained ? soft : nullptr,
+                            fic ? &r4_acc_re_ : nullptr,
+                            fic ? &r4_acc_im_ : nullptr,
+                            fic ? &r4_count_ : nullptr);
 
         if (chained) {
-            /* r4 folds the four DQPSK points onto one: (z/|z|)^4 = z^4/|z|^4, no
-             * atan2. The FIC's alone judges the grid. */
-            if (fic) {
-                for (size_t k = 0; k < dab::kCarriers; k++) {
-                    const float re = static_cast<float>(static_cast<int32_t>(current[k].i) * previous[k].i +
-                                                        static_cast<int32_t>(current[k].q) * previous[k].q);
-                    const float im = static_cast<float>(static_cast<int32_t>(current[k].q) * previous[k].i -
-                                                        static_cast<int32_t>(current[k].i) * previous[k].q);
-                    const float m2 = re * re + im * im;
-                    if (m2 <= 0.0f)
-                        continue;
-                    const float z2re = re * re - im * im;
-                    const float z2im = 2.0f * re * im;
-                    const float inv = 1.0f / (m2 * m2);
-                    r4_acc_re_ += (z2re * z2re - z2im * z2im) * inv;
-                    r4_acc_im_ += (2.0f * z2re * z2im) * inv;
-                    ++r4_count_;
-                }
-            }
-
-            dab::dqpsk_demap(previous.data(), current.data(), dab::kCarriers, soft);
-
             if (fic)
                 accumulate_fic(fic_pair, soft);
             else if (msc_data)
@@ -962,7 +1048,6 @@ void DabProcessor::transform_job(const Job& job) {
 
         have_reference_ = true;
         reference_index_ = static_cast<uint8_t>(index);
-        use_a_ = !use_a_;
         release_slot(job.slot);
     }
 
@@ -1047,7 +1132,7 @@ void DabProcessor::prs_job(const Job& job) {
         else if (error < -kPrsMaxStep)
             error = -kPrsMaxStep;
         prs_timing_error_ = error;
-        prs_timing_epoch_ = job.epoch;
+        prs_timing_epoch_ = job.flags;
         barrier();
         prs_timing_seq_ = prs_timing_seq_ + 1;
     }
@@ -1108,13 +1193,19 @@ void DabProcessor::accumulate_fic(size_t pair, const int8_t* soft) {
     if (from >= to)
         return;
 
-    std::memcpy(&fic_soft_[from - cw_first_bit], &soft[from - pair_first_bit], to - from);
+    /* Guard against overwriting fic_soft_ if an earlier FIC were still running. */
+    if (viterbi_.busy() && viterbi_owner_ == ViterbiOwner::Fic)
+        return;
+
+    /* Both pair boundaries (3072) and codeword boundaries (2304) are multiples
+     * of 256 (hence 8), so the slice always packs onto 3-byte boundaries. */
+    dab::pack_codes_3bit(&soft[from - pair_first_bit], &fic_soft_[(from - cw_first_bit) / 8 * 3], to - from);
     fic_fill_ += to - from;
 
     if (fic_fill_ < dab::kFicPuncturedBits)
         return;
 
-    /* Complete: decoded between jobs. */
+    /* Complete: decoded between jobs on the shared Viterbi decoder. */
     fic_ready_ = true;
     fic_fill_ = 0;
 }
@@ -1147,37 +1238,27 @@ void DabProcessor::accumulate_msc(size_t index_in_cif, const int8_t* soft) {
     }
 }
 
-void DabProcessor::decode_fic_codeword() {
+void DabProcessor::start_fic_codeword() {
     fic_ready_ = false;
 
-    if (dab::depuncture_fic_packed(fic_soft_.data(), fic_mother_.data(), fic_mother_.size()) != dab::kFicMotherBits)
+    if (!depuncture_.init_fic(fic_soft_.data()))
         return;
-
-    /* Start the trellis; the worker walks it a slice at a time, so a job
-     * arriving meanwhile does not wait for the whole codeword. */
-    fic_viterbi_.begin(fic_mother_.data(), dab::kFicMotherBits, fic_decoded_.data(), fic_decoded_.size());
+    if (!viterbi_.begin_stream(dab::kFicMotherBits, decoded_.data(), decoded_.size()))
+        return;
+    viterbi_owner_ = ViterbiOwner::Fic;
 }
 
-/* A slice of the FIC trellis; false when it is idle. */
-bool DabProcessor::advance_fic_decode() {
-    if (!fic_viterbi_.busy())
-        return false;
-
-    const bool done = fic_viterbi_.advance(kViterbiSlice);
-
-    if (!done)
-        return true;
-
-    if (fic_viterbi_.payload_bits() != dab::kFicPayloadBits)
-        return true;
+void DabProcessor::finish_fic_decode() {
+    if (viterbi_.payload_bits() != dab::kFicPayloadBits)
+        return;
 
     /* Energy dispersal runs continuously over the whole 768-bit codeword, not
      * restarted per FIB. Restarting it would leave FIBs 1 and 2 at the wrong
      * PRBS phase and only the first of every three would pass CRC. */
-    dab::prbs_descramble(fic_decoded_.data(), dab::kFicPayloadBits / 8);
+    dab::prbs_descramble(decoded_.data(), dab::kFicPayloadBits / 8);
 
     for (size_t f = 0; f < 3; f++) {
-        const uint8_t* fib = &fic_decoded_[f * dab::kFibBytes];
+        const uint8_t* fib = &decoded_[f * dab::kFibBytes];
 
         if (fibs_seen_ < dab::kFibsPerFrame)
             ++fibs_seen_;
@@ -1190,7 +1271,6 @@ bool DabProcessor::advance_fic_decode() {
         const DabFibMessage message{fib};
         shared_memory.application_queue.push(message);
     }
-    return true;
 }
 
 void DabProcessor::decode_cif() {
@@ -1203,8 +1283,8 @@ void DabProcessor::decode_cif() {
     if (!deinterleaved)
         return;
 
-    /* The running trellis reads mother_ a slice at a time, so a busy one
-     * leaves this CIF pending for advance_msc_decode() to depuncture. */
+    /* If the shared trellis is busy, leave this CIF pending in msc_in_ until
+     * the current codeword finishes. */
     if (viterbi_.busy()) {
         msc_pending_ = true;
         return;
@@ -1213,35 +1293,50 @@ void DabProcessor::decode_cif() {
     start_msc_codeword();
 }
 
-/* Depuncture the deinterleaved CIF in msc_in_ and start the trellis on it,
- * which the worker then walks a slice at a time. */
+/* Snapshot the deinterleaved CIF in msc_in_ into 3-bit msc_coded_ and start
+ * streaming it into the shared trellis. */
 bool DabProcessor::start_msc_codeword() {
-    if (dab::depuncture_msc_packed(msc_schedule_, msc_in_.data(), mother_.data(), mother_.size()) != msc_schedule_.mother_bits)
+    dab::pack_nibbles_to_3bit(msc_in_.data(), msc_coded_.data(), msc_schedule_.punctured_bits);
+    if (!depuncture_.init_msc(msc_schedule_, msc_coded_.data()))
         return false;
-    return viterbi_.begin(mother_.data(), msc_schedule_.mother_bits, decoded_.data(), decoded_.size());
+    if (!viterbi_.begin_stream(msc_schedule_.mother_bits, decoded_.data(), decoded_.size()))
+        return false;
+    viterbi_owner_ = ViterbiOwner::Msc;
+    return true;
 }
 
-/* A slice of the outstanding CIF, or its start; false when idle. */
-bool DabProcessor::advance_msc_decode() {
-    if (!viterbi_.busy()) {
-        if (!msc_pending_)
-            return false;
-        msc_pending_ = false;
-        start_msc_codeword();
-        return true;
-    }
-
-    const bool done = viterbi_.advance(kViterbiSlice);
-
-    if (!done)
-        return true;
-
+void DabProcessor::finish_msc_decode() {
     if (viterbi_.payload_bits() != msc_schedule_.payload_bits)
-        return true;
+        return;
 
     const size_t payload_bytes = viterbi_.payload_bits() / 8;
     dab::prbs_descramble(decoded_.data(), payload_bytes);
     handle_logical_frame(decoded_.data(), payload_bytes);
+}
+
+/* A slice of the active codeword (FIC or MSC); false when idle. */
+bool DabProcessor::advance_viterbi() {
+    if (!viterbi_.busy())
+        return false;
+
+    dab::ViterbiDecoder::Soft slice[kViterbiSlice];
+    const size_t n = depuncture_.next(slice, kViterbiSlice);
+    if (n == 0) {
+        viterbi_.reset();
+        viterbi_owner_ = ViterbiOwner::None;
+        return true;
+    }
+
+    const bool done = viterbi_.advance_chunk(slice, n);
+    if (!done)
+        return true;
+
+    const ViterbiOwner owner = viterbi_owner_;
+    viterbi_owner_ = ViterbiOwner::None;
+    if (owner == ViterbiOwner::Fic)
+        finish_fic_decode();
+    else if (owner == ViterbiOwner::Msc)
+        finish_msc_decode();
     return true;
 }
 
@@ -1254,7 +1349,8 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
         return;
     }
 
-    if (!superframe_.push_logical_frame(data))
+    static_assert(sizeof(fft_) >= sizeof(dab::ReedSolomon), "fft_ holds RS tables during superframe parse");
+    if (!superframe_.push_logical_frame(data, fft_.data()))
         return;
 
     {
@@ -1404,12 +1500,12 @@ uint8_t DabProcessor::report_fib_errors() const {
     return static_cast<uint8_t>(total > 255 ? 255 : total);
 }
 
-/* The processor is heap allocated, outside the linker's RAM figure. 89,728
- * is the heap left in the M4 bank by statics and stacks, less the baseband
- * thread's 16 KB ring and the RSSI buffer allocated after it, rounded down to
- * 64. Past it, lower kSlots or dab::kMaxCodedBitsPerCif. */
-static_assert(sizeof(DabProcessor) <= 89728,
-              "DabProcessor no longer fits in the M4 bank alongside statics and stacks");
+/* The processor is heap allocated, outside the linker's RAM figure. 58,752
+ * is the heap left in an 88 KB HackRF One M4 bank (90,112 B) by statics and
+ * stacks (~13.3 KB), less the baseband thread's 16 KB ring and the RSSI buffer
+ * allocated after it (~18.1 KB), rounded down to 64. */
+static_assert(sizeof(DabProcessor) <= 58752,
+              "DabProcessor no longer fits in an 88 KB M4 bank alongside statics and stacks");
 
 int main() {
     audio::dma::init_audio_out();

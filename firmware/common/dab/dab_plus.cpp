@@ -21,6 +21,7 @@
 
 #include "dab_plus.hpp"
 #include <cstring>
+#include <new>
 
 namespace dab {
 
@@ -42,34 +43,30 @@ ReedSolomon::ReedSolomon() {
     for (int i = 255; i < 512; ++i)
         exp_[i] = exp_[i - 255];
     log_[0] = 0;
+}
 
-    std::memset(generator_, 0, sizeof(generator_));
-    generator_[0] = 1;
+void ReedSolomon::encode(uint8_t block[kRsN]) const {
+    uint8_t generator[kRsParity + 1]{};
+    generator[0] = 1;
     size_t degree = 0;
 
     for (size_t i = 0; i < kRsParity; ++i) {
         const uint8_t root = exp_[i];
         ++degree;
         for (size_t j = degree; j > 0; --j)
-            generator_[j] = static_cast<uint8_t>(generator_[j - 1] ^ mul(generator_[j], root));
-        generator_[0] = mul(generator_[0], root);
+            generator[j] = static_cast<uint8_t>(generator[j - 1] ^ mul(generator[j], root));
+        generator[0] = mul(generator[0], root);
     }
 
-    for (size_t i = 0; i < kRsParity; ++i)
-        for (size_t v = 0; v < 256; ++v)
-            root_mul_[i][v] = mul(static_cast<uint8_t>(v), exp_[i]);
-}
-
-void ReedSolomon::encode(uint8_t block[kRsN]) {
     uint8_t parity[kRsParity]{};
 
     for (size_t i = 0; i < kRsK; ++i) {
         const uint8_t feedback = static_cast<uint8_t>(block[i] ^ parity[0]);
 
         for (size_t j = 0; j < kRsParity - 1; ++j)
-            parity[j] = static_cast<uint8_t>(parity[j + 1] ^ mul(feedback, generator_[kRsParity - 1 - j]));
+            parity[j] = static_cast<uint8_t>(parity[j + 1] ^ mul(feedback, generator[kRsParity - 1 - j]));
 
-        parity[kRsParity - 1] = mul(feedback, generator_[0]);
+        parity[kRsParity - 1] = mul(feedback, generator[0]);
     }
 
     for (size_t i = 0; i < kRsParity; ++i)
@@ -77,39 +74,17 @@ void ReedSolomon::encode(uint8_t block[kRsN]) {
 }
 
 int ReedSolomon::decode(uint8_t block[kRsN]) const {
-    /* S_i = r(a^i), block[0] the highest-degree coefficient. */
+    /* S_i = r(a^i), block[0] the highest-degree coefficient. Uses exp_/log_
+     * directly rather than a 2,560-byte root_mul_ table. */
     uint8_t syndrome[kRsParity];
     bool all_zero = true;
 
-    /* Horner, kRsN loads rather than kRsParity * kRsN: every block pays this,
-     * so it is decode()'s hot part. Two passes of five register accumulators,
-     * not ten stored every step. */
-    static_assert(kRsParity % 5 == 0, "syndromes are taken five per pass");
-    uint8_t acc[kRsParity];
-    for (size_t i = 0; i < kRsParity; i += 5) {
-        const uint8_t* const t0 = root_mul_[i];
-        const uint8_t* const t1 = root_mul_[i + 1];
-        const uint8_t* const t2 = root_mul_[i + 2];
-        const uint8_t* const t3 = root_mul_[i + 3];
-        const uint8_t* const t4 = root_mul_[i + 4];
-        uint32_t a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0;
-        for (size_t k = 0; k < kRsN; ++k) {
-            const uint32_t b = block[k];
-            a0 = t0[a0] ^ b;
-            a1 = t1[a1] ^ b;
-            a2 = t2[a2] ^ b;
-            a3 = t3[a3] ^ b;
-            a4 = t4[a4] ^ b;
-        }
-        acc[i] = static_cast<uint8_t>(a0);
-        acc[i + 1] = static_cast<uint8_t>(a1);
-        acc[i + 2] = static_cast<uint8_t>(a2);
-        acc[i + 3] = static_cast<uint8_t>(a3);
-        acc[i + 4] = static_cast<uint8_t>(a4);
-    }
     for (size_t i = 0; i < kRsParity; ++i) {
-        syndrome[i] = acc[i];
-        if (acc[i] != 0)
+        uint8_t s = 0;
+        for (size_t k = 0; k < kRsN; ++k)
+            s = static_cast<uint8_t>((s ? exp_[log_[s] + i] : 0) ^ block[k]);
+        syndrome[i] = s;
+        if (s != 0)
             all_zero = false;
     }
 
@@ -276,8 +251,84 @@ uint8_t rs_zero_why() {
     return g_rs_zero_why;
 }
 
-size_t rs_correct_superframe(const uint8_t* raw, size_t superframe_bytes, uint8_t* out, size_t out_capacity, bool bail) {
-    if (raw == nullptr || out == nullptr) {
+namespace {
+inline uint8_t sf_byte(const uint8_t* head, size_t head_bytes, const uint8_t* tail, size_t idx) {
+    return (idx < head_bytes) ? head[idx] : tail[idx - head_bytes];
+}
+
+size_t rs_correct_with(const ReedSolomon& rs,
+                       const uint8_t* head,
+                       size_t head_bytes,
+                       const uint8_t* tail,
+                       size_t n,
+                       uint8_t* out,
+                       bool bail) {
+    uint8_t word[kRsBlockLength];
+    uint8_t good = 0;
+    uint8_t bad = 0;
+
+    /* Give up after kRsBailRun consecutive bad words. A wrong boundary fails
+     * nearly every word, a right one on a marginal channel only some; bailing
+     * on the first costs sensitivity, and 3 beat never. */
+    constexpr uint8_t kRsBailRun = 3;
+    uint8_t run_bad = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        for (size_t j = 0; j < kRsBlockLength; j++)
+            word[j] = sf_byte(head, head_bytes, tail, i + j * n);
+
+        if (rs.decode(word) < 0) {
+            /* Not a failed superframe: the firecode and unit CRCs decide. */
+            if (bad < 0xFF)
+                ++bad;
+            if (run_bad < 0xFF)
+                ++run_bad;
+            if (bail && run_bad >= kRsBailRun) {
+                g_rs_last_bad = bad;
+                g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
+                return 0;
+            }
+            for (size_t j = 0; j < kRsDataLength; j++)
+                out[i + j * n] = sf_byte(head, head_bytes, tail, i + j * n);
+            continue;
+        }
+        run_bad = 0;
+        if (good < 0xFF)
+            ++good;
+
+        for (size_t j = 0; j < kRsDataLength; j++)
+            out[i + j * n] = word[j];
+    }
+
+    g_rs_last_good = good;
+    g_rs_last_bad = bad;
+    g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
+
+    return n * kRsDataLength;
+}
+
+/* Kept out-of-line so callers that supply `rs_scratch` never allocate a
+ * 768-byte ReedSolomon on the worker stack. */
+__attribute__((noinline)) size_t rs_correct_on_stack(const uint8_t* head,
+                                                     size_t head_bytes,
+                                                     const uint8_t* tail,
+                                                     size_t n,
+                                                     uint8_t* out,
+                                                     bool bail) {
+    const ReedSolomon rs;
+    return rs_correct_with(rs, head, head_bytes, tail, n, out, bail);
+}
+
+size_t rs_correct_split(const uint8_t* head,
+                        size_t head_bytes,
+                        const uint8_t* tail,
+                        size_t tail_bytes,
+                        uint8_t* out,
+                        size_t out_capacity,
+                        bool bail,
+                        void* rs_scratch) {
+    const size_t superframe_bytes = head_bytes + tail_bytes;
+    if (head == nullptr || (tail_bytes != 0 && tail == nullptr) || out == nullptr) {
         g_rs_zero_why = 1;
         return 0;
     }
@@ -294,51 +345,21 @@ size_t rs_correct_superframe(const uint8_t* raw, size_t superframe_bytes, uint8_
     }
     g_rs_zero_why = 0;
 
-    /* Static: decode() writes no member, so one instance serves every call (one
-     * M4 thread), and the tables stay off the small stack. */
-    static const ReedSolomon rs;
-    uint8_t word[kRsBlockLength];
-    uint8_t good = 0;
-    uint8_t bad = 0;
-
-    /* Give up after kRsBailRun consecutive bad words. A wrong boundary fails
-     * nearly every word, a right one on a marginal channel only some; bailing
-     * on the first costs sensitivity, and 3 beat never. */
-    constexpr uint8_t kRsBailRun = 3;
-    uint8_t run_bad = 0;
-
-    for (size_t i = 0; i < n; i++) {
-        for (size_t j = 0; j < kRsBlockLength; j++)
-            word[j] = raw[i + j * n];
-
-        if (rs.decode(word) < 0) {
-            /* Not a failed superframe: the firecode and unit CRCs decide. */
-            if (bad < 0xFF)
-                ++bad;
-            if (run_bad < 0xFF)
-                ++run_bad;
-            if (bail && run_bad >= kRsBailRun) {
-                g_rs_last_bad = bad;
-                g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
-                return 0;
-            }
-            for (size_t j = 0; j < kRsDataLength; j++)
-                out[i + j * n] = raw[i + j * n];
-            continue;
-        }
-        run_bad = 0;
-        if (good < 0xFF)
-            ++good;
-
-        for (size_t j = 0; j < kRsDataLength; j++)
-            out[i + j * n] = word[j];
+    if (rs_scratch != nullptr) {
+        const ReedSolomon* const rs = new (rs_scratch) ReedSolomon();
+        return rs_correct_with(*rs, head, head_bytes, tail, n, out, bail);
     }
+    return rs_correct_on_stack(head, head_bytes, tail, n, out, bail);
+}
+}  // namespace
 
-    g_rs_last_good = good;
-    g_rs_last_bad = bad;
-    g_rs_last_total = static_cast<uint8_t>(n > 0xFF ? 0xFF : n);
-
-    return corrected;
+size_t rs_correct_superframe(const uint8_t* raw,
+                             size_t superframe_bytes,
+                             uint8_t* out,
+                             size_t out_capacity,
+                             bool bail,
+                             void* rs_scratch) {
+    return rs_correct_split(raw, superframe_bytes, nullptr, 0, out, out_capacity, bail, rs_scratch);
 }
 
 bool SuperframeAssembler::configure(size_t logical_frame_bytes) {
@@ -358,24 +379,24 @@ void SuperframeAssembler::reset() {
     header_ = SuperframeHeader{};
 }
 
-bool SuperframeAssembler::push_logical_frame(const uint8_t* data) {
+bool SuperframeAssembler::push_logical_frame(const uint8_t* data, void* rs_scratch) {
     if (logical_frame_bytes_ == 0 || data == nullptr)
         return false;
 
-    const size_t superframe_bytes = logical_frame_bytes_ * kSuperframeLogicalFrames;
+    const size_t buffered_bytes = logical_frame_bytes_ * (kSuperframeLogicalFrames - 1);
 
-    std::memcpy(&buffer_[filled_], data, logical_frame_bytes_);
-    filled_ += logical_frame_bytes_;
-
-    if (filled_ < superframe_bytes)
+    if (filled_ < buffered_bytes) {
+        std::memcpy(&buffer_[filled_], data, logical_frame_bytes_);
+        filled_ += logical_frame_bytes_;
         return false;
+    }
 
     /* Superframes after a loss for which the old phase's boundary still gets
      * full Reed-Solomon instead of the bail. */
     constexpr size_t kSfPhaseMemory = 4;
     const bool at_phase = synchronised_ || (miss_tests_ % kSuperframeLogicalFrames == 0 &&
                                             miss_tests_ <= kSuperframeLogicalFrames * kSfPhaseMemory);
-    if (try_parse(at_phase)) {
+    if (try_parse(at_phase, data, rs_scratch)) {
         filled_ = 0;
         synchronised_ = true;
         miss_tests_ = 0;
@@ -387,15 +408,17 @@ bool SuperframeAssembler::push_logical_frame(const uint8_t* data) {
         ++miss_tests_;
 
     synchronised_ = false;
-    std::memmove(&buffer_[0], &buffer_[logical_frame_bytes_], superframe_bytes - logical_frame_bytes_);
-    filled_ = superframe_bytes - logical_frame_bytes_;
+    const size_t keep = buffered_bytes - logical_frame_bytes_;
+    std::memmove(&buffer_[0], &buffer_[logical_frame_bytes_], keep);
+    std::memcpy(&buffer_[keep], data, logical_frame_bytes_);
+    filled_ = buffered_bytes;
     return false;
 }
 
-bool SuperframeAssembler::try_parse(bool full) {
+bool SuperframeAssembler::try_parse(bool full, const uint8_t* fifth_frame, void* rs_scratch) {
     if (parse_calls_ < 0xFFFF)
         ++parse_calls_;
-    const size_t raw_bytes = logical_frame_bytes_ * kSuperframeLogicalFrames;
+    const size_t head_bytes = logical_frame_bytes_ * (kSuperframeLogicalFrames - 1);
 
     /* corrected_ is about to be rewritten, and the units point into it: if
      * this parse fails, units still waiting to be decoded must not be read. */
@@ -403,7 +426,8 @@ bool SuperframeAssembler::try_parse(bool full) {
         unit.crc_ok = false;
     unit_count_ = 0;
 
-    const size_t superframe_bytes = rs_correct_superframe(buffer_, raw_bytes, corrected_, sizeof(corrected_), !full);
+    const size_t superframe_bytes = rs_correct_split(buffer_, head_bytes, fifth_frame, logical_frame_bytes_,
+                                                     corrected_, sizeof(corrected_), !full, rs_scratch);
     if (superframe_bytes == 0) {
         if (rs_zero_ < 0xFFFF) ++rs_zero_;
         return false;

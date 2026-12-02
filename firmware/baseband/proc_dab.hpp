@@ -95,24 +95,25 @@ class DabProcessor : public BasebandProcessor {
         Reset,       // acquisition restarted
     };
     static constexpr uint8_t kNoSlot = 0xFF;
-    /* Transform flags. */
-    static constexpr uint8_t kJobFic = 1;       // the symbol is part of this frame's FIC codeword
-    static constexpr uint8_t kJobFicLast = 2;   // ...and its last: the frame's r4 is complete
-    static constexpr uint8_t kJobRehunt = 4;    // Reset after a failed grid, not a release
+    /* Job flags (Transform / Reset / Corrector). */
+    static constexpr uint8_t kJobFic = 1;         // Transform: symbol is part of this frame's FIC codeword
+    static constexpr uint8_t kJobFicLast = 2;     // Transform: ...and its last (r4 complete)
+    static constexpr uint8_t kJobRehunt = 4;      // Reset: after a failed grid, not a release
+    static constexpr uint8_t kJobSetOffset = 0x80;  // Corrector: offset_hz is primed (low nibble = boost)
     struct Job {
         JobKind kind{JobKind::Transform};
         uint8_t slot{kNoSlot};  // window, or kNoSlot for a symbol that has none
-        uint8_t index{0};       // frame symbol
-        uint8_t flags{0};
-        uint8_t epoch{0};       // Prs: the grid it was taken on
-        uint8_t boost{0};       // Corrector
-        bool set_offset{false}; // Corrector
-        float offset_hz{0.0f};  // Corrector
-        PendingConfig config{}; // Configure; FrameStart carries the FIC codeword in protection_level
+        uint8_t index{0};       // frame symbol, or FrameStart fic_rotate
+        uint8_t flags{0};       // Transform/Reset flags, Prs epoch, or Corrector boost|kJobSetOffset
+        union {
+            float offset_hz;
+            uint32_t packed_config;
+        } arg{0.0f};
     };
-    /* A power of two. Transforms are bounded by the slots, so most of this is
-     * the frame's small jobs piling up behind a stalled worker. */
-    static constexpr size_t kJobs = 32;
+    static_assert(sizeof(Job) == 8, "Job must stay compact");
+    /* A power of two. Transforms are bounded by the slots, so 16 easily holds
+     * a full frame's small jobs. */
+    static constexpr size_t kJobs = 16;
     std::array<Job, kJobs> jobs_{};
     volatile uint32_t jobs_head_{0};  // written by execute()
     volatile uint32_t jobs_tail_{0};  // written by the worker
@@ -127,7 +128,7 @@ class DabProcessor : public BasebandProcessor {
     alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_{};
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
     std::array<volatile uint8_t, kSlots> slot_refs_{};
-    uint8_t claim_slot(uint8_t refs);
+    uint8_t find_free_slot() const;
     void release_slot(uint8_t slot);
 
     BinarySemaphore worker_sem_{};
@@ -141,6 +142,7 @@ class DabProcessor : public BasebandProcessor {
     /* Advances the null envelope by one power block; true when it was quiet. */
     bool consume_power_block(uint32_t block);
     void on_power_block(bool quiet);
+    void begin_symbol();
     void on_symbol_complete();
     void end_of_frame();
     void set_fft_boost();
@@ -260,7 +262,22 @@ class DabProcessor : public BasebandProcessor {
     std::array<dab::Iq8, kPreRollSamples> preroll_{};
     size_t preroll_write_{0};
 
-    alignas(4) std::array<dab::Iq8, dab::kSymbolSamples> symbol_{};
+    /* Guard interval [0..503] of the current symbol; the useful window
+     * [kWindowStart..kWindowStart+kFftSize) streams straight into slots_[write_slot_]
+     * when needed, and guard correlations run on the fly over [2048..2551].
+     * Eliminates the 5.1 KB symbol_ buffer and claim_slot() copy. */
+    alignas(4) std::array<dab::Iq8, dab::kGuardSamples> guard_{};
+    uint8_t write_slot_{kNoSlot};
+    bool sym_want_fic_{false};
+    bool sym_want_fic_last_{false};
+    bool sym_want_msc_{false};
+    bool sym_want_prs_{false};
+    int32_t sym_freq_re_{0};
+    int32_t sym_freq_im_{0};
+    uint32_t sym0_en_{0};
+    uint32_t sym0_power_sum_{0};
+    int32_t gate_re_[3]{};
+    int32_t gate_im_[3]{};
 
     /* The subchannel as execute() sees it: which symbols to send. */
     bool msc_on_{false};
@@ -376,26 +393,27 @@ class DabProcessor : public BasebandProcessor {
 
     void accumulate_fic(size_t pair, const int8_t* soft);
     void accumulate_msc(size_t index_in_cif, const int8_t* soft);
-    void decode_fic_codeword();
-    bool advance_fic_decode();
+    void start_fic_codeword();
+    void finish_fic_decode();
+    void finish_msc_decode();
 
     /* Trellis steps per slice: short, so a waiting job starts within ~30k cycles. */
     static constexpr size_t kViterbiSlice = 64;
     void decode_cif();
 
     /* A CIF completing while the trellis is busy waits in msc_in_ until
-     * advance_msc_decode() can start it, which must happen before the
-     * subchannel's next symbol is accumulated, or accumulate_msc() counts an
-     * overrun. */
+     * advance_viterbi() finishes the current codeword. */
     bool msc_pending_{false};
     bool start_msc_codeword();
-    bool advance_msc_decode();
+    bool advance_viterbi();
 
-    /* The FIC has its own trellis (~4.4 KB): a FIC starved of FIBs while the
-     * MSC's is busy starves the keep-lock gate too. */
-    dab::ViterbiDecoder fic_viterbi_{};
-    std::array<dab::ViterbiDecoder::Soft, dab::kFicMotherBits / 4 * dab::ViterbiDecoder::kSoftPerStep> fic_mother_{};
-    std::array<uint8_t, dab::kFicPayloadBits / 8> fic_decoded_{};
+    enum class ViterbiOwner : uint8_t {
+        None,
+        Fic,
+        Msc,
+    };
+    ViterbiOwner viterbi_owner_{ViterbiOwner::None};
+    dab::DepunctureStream depuncture_{};
 
     void handle_logical_frame(const uint8_t* data, size_t length);
     /* True when the unit reached the audio path. */
@@ -419,24 +437,27 @@ class DabProcessor : public BasebandProcessor {
      * unaligned load. */
     alignas(4) std::array<dab::FftComplex, dab::kFftSize> fft_{};
 
-    std::array<dab::Iq16, dab::kCarriers> carriers_a_{};
-    std::array<dab::Iq16, dab::kCarriers> carriers_b_{};
-    bool use_a_{true};
+    /* Single block-scaled Iq8 reference symbol updated in place during demap:
+     * saves 9.2 KB over two Iq16 buffers and avoids the 3 KB frequency_map BSS. */
+    std::array<dab::Iq8, dab::kCarriers> carriers_{};
+    int32_t carriers_mean_mag_{0};
 
-    /* FIC codewords are decoded as they complete rather than buffering all
-     * four (9 KB); +4 because the packed depuncturer fetches groups as words. */
-    alignas(4) std::array<int8_t, dab::kFicPuncturedBits + 4> fic_soft_{};
+    /* FIC codeword as 3-bit packed soft codes (8 codes per 3 bytes); +4 because
+     * the streaming depuncturer fetches words. */
+    alignas(4) std::array<uint8_t, dab::kFicPuncturedBits / 8 * 3 + 4> fic_soft_{};
     size_t fic_fill_{0};
     uint8_t fic_codeword_{0};
 
-    /* A completed FIC codeword awaiting decode. No queue: the depuncturer
-     * copies it out first and fic_soft_ refills next frame. */
+    /* A completed FIC codeword awaiting the shared Viterbi decoder. */
     bool fic_ready_{false};
 
     /* Subchannel soft bits of the CIF being assembled, deinterleaved in place,
-     * as packed codes (dab_fec.hpp); +4: the depuncturer fetches groups as
-     * words. */
+     * as 4-bit packed codes (dab_fec.hpp). */
     alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 2 + 4> msc_in_{};
+
+    /* 3-bit packed snapshot of the deinterleaved CIF while the shared trellis
+     * streams from it on the fly (37% the size of a full mother_ array). */
+    alignas(4) std::array<uint8_t, dab::kMaxCodedBitsPerCif / 8 * 3 + 4> msc_coded_{};
 
     /* Deinterleaver history. Not in the AHB bank the linker calls the USB
      * buffer: that region overlaps the M0's RAM. */
@@ -446,9 +467,8 @@ class DabProcessor : public BasebandProcessor {
         (dab::kFicMotherBits > 4 * (dab::kViterbiMaxPayloadBits + 6))
             ? dab::kFicMotherBits
             : 4 * (dab::kViterbiMaxPayloadBits + 6);
-    std::array<dab::ViterbiDecoder::Soft, kMaxMotherBits / 4 * dab::ViterbiDecoder::kSoftPerStep> mother_{};
 
-    /* Trellis output. */
+    /* Shared trellis output (FIC 96 B, MSC up to 336 B). */
     alignas(4) std::array<uint8_t, dab::kViterbiMaxPayloadBits / 8> decoded_{};
 
     dab::FrequencyCorrector corrector_{};

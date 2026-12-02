@@ -87,6 +87,39 @@ inline void pack_codes(const int8_t* src, uint8_t* dst, size_t values) {
     }
 }
 
+/* Pack `values` (multiple of 8) int8 soft values into 3-bit signed codes
+ * (8 codes -> 3 bytes, matching the deinterleaver's density). */
+inline void pack_codes_3bit(const int8_t* src, uint8_t* dst, size_t values) {
+    for (size_t n = values / 8; n != 0; --n, src += 8, dst += 3) {
+        uint32_t w0, w1;
+        __builtin_memcpy(&w0, src, sizeof(w0));
+        __builtin_memcpy(&w1, src + 4, sizeof(w1));
+        const uint32_t r0 = soft_codes4(w0);
+        const uint32_t r1 = soft_codes4(w1);
+        const uint32_t p =
+            (r0 & 7u) | (((r0 >> 4) & 7u) << 3) | (((r0 >> 8) & 7u) << 6) | (((r0 >> 12) & 7u) << 9) |
+            ((r1 & 7u) << 12) | (((r1 >> 4) & 7u) << 15) | (((r1 >> 8) & 7u) << 18) | (((r1 >> 12) & 7u) << 21);
+        dst[0] = static_cast<uint8_t>(p);
+        dst[1] = static_cast<uint8_t>(p >> 8);
+        dst[2] = static_cast<uint8_t>(p >> 16);
+    }
+}
+
+/* Pack `codes` (multiple of 8) 4-bit nibble codes into 3-bit signed codes
+ * (4 bytes -> 3 bytes). */
+inline void pack_nibbles_to_3bit(const uint8_t* src, uint8_t* dst, size_t codes) {
+    for (size_t n = codes / 8; n != 0; --n, src += 4, dst += 3) {
+        uint32_t w;
+        __builtin_memcpy(&w, src, sizeof(w));
+        const uint32_t p =
+            (w & 7u) | (((w >> 4) & 7u) << 3) | (((w >> 8) & 7u) << 6) | (((w >> 12) & 7u) << 9) |
+            (((w >> 16) & 7u) << 12) | (((w >> 20) & 7u) << 15) | (((w >> 24) & 7u) << 18) | (((w >> 28) & 7u) << 21);
+        dst[0] = static_cast<uint8_t>(p);
+        dst[1] = static_cast<uint8_t>(p >> 8);
+        dst[2] = static_cast<uint8_t>(p >> 16);
+    }
+}
+
 /* ---- Energy dispersal ---- */
 
 /* DAB energy dispersal (EN 300 401 section 10): PRBS x^9 + x^5 + 1, register
@@ -170,8 +203,8 @@ class TimeDeinterleaver {
     size_t bits_per_cif_{0};
     size_t per_branch_{0};
     size_t row_{0};
-    size_t offset_[kInterleaverBranches]{};
-    size_t head_[kInterleaverBranches]{};
+    uint16_t offset_[kInterleaverBranches]{};
+    uint8_t head_[kInterleaverBranches]{};
     uint8_t depth_[kInterleaverBranches]{};
     size_t pushed_{0};
 
@@ -282,6 +315,24 @@ size_t depuncture_msc_packed(const MscSchedule& schedule,
                              uint16_t* out,
                              size_t out_capacity_steps);
 
+/* Incremental depuncturer over a 3-bit packed code run (8 codes per 3 bytes):
+ * emits trellis step words a slice at a time so no 5.4 KB mother buffer is
+ * needed. `packed_soft` must stay readable four bytes past its last code. */
+struct DepunctureStream {
+    const uint8_t* src{nullptr};
+    size_t code{0};
+    uint32_t steps1{0};
+    uint32_t steps2{0};
+    uint8_t tail{0};
+    uint8_t group{0};
+    uint8_t keep1[8]{};
+    uint8_t keep2[8]{};
+
+    bool init_fic(const uint8_t* packed_soft);
+    bool init_msc(const MscSchedule& schedule, const uint8_t* packed_soft);
+    size_t next(uint16_t* out, size_t max_steps);
+};
+
 /* ---- Viterbi decoder ---- */
 
 /* DAB convolutional decoder (EN 300 401 11.1): rate 1/4 mother code, K = 7,
@@ -318,6 +369,10 @@ class ViterbiDecoder {
      * runs at most `max_steps` steps and returns true once complete. */
     bool begin(const Soft* soft_in, size_t coded_bits, uint8_t* out_bytes, size_t out_capacity_bytes);
     bool advance(size_t max_steps);
+    /* Streaming form: caller supplies the next `count` step words each slice
+     * (e.g. from DepunctureStream) so no full mother buffer is needed. */
+    bool begin_stream(size_t coded_bits, uint8_t* out_bytes, size_t out_capacity_bytes);
+    bool advance_chunk(const Soft* soft_slice, size_t count);
     size_t payload_bits() const { return payload_bits_; }
     bool busy() const { return busy_; }
 
