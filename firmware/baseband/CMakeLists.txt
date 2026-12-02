@@ -311,12 +311,17 @@ include_directories(. ${INCDIR})
 set(BASEBAND_IMAGES)
 set(BASEBAND_EXTERNAL_IMAGES)
 
+# An optional third argument supplies a replacement list of shared objects.
 macro(DeclareTargets chunk_tag name)
 	project("baseband_${name}")
 
 	include(${RULESPATH}/rules.cmake)
 	set_source_files_properties(${MODE_CPPSRC} PROPERTIES COMPILE_FLAGS "${MODE_FLAGS}")
-	add_executable(${PROJECT_NAME}.elf $<TARGET_OBJECTS:baseband_shared> ${MODE_CPPSRC} ${HALSRC} ${PLATFORMSRC})
+	set(shared_objects $<TARGET_OBJECTS:baseband_shared>)
+	if(NOT "${ARGN}" STREQUAL "")
+		set(shared_objects "${ARGN}")
+	endif()
+	add_executable(${PROJECT_NAME}.elf ${shared_objects} ${MODE_CPPSRC} ${HALSRC} ${PLATFORMSRC})
 	set_target_properties(${PROJECT_NAME}.elf PROPERTIES LINK_DEPENDS ${LDSCRIPT})
 	add_definitions(${DEFS})
 	target_compile_definitions(${PROJECT_NAME}.elf PUBLIC "-DBASEBAND_${name}")
@@ -863,6 +868,33 @@ set(MODE_CPPSRC
 set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
 DeclareTargets(PFT8 ft8_rx)
 set(MODE_FLAGS "-O3")
+
+### WSPR RX
+
+set(MODE_CPPSRC
+	proc_wspr_rx.cpp
+	wspr_portapack.cpp
+	wspr_lib/wspr_unpack.cpp
+	wspr_lib/wspr_decode.cpp
+)
+set(MODE_FLAGS "-Os")
+
+# This image runs the decimator with -O3 instead of the -Os object in
+# baseband_shared, the mode itself is built for size. The file is added after
+# DeclareTargets() so it does not receive MODE_FLAGS; the option is bound to
+# this target because the source property is also seen by baseband_shared.
+DeclareTargets(PWSR wspr_rx
+	"$<FILTER:$<TARGET_OBJECTS:baseband_shared>,EXCLUDE,/dsp_decimate[.]cpp[.](o|obj)$>")
+set(MODE_FLAGS "-O3")
+
+target_sources(baseband_wspr_rx.elf PRIVATE dsp_decimate.cpp)
+set_property(SOURCE dsp_decimate.cpp APPEND PROPERTY COMPILE_OPTIONS
+	"$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,baseband_wspr_rx.elf>:-O3>")
+target_compile_definitions(baseband_wspr_rx.elf PRIVATE WSPR_RX_EARLY_REPORTS)
+
+# Reserve RAM for the 16 KiB capture DMA buffer and the other startup
+# allocations. FEC runs on its own stack. Only WSPR uses this process stack size.
+target_link_options(baseband_wspr_rx.elf PRIVATE "LINKER:--defsym,__process_stack_size__=0x400")
 
 ### Horus RX
 
