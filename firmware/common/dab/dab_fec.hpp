@@ -267,14 +267,21 @@ struct MscSchedule {
     bool valid;
 };
 
-/* At most two CIF symbols: an 84 CU subchannel over three decodes about half
- * its audio units on the device; the worker cannot carry the extra transform. */
+/* CIF symbols a subchannel may span. Two in an 88 KB bank: three transform
+ * slots, and the worker cannot carry a third symbol. Three on the Pro, with a
+ * fourth slot: 60 CU over three plays, 72 CU loses about half its units. */
+#if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
+constexpr uint32_t kMaxSubchannelSymbols = 3;
+#else
+constexpr uint32_t kMaxSubchannelSymbols = 2;
+#endif
+
 constexpr bool subchannel_placement_ok(uint16_t start_cu, uint16_t size_cu) {
     if (size_cu == 0)
         return false;
     const uint32_t first = static_cast<uint32_t>(start_cu) * 64u / 3072u;
     const uint32_t last = (static_cast<uint32_t>(start_cu + size_cu) * 64u - 1u) / 3072u;
-    return last - first + 1u <= 2;
+    return last - first + 1u <= kMaxSubchannelSymbols;
 }
 
 /* CIF symbol (index - 4) % 18 holds coded bits [3072 i, 3072 (i + 1)) of its

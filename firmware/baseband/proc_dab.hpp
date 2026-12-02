@@ -101,9 +101,9 @@ class DabProcessor : public BasebandProcessor {
     };
     static constexpr uint8_t kNoSlot = 0xFF;
     /* Job flags (Transform / Reset / Corrector). */
-    static constexpr uint8_t kJobFic = 1;         // Transform: symbol is part of this frame's FIC codeword
-    static constexpr uint8_t kJobFicLast = 2;     // Transform: ...and its last (r4 complete)
-    static constexpr uint8_t kJobRehunt = 4;      // Reset: after a failed grid, not a release
+    static constexpr uint8_t kJobFic = 1;           // Transform: symbol is part of this frame's FIC codeword
+    static constexpr uint8_t kJobFicLast = 2;       // Transform: ...and its last (r4 complete)
+    static constexpr uint8_t kJobRehunt = 4;        // Reset: after a failed grid, not a release
     static constexpr uint8_t kJobSetOffset = 0x80;  // Corrector: offset_hz is primed (low nibble = boost)
     struct Job {
         JobKind kind;
@@ -129,7 +129,11 @@ class DabProcessor : public BasebandProcessor {
      * jobs using it bring it back. Three: the most a subchannel of two
      * symbols a CIF has out at once (host model, also with the worker 1.4x
      * slower), and what fits the heap at 84 CU. A missing one erases a symbol. */
+#if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
+    static constexpr size_t kSlots = 4; /* TEST: room for three-symbol subchannels */
+#else
     static constexpr size_t kSlots = 3;
+#endif
     alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_;
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
     std::array<volatile uint8_t, kSlots> slot_refs_;

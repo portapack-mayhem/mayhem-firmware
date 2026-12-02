@@ -63,22 +63,44 @@ enum : uint8_t {
     kErrScaleFactor = 9,
 };
 
-/* 960-sample frames at 24 kHz: the 1024 table truncated to 46 bands, the last
+/* Band edges in units of 4 lines (every edge is a multiple of 4): half the
+ * flash of uint16_t. Read through Ics::swb().
+ *
+ * 960-sample frames at 24 kHz: the 1024 table truncated to 46 bands, the last
  * running to 960. */
-constexpr uint16_t kSwbLong24[] = {
-    0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 52, 60, 68,
-    76, 84, 92, 100, 108, 116, 124, 136, 148, 160, 172, 188, 204, 220,
-    240, 260, 284, 308, 336, 364, 396, 432, 468, 508, 552, 600, 652, 704,
-    768, 832, 896, 960};
+constexpr uint8_t kSwbLong24[] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19,
+    21, 23, 25, 27, 29, 31, 34, 37, 40, 43, 47, 51, 55, 60, 65, 71,
+    77, 84, 91, 99, 108, 117, 127, 138, 150, 163, 176, 192, 208, 224, 240};
 constexpr uint8_t kNumSwbLong24 = 46;
 
 /* The 128-sample table with its last band clipped to 120. */
-constexpr uint16_t kSwbShort24[] = {0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 64, 76, 92, 108, 120};
+constexpr uint8_t kSwbShort24[] = {0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 16, 19, 23, 27, 30};
 constexpr uint8_t kNumSwbShort24 = 15;
 
+/* 960-sample frames at 16 kHz (DAB+ at 32 kHz with SBR): the 1024 table
+ * truncated to 42 bands, the last ending at 960, as FAAD2 has it. */
+constexpr uint8_t kSwbLong16[] = {
+    0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 31, 34,
+    37, 40, 43, 46, 49, 53, 57, 61, 65, 70, 75, 80, 86, 92, 99, 106,
+    114, 123, 133, 143, 154, 166, 179, 193, 208, 224, 240};
+constexpr uint8_t kNumSwbLong16 = 42;
+
+/* The 128-sample table with its last band clipped to 120. */
+constexpr uint8_t kSwbShort16[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 22, 27, 30};
+constexpr uint8_t kNumSwbShort16 = 15;
+
+static_assert(sizeof(kSwbLong16) / sizeof(kSwbLong16[0]) == kNumSwbLong16 + 1 &&
+                  sizeof(kSwbShort16) / sizeof(kSwbShort16[0]) == kNumSwbShort16 + 1 &&
+                  sizeof(kSwbLong24) / sizeof(kSwbLong24[0]) == kNumSwbLong24 + 1 &&
+                  sizeof(kSwbShort24) / sizeof(kSwbShort24[0]) == kNumSwbShort24 + 1,
+              "band tables must end at the frame length");
+
+/* TNS bands, long and short: 46/14 at 24 kHz, 42/14 at 16 kHz. */
 #ifdef PRALINE
 constexpr uint8_t kTnsMaxBandsLong24 = 46;
-constexpr uint8_t kTnsMaxBandsShort24 = 14;
+constexpr uint8_t kTnsMaxBandsLong16 = 42;
+constexpr uint8_t kTnsMaxBandsShort = 14;
 #endif
 constexpr uint8_t kTnsMaxOrderLong = 12;
 constexpr uint8_t kTnsMaxOrderShort = 7;
@@ -253,8 +275,9 @@ void AacLcDecoder::reset() {
 }
 
 bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats) {
-    if (sample_rate != 24000 || channels < 1 || channels > 2)
+    if ((sample_rate != 24000 && sample_rate != 16000) || channels < 1 || channels > 2)
         return false;
+    rate16_ = sample_rate == 16000;
     if (scratch == nullptr || scratch_floats < kScratchFloats)
         return false;
     scratch_ = scratch;
@@ -283,8 +306,8 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
                 ics.num_window_groups++;
             }
         }
-        ics.num_swb = kNumSwbShort24;
-        ics.swb_offset = kSwbShort24;
+        ics.num_swb = rate16_ ? kNumSwbShort16 : kNumSwbShort24;
+        ics.swb_offset = rate16_ ? kSwbShort16 : kSwbShort24;
     } else {
         ics.max_sfb = uint8_t(br.read(6));
         if (br.read(1) != 0) {  // predictor_data_present: main profile only
@@ -294,8 +317,8 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
         ics.num_windows = 1;
         ics.num_window_groups = 1;
         ics.window_group_length[0] = 1;
-        ics.num_swb = kNumSwbLong24;
-        ics.swb_offset = kSwbLong24;
+        ics.num_swb = rate16_ ? kNumSwbLong16 : kNumSwbLong24;
+        ics.swb_offset = rate16_ ? kSwbLong16 : kSwbLong24;
     }
 
     static_assert(kAacMaxWindowGroups * kNumSwbShort24 <= kAacMaxSfbFlat &&
@@ -470,8 +493,8 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
             }
             const BookInfo& info = kBooks[cb - 1];
             const Codebook& book = kCodebooks[cb - 1];
-            const uint16_t lo = ics.swb_offset[sfb];
-            const uint16_t hi = ics.swb_offset[sfb + 1];
+            const uint16_t lo = ics.swb(sfb);
+            const uint16_t hi = ics.swb(sfb + 1);
             /* Dequantise here: keeping quantised values would cost 1.9 KB RAM. */
             const float gain = exp2_quarter(int32_t(ics.scale_factor[bi]) - 100);
 
@@ -536,13 +559,13 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
 void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
     if (!pulse_present_ || ics.window_sequence == kEightShort)
         return;
-    uint16_t k = ics.swb_offset[pulse_start_sfb_];
+    uint16_t k = ics.swb(pulse_start_sfb_);
     uint8_t sfb = pulse_start_sfb_;
     for (uint8_t i = 0; i < pulse_count_; i++) {
         k = uint16_t(k + pulse_offset_[i]);
         if (k >= kAacFrameLength)
             break;
-        while (sfb + 1 < ics.max_sfb && ics.swb_offset[sfb + 1] <= k)
+        while (sfb + 1 < ics.max_sfb && ics.swb(sfb + 1) <= k)
             sfb++;
         const float gain = exp2_quarter(int32_t(ics.scale_factor[ics.band_index(0, sfb)]) - 100);
         if (gain <= 0.0f)
@@ -560,7 +583,7 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
 void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     const bool is_short = ics.window_sequence == kEightShort;
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
-    const uint8_t max_band = is_short ? kTnsMaxBandsShort24 : kTnsMaxBandsLong24;
+    const uint8_t max_band = is_short ? kTnsMaxBandsShort : (rate16_ ? kTnsMaxBandsLong16 : kTnsMaxBandsLong24);
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
     const uint8_t max_f = is_short ? 1 : 3;
 
@@ -591,10 +614,10 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
 
             uint16_t start = bottom < max_band ? bottom : max_band;
             start = start < ics.max_sfb ? start : ics.max_sfb;
-            start = ics.swb_offset[start];
+            start = ics.swb(start);
             uint16_t end = top < max_band ? top : max_band;
             end = end < ics.max_sfb ? end : ics.max_sfb;
-            end = ics.swb_offset[end];
+            end = ics.swb(end);
             if (end <= start)
                 continue;
 
@@ -648,7 +671,7 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
             for (unsigned w = window_base; w < window_base + l.window_group_length[g]; w++) {
                 float* a = &ls[w * window_len];
                 float* b = &rs[w * window_len];
-                for (unsigned k = l.swb_offset[sfb]; k < l.swb_offset[sfb + 1]; k++) {
+                for (unsigned k = l.swb(sfb); k < l.swb(sfb + 1); k++) {
                     const float m = a[k], s = b[k];
                     if (intensity) {
                         b[k] = m * scale;
