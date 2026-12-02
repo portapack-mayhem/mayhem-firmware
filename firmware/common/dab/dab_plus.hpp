@@ -236,7 +236,7 @@ class AudioRing {
     static void barrier() { __asm__ volatile("" ::: "memory"); }
 
    public:
-    static constexpr size_t kCore = 960; /* one AAC frame, 40 ms at 24 kHz */
+    static constexpr size_t kCore = 960; /* one AAC frame: 40 ms at 24 kHz, 60 ms at 16 kHz */
     static constexpr size_t kSlots = 2;
     static constexpr size_t kStorage = kCore * kSlots;
 
@@ -246,6 +246,11 @@ class AudioRing {
     static constexpr int32_t kFade = 1 << kFadeShift;
 
     void attach(int16_t* storage) { storage_ = storage; }
+
+    /* Output samples per core sample: 2 for a 24 kHz core, 3 for 16 kHz. Set
+     * by the thread when the decoder is configured; the ISR picks it up at the
+     * next core sample. */
+    void set_factor(uint8_t factor) { factor_ = (factor == 3) ? 3 : 2; }
 
     /* Baseband thread side. */
 
@@ -275,6 +280,10 @@ class AudioRing {
      * ~12 dB more image rejection than linear. The run loop is a fast path that
      * must match the per-sample step below. */
     void render(uint32_t* out, size_t n) {
+        if (factor_ == 3 || phase_ != 0) {
+            render3(out, n);
+            return;
+        }
         const uint32_t written = written_;
         uint32_t read = read_;
         uint32_t pos = pos_;
@@ -349,6 +358,66 @@ class AudioRing {
             dry_transfers_ = dry_transfers_ + 1;
     }
 
+    /* Three outputs per core sample: the sample itself, then cubic Lagrange at
+     * 1/3 and 2/3 between it and the next (-5, 60, 30, -4 over 81), in 1024ths. The phase carries over
+     * calls, as a transfer is no multiple of three. */
+    void render3(uint32_t* out, size_t n) {
+        const uint32_t written = written_;
+        uint32_t read = read_;
+        uint32_t pos = pos_;
+        int32_t gain = gain_, last = last_;
+        int32_t d0 = d0_, d1 = d1_, d2 = d2_, d3 = d3_;
+        uint8_t phase = phase_;
+        bool dry = false;
+        const int16_t* frame = storage_ + (read % kSlots) * kCore;
+
+        for (size_t i = 0; i < n; i++) {
+            if (phase == 0) {
+                int32_t c;
+                if (read != written) {
+                    const int32_t s = frame[pos];
+                    if (++pos == kCore) {
+                        pos = 0;
+                        ++read;
+                        frame = storage_ + (read % kSlots) * kCore;
+                    }
+                    last = s;
+                    if (gain < kFade)
+                        ++gain;
+                    c = (s * gain) >> kFadeShift;
+                } else {
+                    dry = true;
+                    if (gain > 0)
+                        --gain;
+                    c = (last * gain) >> kFadeShift;
+                }
+                d0 = d1;
+                d1 = d2;
+                d2 = d3;
+                d3 = c;
+                out[i] = pack(d1);
+            } else if (phase == 1) {
+                out[i] = pack(saturate((-63 * d0 + 759 * d1 + 379 * d2 - 51 * d3 + 512) >> 10));
+            } else {
+                out[i] = pack(saturate((-51 * d0 + 379 * d1 + 759 * d2 - 63 * d3 + 512) >> 10));
+            }
+            /* Back to the factor of two only on a core sample boundary. */
+            phase = (phase + 1 < 3 && (factor_ == 3 || phase != 0)) ? uint8_t(phase + 1) : 0;
+        }
+
+        read_ = read;
+        pos_ = pos;
+        gain_ = gain;
+        last_ = last;
+        d0_ = d0;
+        d1_ = d1;
+        d2_ = d2;
+        d3_ = d3;
+        phase_ = phase;
+        if (dry)
+            dry_transfers_ = dry_transfers_ + 1;
+    }
+
     static uint32_t pack(int32_t v) {
         return uint32_t(uint16_t(v)) * 0x00010001u;
     }
@@ -373,7 +442,10 @@ class AudioRing {
     volatile uint32_t read_{0};    /* frames consumed, ISR-owned */
     volatile uint32_t dry_transfers_{0};
 
+    volatile uint8_t factor_{2};
+
     /* ISR-only state. */
+    uint8_t phase_{0};
     uint32_t pos_{0};
     int32_t gain_{0};
     int32_t last_{0};

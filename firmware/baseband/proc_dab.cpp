@@ -1372,6 +1372,10 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 core_rate, channels,
                 reinterpret_cast<float*>(fft_.data()),
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
+            /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
+             * core (32 kHz services with SBR), two for a 24 kHz one. */
+            if (aac_lc_configured_)
+                audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
         }
     }
 
