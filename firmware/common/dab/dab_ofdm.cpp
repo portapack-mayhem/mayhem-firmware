@@ -59,14 +59,21 @@ static_assert(1u << kStages == kFftSize, "stage count must match the transform s
 /* Load-bearing: with plain inline, -Os leaves cmul() a call (3 bl/butterfly). */
 #define DAB_FFT_INLINE inline __attribute__((always_inline))
 
-/* Q15 cos(2*pi*idx/2048) for idx in [0..512], interpolated from kFftCos[130]
- * (<= 1 LSB error, -90 dB SFDR). Branchless via the trailing sentinel at 129. */
+/* Q15 cos(2*pi*idx/2048) for idx in [0..512], branchless via trailing sentinel. */
 DAB_FFT_INLINE int16_t fft_cos_q15(size_t idx) {
+#ifdef PRALINE
     const size_t k = idx >> 2;
     const int32_t r = static_cast<int32_t>(idx & 3u);
     const int32_t a = kFftCos[k];
     const int32_t b = kFftCos[k + 1];
     return static_cast<int16_t>(a + (((b - a) * r + 2) >> 2));
+#else
+    const size_t k = idx >> 3;
+    const int32_t r = static_cast<int32_t>(idx & 7u);
+    const int32_t a = kFftCos[k];
+    const int32_t b = kFftCos[k + 1];
+    return static_cast<int16_t>(a + (((b - a) * r + 4) >> 3));
+#endif
 }
 
 #if defined(DAB_FFT_PACKED)
@@ -80,13 +87,27 @@ DAB_FFT_INLINE void fft_store(FftComplex* p, uint32_t v) {
     __builtin_memcpy(static_cast<void*>(p), &v, sizeof(v));
 }
 
-/* W^idx = exp(-j*2*pi*idx/2048) packed as (im<<16)|re from kFftCos[130]. */
+/* (x*w) >> 15, truncating on the pack: SMUSD, SMUADX, ASR, and PKHBT's own
+ * shifter for the imaginary half. */
+DAB_FFT_INLINE uint32_t cmul(uint32_t x, uint32_t w) {
+    const int32_t tr = dsp_smusd(x, w) >> 15;
+    return dsp_pack_lsl1(static_cast<uint32_t>(tr),
+                         static_cast<uint32_t>(dsp_smuadx(x, w)));
+}
+
+/* Quadrant-0 W^idx = exp(-j*2*pi*idx/2048) for idx in [0..512] packed as (im<<16)|re.
+ * radix4_pass only ever has i1 < 512, so w1 uses this branchless lookup and
+ * w2 = w1^2, w3 = w1*w2 take 4 instructions each (zero bl calls in FFT). */
+DAB_FFT_INLINE uint32_t twiddle_q0(size_t idx) {
+    const int16_t re = fft_cos_q15(idx);
+    const int16_t im = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - idx));
+    return static_cast<uint32_t>(static_cast<uint16_t>(re)) |
+           (static_cast<uint32_t>(static_cast<uint16_t>(im)) << 16);
+}
+
 #ifdef PRALINE
-DAB_FFT_INLINE
-#else
-__attribute__((noinline))
-#endif
-uint32_t twiddle(size_t idx) {
+/* W^idx = exp(-j*2*pi*idx/2048) packed as (im<<16)|re from kFftCos[130]. */
+DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
     const size_t q = idx & (kFftSize / 4 - 1);
     const int16_t c = fft_cos_q15(q);
     const int16_t s = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - q));
@@ -112,14 +133,7 @@ uint32_t twiddle(size_t idx) {
     return static_cast<uint32_t>(static_cast<uint16_t>(re)) |
            (static_cast<uint32_t>(static_cast<uint16_t>(im)) << 16);
 }
-
-/* (x*w) >> 15, truncating on the pack: SMUSD, SMUADX, ASR, and PKHBT's own
- * shifter for the imaginary half. */
-DAB_FFT_INLINE uint32_t cmul(uint32_t x, uint32_t w) {
-    const int32_t tr = dsp_smusd(x, w) >> 15;
-    return dsp_pack_lsl1(static_cast<uint32_t>(tr),
-                         static_cast<uint32_t>(dsp_smuadx(x, w)));
-}
+#endif
 #else
 /* W^idx = exp(-j*2*pi*idx/2048) from quarter-wave kFftCos[130]. */
 DAB_FFT_INLINE FftComplex twiddle(size_t idx) {
@@ -152,9 +166,20 @@ __attribute__((noinline)) void radix4_pass(FftComplex* data) {
         const size_t i1 = j * kStep;
 
 #if defined(DAB_FFT_PACKED)
+#ifdef PRALINE
         const uint32_t w1 = twiddle(i1);
         const uint32_t w2 = twiddle(2 * i1);
         const uint32_t w3 = twiddle(3 * i1);
+#else
+        /* kM == 2 only ever evaluates j = 0 (W^0) and j = 1 (W^256, W^512, W^768). */
+        static constexpr uint32_t kW2[2][3] = {
+            {0x00007FFFu, 0x00007FFFu, 0x00007FFFu},
+            {0xA57E5A82u, 0x80010000u, 0xA57EA57Eu},
+        };
+        const uint32_t w1 = (kM == 2) ? kW2[j][0] : twiddle_q0(i1);
+        const uint32_t w2 = (kM == 2) ? kW2[j][1] : cmul(w1, w1);
+        const uint32_t w3 = (kM == 2) ? kW2[j][2] : cmul(w1, w2);
+#endif
 
         FftComplex* p = data + j;
         size_t n = kStep;
@@ -234,9 +259,9 @@ __attribute__((noinline)) void radix4_pass_halve(FftComplex* data, size_t m) {
         const size_t i1 = j * step;
 
 #if defined(DAB_FFT_PACKED)
-        const uint32_t w1 = twiddle(i1);
-        const uint32_t w2 = twiddle(2 * i1);
-        const uint32_t w3 = twiddle(3 * i1);
+        const uint32_t w1 = twiddle_q0(i1);
+        const uint32_t w2 = cmul(w1, w1);
+        const uint32_t w3 = cmul(w1, w2);
 
         FftComplex* p = data + j;
         FftComplex* const end = p + kFftSize;

@@ -79,6 +79,10 @@ char* put_uint(char* p, uint32_t v, size_t width = 0) {
         *p++ = tmp[--n];
     return p;
 }
+
+__attribute__((noinline)) void set_text(Text& t, const char* s) {
+    t.set(s);
+}
 #endif
 
 }  // namespace
@@ -458,6 +462,7 @@ void DabView::refresh_service_options() {
     /* Labels (FIG 1/1) arrive after the services (FIG 0/2), so the count
      * alone would freeze the dropdown on "(no label)". */
     uint32_t signature = static_cast<uint32_t>(count);
+#ifdef PRALINE
     for (size_t i = 0; i < count; i++) {
         const char* label = database_.services()[i].label;
         for (const char* c = label; *c != '\0'; ++c)
@@ -471,6 +476,11 @@ void DabView::refresh_service_options() {
         signature = signature * 31u + (database_.services()[i].protection.option_b ? 1u : 0u);
         signature = signature * 31u + (database_.services()[i].is_playable() ? 1u : 0u);
     }
+#else
+    const auto* raw = reinterpret_cast<const uint8_t*>(database_.services());
+    for (size_t i = 0; i < count * sizeof(dab::DabService); ++i)
+        signature = signature * 31u + raw[i];
+#endif
 
     if (count == service_options_count_ && signature == service_label_signature_)
         return;
@@ -651,7 +661,7 @@ void DabView::set_message(const char* text) {
     if (text == message_)
         return;
     message_ = text;
-    text_dls.set(text);
+    set_text(text_dls, text);
 }
 #endif
 
@@ -696,7 +706,7 @@ void DabView::refresh() {
         qp = put_str(qp, "/12 ");
     }
     *qp = '\0';
-    text_quality.set(qbuf);
+    set_text(text_quality, qbuf);
 #endif
 
     /* Marker for the picked station, name, then "+" for DAB+ ("X" if this
@@ -766,43 +776,42 @@ void DabView::refresh() {
     char line[64];
     const size_t safe_name_width = (name_width < sizeof(line) - 12) ? name_width : (sizeof(line) - 12);
     for (size_t row = 0; row < kServiceRows; row++) {
+        const char* out = "";
         if (list_top_ + row >= count) {
             if (count == 0 && row == 0) {
                 char* p = put_str(line, database_.has_ensemble_id() ? " Reading... " : " Searching... ");
                 p = put_uint(p, search_frames_ * 96u / 1000u);
                 *p++ = 's';
                 *p = '\0';
-                service_rows_[row].set(line);
+                out = line;
             } else if (count == 0 && row == 1 && !database_.has_ensemble_id() && search_frames_ >= kAntennaHintFrames) {
-                service_rows_[row].set(" Check antenna");
-            } else {
-                service_rows_[row].set("");
+                out = " Check antenna";
             }
-            continue;
-        }
-
-        const size_t index = shown[list_top_ + row];
-        const auto& service = database_.services()[index];
-
-        line[0] = (index == focus) ? '>' : ' ';
-        const char* lbl = service.has_label() ? service.label : "(no label)";
-        size_t pos = 1;
-        while (pos < safe_name_width && *lbl)
-            line[pos++] = *lbl++;
-        while (pos < safe_name_width)
-            line[pos++] = ' ';
-        char* p = line + pos;
-
-        if (service.has_subchannel()) {
-            const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
-            p = put_str(p, (!fits_image(service) || mp2) ? "X " : service.is_dab_plus ? "+ " : "  ");
-            p = put_uint(p, service.bitrate / 1000, 3);
-            *p++ = 'k';
         } else {
-            p = put_str(p, "     -");
+            const size_t index = shown[list_top_ + row];
+            const auto& service = database_.services()[index];
+
+            line[0] = (index == focus) ? '>' : ' ';
+            const char* lbl = service.has_label() ? service.label : "(no label)";
+            size_t pos = 1;
+            while (pos < safe_name_width && *lbl)
+                line[pos++] = *lbl++;
+            while (pos < safe_name_width)
+                line[pos++] = ' ';
+            char* p = line + pos;
+
+            if (service.has_subchannel()) {
+                const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
+                p = put_str(p, (!fits_image(service) || mp2) ? "X " : service.is_dab_plus ? "+ " : "  ");
+                p = put_uint(p, service.bitrate / 1000, 3);
+                *p++ = 'k';
+            } else {
+                p = put_str(p, "     -");
+            }
+            *p = '\0';
+            out = line;
         }
-        *p = '\0';
-        service_rows_[row].set(line);
+        set_text(service_rows_[row], out);
     }
 #endif
 }

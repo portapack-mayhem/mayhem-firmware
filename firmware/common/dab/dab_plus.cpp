@@ -338,6 +338,7 @@ size_t rs_correct_with(const ReedSolomon& rs,
     return n * kRsDataLength;
 }
 
+#ifdef PRALINE
 /* Kept out-of-line so callers that supply `rs_scratch` never allocate a
  * 768-byte ReedSolomon on the worker stack. */
 __attribute__((noinline)) size_t rs_correct_on_stack(const uint8_t* head,
@@ -349,6 +350,7 @@ __attribute__((noinline)) size_t rs_correct_on_stack(const uint8_t* head,
     const ReedSolomon rs;
     return rs_correct_with(rs, head, head_bytes, tail, n, out, bail);
 }
+#endif
 
 size_t rs_correct_split(const uint8_t* head,
                         size_t head_bytes,
@@ -388,7 +390,11 @@ size_t rs_correct_split(const uint8_t* head,
         const ReedSolomon* const rs = new (rs_scratch) ReedSolomon();
         return rs_correct_with(*rs, head, head_bytes, tail, n, out, bail);
     }
+#ifdef PRALINE
     return rs_correct_on_stack(head, head_bytes, tail, n, out, bail);
+#else
+    return 0;
+#endif
 }
 }  // namespace
 

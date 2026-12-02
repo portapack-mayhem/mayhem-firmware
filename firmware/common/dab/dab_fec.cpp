@@ -1012,33 +1012,6 @@ __attribute__((noinline)) static uint32_t byte_max(const uint8_t* m) {
 }
 #endif
 
-#ifndef PRALINE
-/* Two quads (qa and qa^3) sharing one branch-metric pattern: isolated in its
- * own register frame so -Os keeps all variables in registers with zero spills. */
-__attribute__((noinline)) static uint64_t viterbi_group(const uint8_t* __restrict cur,
-                                                        uint8_t* __restrict nxt,
-                                                        uint32_t bp,
-                                                        uint32_t qa) {
-    const uint32_t bn = dsp_usub8(kByteSpanWord, bp);
-    uint32_t dec_lo = 0;
-    uint32_t dec_hi = 0;
-    uint32_t q = qa;
-    for (int iter = 0; iter < 2; ++iter) {
-        const uint32_t e = byte_load32(cur + 4 * q);
-        const uint32_t o = byte_load32(cur + kViterbiStates / 2 + 4 * q);
-        uint32_t best;
-        dec_lo |= byte_acs(dsp_uqadd8(e, bp), dsp_uqadd8(o, bn), best) << (4 * q);
-        byte_store16(nxt + 2 * q, byte_pack_even(best));
-        byte_store16(nxt + kViterbiStates / 2 + 2 * q, byte_pack_odd(best));
-        dec_hi |= byte_acs(dsp_uqadd8(e, bn), dsp_uqadd8(o, bp), best) << (4 * q);
-        byte_store16(nxt + kViterbiStates / 4 + 2 * q, byte_pack_even(best));
-        byte_store16(nxt + kViterbiStates / 2 + kViterbiStates / 4 + 2 * q, byte_pack_odd(best));
-        q ^= 3u;
-    }
-    return static_cast<uint64_t>(dec_lo) | (static_cast<uint64_t>(dec_hi) << 32);
-}
-#endif
-
 size_t ViterbiDecoder::best_state(const metric_t* m) const {
     /* The winner four states at a time: the maximum, then one USUB8/SEL/USAD8
      * per word for the lanes holding it. Ties go to the first index. */
@@ -1122,7 +1095,6 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
             const uint32_t pc = wm + pu - pv;
             const uint32_t pd = wp - pu - pv;
 
-#ifdef PRALINE
             uint32_t dec_lo = 0;
             uint32_t dec_hi = 0;
 
@@ -1167,12 +1139,6 @@ bool ViterbiDecoder::advance_chunk(const Soft* soft_slice, size_t max_steps) {
 #undef DAB_BYTE_QUAD
             decision_[t & kRingMask] = static_cast<uint64_t>(dec_lo) |
                                        (static_cast<uint64_t>(dec_hi) << 32);
-#else
-            decision_[t & kRingMask] = viterbi_group(cur, nxt, pa, 0) |
-                                       viterbi_group(cur, nxt, pb, 1) |
-                                       viterbi_group(cur, nxt, pc, 4) |
-                                       viterbi_group(cur, nxt, pd, 5);
-#endif
         }
 
         /* Renormalise against a ceiling: a saturating subtract pulls the
