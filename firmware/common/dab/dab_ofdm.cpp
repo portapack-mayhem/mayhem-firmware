@@ -462,6 +462,18 @@ bool fft2048(FftComplex* data, uint8_t* out_shift) {
     return true;
 }
 
+#ifdef PRALINE
+void fft2048_from_stage2(FftComplex* data) {
+    if (data == nullptr)
+        return;
+#if defined(DAB_FFT_PACKED)
+    ensure_twiddle_table();
+#endif
+    for (uint8_t step = 2; step < kFftSteps; ++step)
+        fft2048_step(data, step);
+}
+#endif
+
 /* ---- Phase reference symbol ---- */
 
 namespace {
@@ -957,16 +969,85 @@ DAB_FFT_INLINE uint32_t pack_twiddle_i8(uint8_t index) {
     const uint32_t s = static_cast<uint16_t>(static_cast<int16_t>(sine_i8(index)));
     return c | (s << 16);
 }
+#endif
 
+#if defined(__ARM_FEATURE_SIMD32) || defined(DAB_SIMD_PORTABLE)
 /* Load a 2-byte Iq8 pair and sign-extend both bytes to 16-bit SIMD lanes
  * (low=i, high=q) via one halfword load + SXTB16. */
 DAB_FFT_INLINE uint32_t load_iq8_packed(const Iq8* p) {
     uint16_t raw;
     __builtin_memcpy(&raw, p, sizeof(raw));
+#if defined(DAB_SIMD_PORTABLE)
+    return static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>(raw & 0xFFu)))) |
+           (static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>(raw >> 8)))) << 16);
+#else
     const uint32_t spread = static_cast<uint32_t>(raw) | (static_cast<uint32_t>(raw) << 8);
     uint32_t out;
     __asm("sxtb16 %0, %1" : "=r"(out) : "r"(spread));
     return out;
+#endif
+}
+#endif
+
+#if defined(PRALINE) && defined(DAB_FFT_PACKED)
+/* pack_twiddle_i8() times 2^boost for every phase. With the boost in the
+ * twiddle every sample shifts by 7: (x * 2^b) >> 7 == x >> (7 - b) exactly, and
+ * the largest lane, 127 * 2^7, still fits. Rebuilt when the boost changes. */
+constexpr uint8_t kCorrTableBoostMax = 7;
+alignas(4) uint32_t g_corr_tw[256];
+uint8_t g_corr_tw_boost = 0xFF;
+
+void ensure_corr_table(uint8_t boost) {
+    if (g_corr_tw_boost == boost)
+        return;
+    for (size_t i = 0; i < 256; i++) {
+        const int32_t c = sine_i8(static_cast<uint8_t>(i + 64)) * (1 << boost);
+        const int32_t s = sine_i8(static_cast<uint8_t>(i)) * (1 << boost);
+        g_corr_tw[i] = static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(c))) |
+                       (static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(s))) << 16);
+    }
+    g_corr_tw_boost = boost;
+}
+
+/* Both lanes of x * tw, >> 7 and saturated: SSAT's own shift and one PKHBT. */
+DAB_FFT_INLINE uint32_t corr_rotate(uint32_t x, uint32_t tw) {
+    const int32_t re = dsp_smusd(x, tw);
+    const int32_t im = dsp_smuadx(x, tw);
+#if defined(DAB_SIMD_PORTABLE)
+    return static_cast<uint32_t>(static_cast<uint16_t>(saturate16(re >> 7))) |
+           (static_cast<uint32_t>(static_cast<uint16_t>(saturate16(im >> 7))) << 16);
+#else
+    int32_t sr, si;
+    uint32_t r;
+    __asm("ssat %0, #16, %1, asr #7" : "=r"(sr) : "r"(re));
+    __asm("ssat %0, #16, %1, asr #7" : "=r"(si) : "r"(im));
+    __asm("pkhbt %0, %1, %2, lsl #16" : "=r"(r) : "r"(sr), "r"(si));
+    return r;
+#endif
+}
+
+/* The corrector's output already in bit-reversed order with the radix-2 stage
+ * done: bit-reversed slots p and p + 1 (p even) hold samples n and n + 1024,
+ * n = rev(p), so each pair is rotated, butterflied and stored together. Returns
+ * the phase after the window. */
+template <bool kRotate>
+__attribute__((noinline)) uint32_t corr_fused(const Iq8* samples, FftComplex* out, uint32_t phase, uint32_t inc) {
+    const Iq8* const upper = samples + kFftSize / 2;
+    uint32_t phase_hi = phase + inc * static_cast<uint32_t>(kFftSize / 2);
+    for (size_t n = 0; n < kFftSize / 2; n++) {
+        uint32_t a = load_iq8_packed(samples + n);
+        uint32_t b = load_iq8_packed(upper + n);
+        if (kRotate) {
+            a = corr_rotate(a, g_corr_tw[phase >> 24]);
+            b = corr_rotate(b, g_corr_tw[phase_hi >> 24]);
+            phase += inc;
+            phase_hi += inc;
+        }
+        FftComplex* const p = out + (reverse_bits32(static_cast<uint32_t>(n)) >> (32 - kStages));
+        fft_store(p, dsp_qadd16(a, b));
+        fft_store(p + 1, dsp_qsub16(a, b));
+    }
+    return phase_hi;
 }
 #endif
 }  // namespace
@@ -1059,6 +1140,27 @@ void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count
     }
 #endif
 }
+
+#ifdef PRALINE
+void FrequencyCorrector::apply_fft_input(const Iq8* samples, FftComplex* out) {
+    if (samples == nullptr || out == nullptr)
+        return;
+#if defined(DAB_FFT_PACKED)
+    if (phase_increment_ == 0 && boost_ == 0) {
+        corr_fused<false>(samples, out, 0, 0);
+        return;
+    }
+    if (boost_ <= kCorrTableBoostMax) {
+        ensure_corr_table(boost_);
+        phase_ = corr_fused<true>(samples, out, phase_, static_cast<uint32_t>(phase_increment_));
+        return;
+    }
+#endif
+    apply(samples, out, kFftSize);
+    fft2048_step(out, 0);
+    fft2048_step(out, 1);
+}
+#endif
 
 void extract_carriers(const Iq16* bins, Iq16* out) {
     if (bins == nullptr || out == nullptr)
@@ -1168,6 +1270,138 @@ static void ensure_demap_perm() {
     }
     g_demap_perm_ready = true;
 }
+
+#if defined(DAB_DEMAP_PACKED)
+namespace {
+
+constexpr int32_t kDemapScaleShift = 12;
+
+/* g_demap_perm with bin_base applied, as byte offsets into the transform.
+ * bin_base moves only with the integer carrier offset. */
+alignas(4) uint16_t g_demap_off[kCarriers];
+uint32_t g_demap_off_base = 0xFFFFFFFFu;
+
+void ensure_demap_off(size_t bin_base) {
+    if (g_demap_off_base == bin_base)
+        return;
+    for (size_t k = 0; k < kCarriers; ++k)
+        g_demap_off[k] = static_cast<uint16_t>(((g_demap_perm[k] + bin_base) & (kFftSize - 1)) * sizeof(FftComplex));
+    g_demap_off_base = static_cast<uint32_t>(bin_base);
+}
+
+DAB_FFT_INLINE uint32_t word_at(const uint8_t* base, uint32_t offset) {
+    uint32_t w;
+    __builtin_memcpy(&w, base + offset, sizeof(w));
+    return w;
+}
+
+/* |lane| per halfword as unsigned (-32768 gives 32768). One statement per
+ * GE-setting pair, so nothing lands between the subtract and the SEL. */
+DAB_FFT_INLINE uint32_t abs16x2(uint32_t w) {
+#if defined(DAB_SIMD_PORTABLE)
+    const int32_t lo = static_cast<int16_t>(w & 0xFFFFu);
+    const int32_t hi = static_cast<int16_t>(w >> 16);
+    return static_cast<uint32_t>(lo < 0 ? -lo : lo) | (static_cast<uint32_t>(hi < 0 ? -hi : hi) << 16);
+#else
+    uint32_t r, t;
+    __asm("ssub16 %1, %2, %3\n\tsel %0, %1, %3" : "=r"(r), "=&r"(t) : "r"(0u), "r"(w) : "cc");
+    return r;
+#endif
+}
+
+/* Unsigned max per halfword. */
+DAB_FFT_INLINE uint32_t umax16x2(uint32_t a, uint32_t b) {
+#if defined(DAB_SIMD_PORTABLE)
+    const uint32_t lo = (a & 0xFFFFu) > (b & 0xFFFFu) ? (a & 0xFFFFu) : (b & 0xFFFFu);
+    const uint32_t hi = (a >> 16) > (b >> 16) ? (a >> 16) : (b >> 16);
+    return lo | (hi << 16);
+#else
+    uint32_t r, t;
+    __asm("usub16 %1, %2, %3\n\tsel %0, %2, %3" : "=r"(r), "=&r"(t) : "r"(a), "r"(b) : "cc");
+    return r;
+#endif
+}
+
+/* Largest |re| or |im| over `count` bins from `start`, wrapping at kFftSize. */
+uint32_t max_abs_run(const FftComplex* fft, size_t start, size_t count, uint32_t m) {
+    const uint8_t* const base = reinterpret_cast<const uint8_t*>(fft);
+    while (count > 0) {
+        const size_t run = (kFftSize - start) < count ? (kFftSize - start) : count;
+        const uint8_t* p = base + start * sizeof(FftComplex);
+        const uint8_t* const end = p + run * sizeof(FftComplex);
+        for (; p != end; p += sizeof(FftComplex))
+            m = umax16x2(m, abs16x2(word_at(p, 0)));
+        count -= run;
+        start = 0;
+    }
+    return m;
+}
+
+/* The scan demap_from_fft's scalar loop does: bins 256..1792 but 1024. */
+int32_t active_max_abs(const FftComplex* fft, size_t bin_base) {
+    uint32_t m = max_abs_run(fft, (256 + bin_base) & (kFftSize - 1), 768, 0);
+    m = max_abs_run(fft, (1025 + bin_base) & (kFftSize - 1), 768, m);
+    const uint32_t lo = m & 0xFFFFu;
+    const uint32_t hi = m >> 16;
+    return static_cast<int32_t>(lo > hi ? lo : hi);
+}
+
+/* One carrier of the chained, demapping, no-r4 case: the scalar loop's
+ * arithmetic, with the products as SMUAD/SMUSDX on the packed pair
+ * (real = ci*pi + cq*pq, imag = pi*cq - pq*ci) and the reference stored as one
+ * halfword. */
+template <bool kMag>
+DAB_FFT_INLINE void demap_chained_one(const uint8_t* fft_bytes,
+                                      uint32_t offset,
+                                      Iq8* carrier,
+                                      int8_t* soft,
+                                      int32_t scale_q,
+                                      int32_t round,
+                                      uint32_t shift,
+                                      int32_t& mag_total) {
+    const uint32_t c = word_at(fft_bytes, offset);
+    const int32_t ci = static_cast<int16_t>(c & 0xFFFFu);
+    const int32_t cq = static_cast<int32_t>(c) >> 16;
+    if (kMag)
+        mag_total += magnitude(ci, cq);
+
+    const uint32_t p = load_iq8_packed(carrier);
+    const int32_t real = dsp_smuad(c, p);
+    const int32_t imag = dsp_smusdx(p, c);
+    const int32_t mag = magnitude(static_cast<int16_t>(p & 0xFFFFu), static_cast<int32_t>(p) >> 16);
+    /* The scalar loop writes erasures for a zero reference. magnitude() is 0
+     * only at (0, 0), where real and imag are 0 too, so dividing by 1 gives the
+     * same 0 without a branch. */
+    const int32_t divisor = mag != 0 ? mag : 1;
+    soft[0] = static_cast<int8_t>(clamp127_neg(((real / divisor) * scale_q) >> kDemapScaleShift));
+    soft[kCarriers] = static_cast<int8_t>(clamp127_neg(((imag / divisor) * scale_q) >> kDemapScaleShift));
+
+    const uint16_t ref = static_cast<uint16_t>(static_cast<uint8_t>((ci + round) >> shift) |
+                                               (static_cast<uint32_t>(static_cast<uint8_t>((cq + round) >> shift)) << 8));
+    __builtin_memcpy(static_cast<void*>(carrier), &ref, sizeof(ref));
+}
+
+/* Returns the symbol's magnitude total (every fourth carrier). */
+__attribute__((noinline)) int32_t demap_chained(const FftComplex* fft,
+                                                Iq8* carriers,
+                                                int8_t* soft_out,
+                                                int32_t scale_q,
+                                                int32_t round,
+                                                uint32_t shift) {
+    const uint8_t* const fft_bytes = reinterpret_cast<const uint8_t*>(fft);
+    const uint16_t* off = g_demap_off;
+    int32_t mag_total = 0;
+    for (size_t k = 0; k < kCarriers; k += 4, off += 4) {
+        demap_chained_one<true>(fft_bytes, off[0], carriers + k, soft_out + k, scale_q, round, shift, mag_total);
+        demap_chained_one<false>(fft_bytes, off[1], carriers + k + 1, soft_out + k + 1, scale_q, round, shift, mag_total);
+        demap_chained_one<false>(fft_bytes, off[2], carriers + k + 2, soft_out + k + 2, scale_q, round, shift, mag_total);
+        demap_chained_one<false>(fft_bytes, off[3], carriers + k + 3, soft_out + k + 3, scale_q, round, shift, mag_total);
+    }
+    return mag_total;
+}
+
+}  // namespace
+#endif
 #endif
 
 void demap_from_fft(const FftComplex* fft,
@@ -1187,6 +1421,9 @@ void demap_from_fft(const FftComplex* fft,
 
     /* Find peak active-carrier component so the stored Iq8 reference uses the
      * full 8-bit dynamic range (~40 dB SQNR, far above the 3-bit Viterbi input). */
+#if defined(PRALINE) && defined(DAB_DEMAP_PACKED)
+    const int32_t max_abs = active_max_abs(fft, bin_base);
+#else
     int32_t max_abs = 0;
     for (size_t pi = 256; pi <= 1792; ++pi) {
         if (pi == 1024)
@@ -1197,6 +1434,7 @@ void demap_from_fft(const FftComplex* fft,
         if (ai > max_abs) max_abs = ai;
         if (aq > max_abs) max_abs = aq;
     }
+#endif
 
     uint8_t cur_shift = 0;
     while ((max_abs >> cur_shift) > 127)
@@ -1208,7 +1446,11 @@ void demap_from_fft(const FftComplex* fft,
     }
 
     constexpr int32_t kSoftScale = 72;
+#if defined(PRALINE) && defined(DAB_DEMAP_PACKED)
+    constexpr int32_t kScaleShift = kDemapScaleShift;
+#else
     constexpr int32_t kScaleShift = 12;
+#endif
     constexpr int32_t kScaleMax = 43000;
 
     const bool do_demap = chained && soft_out != nullptr;
@@ -1232,6 +1474,13 @@ void demap_from_fft(const FftComplex* fft,
 
     int32_t cur_mag_total = 0;
 #ifdef PRALINE
+#if defined(DAB_DEMAP_PACKED)
+    if (do_demap && scale_q > 0 && !want_r4) {
+        /* Every MSC symbol: the same arithmetic in its own unrolled loop. */
+        ensure_demap_off(bin_base);
+        cur_mag_total = demap_chained(fft, carriers, soft_out, scale_q, round, cur_shift);
+    } else
+#endif
     /* Table-driven: the permutation and the ~512 skipped bins are precomputed,
      * so this is a straight walk over the 1536 active carriers. */
     for (size_t k = 0; k < kCarriers; ++k) {

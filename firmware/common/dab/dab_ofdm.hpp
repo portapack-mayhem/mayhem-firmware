@@ -67,6 +67,11 @@ bool fft2048_advance(FftProgress& progress, uint8_t budget);
 /* Exposed so a caller that copies its input can fold the reversal into it. */
 size_t fft_bit_reverse_index(size_t index);
 
+/* fft2048() on a buffer whose first two steps (the bit reversal and the
+ * radix-2 stage) are done, as FrequencyCorrector::apply_fft_input() leaves it.
+ * PRALINE only. */
+void fft2048_from_stage2(FftComplex* data);
+
 /* ---- Phase reference symbol ---- */
 
 /* Mode I phase reference symbol (EN 300 401 section 14.3), the only absolute
@@ -174,6 +179,9 @@ class FrequencyCorrector {
     void apply(Iq16* samples, size_t count);
     /* The same rotation from int8 samples into a transform input. */
     void apply(const Iq8* samples, FftComplex* out, size_t count);
+    /* apply(samples, out, kFftSize) followed by fft2048()'s first two steps;
+     * fft2048_from_stage2() completes the transform. PRALINE only. */
+    void apply_fft_input(const Iq8* samples, FftComplex* out);
     /* The phase apply() would leave after `count` samples it is not given. */
     void advance(size_t count) { phase_ += static_cast<uint32_t>(phase_increment_) * static_cast<uint32_t>(count); }
 

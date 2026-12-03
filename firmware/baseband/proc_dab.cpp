@@ -1053,13 +1053,22 @@ void DabProcessor::transform_job(const Job& job) {
          * runs over the whole symbol, so consecutive symbols keep their
          * differential. It also applies the boost. */
         corrector_.advance(kWindowStart);
+#ifdef PRALINE
+        /* Lands bit-reversed with the radix-2 stage done: two passes fewer. */
+        corrector_.apply_fft_input(slots_[job.slot].data(), fft_.data());
+#else
         corrector_.apply(slots_[job.slot].data(), fft_.data(), dab::kFftSize);
+#endif
         corrector_.advance(dab::kSymbolSamples - kWindowStart - dab::kFftSize);
         /* The window is in fft_ now, so the slot takes the demap, in place: this
          * job is its last reader (symbol 0's correlation is queued first). */
         int8_t* const soft = reinterpret_cast<int8_t*>(slots_[job.slot].data());
 
+#ifdef PRALINE
+        dab::fft2048_from_stage2(fft_.data());
+#else
         dab::fft2048(fft_.data(), nullptr);
+#endif
 
         /* Fused frequency deinterleave (generated on the fly), optional r4
          * accumulation, DQPSK demap, and in-place reference update. Adding
