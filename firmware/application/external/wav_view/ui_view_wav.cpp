@@ -25,6 +25,7 @@
 #include "ui_fileman.hpp"
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "radio.hpp"
 #include "string_format.hpp"
 
 using namespace portapack;
@@ -225,15 +226,6 @@ void ViewWavView::start_playback() {
 
     progressbar.set_max(reader->sample_count());
 
-    replay_thread = std::make_unique<ReplayThread>(
-        std::move(reader),
-        read_size, buffer_count,
-        &ready_signal,
-        [](uint32_t return_code) {
-            ReplayThreadDoneMessage message{return_code};
-            EventDispatcher::send_message(message);
-        });
-
     baseband::set_audiotx_config(
         1536000 / 20,     // Rate of sending progress updates
         0,                // Transmit BW = 0 = not transmitting
@@ -247,9 +239,21 @@ void ViewWavView::start_playback() {
         false             // LSB
     );
     baseband::set_sample_rate(sample_rate);
+#ifndef PRALINE
     transmitter_model.set_sampling_rate(1536000);
-
+    radio::set_baseband_rate(1536000);
+#endif
+    audio::set_rate(audio::Rate::Hz_48000);
     audio::output::start();
+
+    replay_thread = std::make_unique<ReplayThread>(
+        std::move(reader),
+        read_size, buffer_count,
+        &ready_signal,
+        [](uint32_t return_code) {
+            ReplayThreadDoneMessage message{return_code};
+            EventDispatcher::send_message(message);
+        });
 }
 
 void ViewWavView::on_playback_progress(const uint32_t progress) {
@@ -266,6 +270,10 @@ ViewWavView::ViewWavView(
     waveform.set_data((int16_t*)waveform_buffer.data());
     for (auto& v : waveform_buffer) v = 0;
     for (auto& v : amplitude_buffer) v = 0;
+#ifdef PRALINE
+    // Establish AudioTX's digital TX timing before streaming; leave analog RF disabled.
+    clock_manager.set_sampling_frequency(1536000, true);
+#endif
     baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
     wav_reader = std::make_unique<WAVFileReader>();
 
@@ -291,6 +299,7 @@ ViewWavView::ViewWavView(
     reset_controls();
 
     button_open.on_select = [this, &nav](Button&) {
+        stop();
         auto open_view = nav.push<FileLoadView>(".WAV");
         open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
             // Can't show new dialogs in an on_changed handler, so use continuation.
@@ -309,7 +318,9 @@ ViewWavView::ViewWavView(
         };
     };
 
-    field_volume.set_value(field_volume.value());
+    auto oldvolume = field_volume.value();
+    field_volume.set_value(0);
+    field_volume.set_value(oldvolume);  // To fix volume bug on startup
 
     button_play.on_select = [this, &nav](ImageButton&) {
         if (this->is_active())

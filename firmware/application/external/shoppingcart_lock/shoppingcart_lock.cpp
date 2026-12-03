@@ -4,6 +4,7 @@
 // Come join us at https://discord.gg/thepiratesreborn
 
 #include "shoppingcart_lock.hpp"
+#include "radio.hpp"
 
 using namespace portapack;
 
@@ -173,8 +174,10 @@ void ShoppingCartLock::play_audio(const std::string& filename, bool loop) {
     wait_for_thread();
 
     baseband::set_sample_rate(wav_sample_rate);
-    audio::set_rate(wav_sample_rate <= 12000 ? audio::Rate::Hz_12000 : wav_sample_rate <= 24000 ? audio::Rate::Hz_24000
-                                                                                                : audio::Rate::Hz_48000);
+#ifndef PRALINE
+    radio::set_baseband_rate(1536000);
+#endif
+    audio::set_rate(audio::Rate::Hz_48000);
     baseband::set_audiotx_config(
         wav_sample_rate,
         0.0f,
