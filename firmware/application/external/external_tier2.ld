@@ -86,41 +86,40 @@ MEMORY
     ram_external_app_sstvrx                (rwx) : org = 0xADED0000, len = 32k
     ram_external_app_subcarrx              (rwx) : org = 0xADEE0000, len = 32k
     ram_external_app_siggen                (rwx) : org = 0xADEF0000, len = 32k
-    ram_external_app_sdusb                 (rwx) : org = 0xADF00000, len = 32k
-    ram_external_app_morse_radio           (rwx) : org = 0xADF10000, len = 32k
-    ram_external_app_waterfall_designer    (rwx) : org = 0xADF20000, len = 32k
-    ram_external_app_morseradiotx          (rwx) : org = 0xADF30000, len = 32k
-    ram_external_app_keeloqtx              (rwx) : org = 0xADF40000, len = 32k
-    ram_external_app_rtty_rx               (rwx) : org = 0xADF50000, len = 32k
-    ram_external_app_rtty_tx               (rwx) : org = 0xADF60000, len = 32k
-    ram_external_app_tpmstx                (rwx) : org = 0xADF70000, len = 32k
-    ram_external_app_pocsag_tx             (rwx) : org = 0xADF80000, len = 32k
-    ram_external_app_time_sink             (rwx) : org = 0xADF90000, len = 32k
-    ram_external_app_same_tx               (rwx) : org = 0xADFA0000, len = 32k
-    ram_external_app_kiss_tnc              (rwx) : org = 0xADFB0000, len = 32k
-    ram_external_app_mdc_tx                (rwx) : org = 0xADFC0000, len = 32k
-    ram_external_app_epirb_tx              (rwx) : org = 0xADFD0000, len = 32k
-    ram_external_app_fpv_detect            (rwx) : org = 0xADFE0000, len = 32k
-    ram_external_app_p25_tx                (rwx) : org = 0xADFF0000, len = 32k
-    ram_external_app_two_tone_pager        (rwx) : org = 0xAE000000, len = 32k
-    ram_external_app_two_tone_rx           (rwx) : org = 0xAE010000, len = 32k
-    ram_external_app_flex_tx               (rwx) : org = 0xAE020000, len = 32k
-    ram_external_app_hard_reset            (rwx) : org = 0xAE030000, len = 32k
-    ram_external_app_secplustx             (rwx) : org = 0xAE040000, len = 32k
-    ram_external_app_vor_rx                (rwx) : org = 0xAE050000, len = 32k
-    ram_external_app_vor_tx                (rwx) : org = 0xAE060000, len = 32k
-    ram_external_app_signal_hunter         (rwx) : org = 0xAE070000, len = 32k
-    ram_external_app_tetra_rx              (rwx) : org = 0xAE080000, len = 32k
-    ram_external_app_aprs_tx               (rwx) : org = 0xAE090000, len = 32k
-    ram_external_app_ft8_rx                (rwx) : org = 0xAE0A0000, len = 32k
-    ram_external_app_rds_rx                (rwx) : org = 0xAE0B0000, len = 32k
-    ram_external_app_wmbus_rx              (rwx) : org = 0xAE0C0000, len = 32k
-    ram_external_app_spec_an               (rwx) : org = 0xAE0D0000, len = 32k
-    ram_external_app_lcd_gamma             (rwx) : org = 0xAE0E0000, len = 32k
-    ram_external_app_subghz_chat           (rwx) : org = 0xAE0F0000, len = 32k
-    ram_external_app_vdl2_rx               (rwx) : org = 0xAE100000, len = 32k
-    ram_external_app_horus_rx              (rwx) : org = 0xAE110000, len = 32k
-    ram_external_app_dab_rx                (rwx) : org = 0xAE120000, len = 32k
+    ram_external_app_morse_radio           (rwx) : org = 0xADF00000, len = 32k
+    ram_external_app_waterfall_designer    (rwx) : org = 0xADF10000, len = 32k
+    ram_external_app_morseradiotx          (rwx) : org = 0xADF20000, len = 32k
+    ram_external_app_keeloqtx              (rwx) : org = 0xADF30000, len = 32k
+    ram_external_app_rtty_rx               (rwx) : org = 0xADF40000, len = 32k
+    ram_external_app_rtty_tx               (rwx) : org = 0xADF50000, len = 32k
+    ram_external_app_tpmstx                (rwx) : org = 0xADF60000, len = 32k
+    ram_external_app_pocsag_tx             (rwx) : org = 0xADF70000, len = 32k
+    ram_external_app_time_sink             (rwx) : org = 0xADF80000, len = 32k
+    ram_external_app_same_tx               (rwx) : org = 0xADF90000, len = 32k
+    ram_external_app_kiss_tnc              (rwx) : org = 0xADFA0000, len = 32k
+    ram_external_app_mdc_tx                (rwx) : org = 0xADFB0000, len = 32k
+    ram_external_app_epirb_tx              (rwx) : org = 0xADFC0000, len = 32k
+    ram_external_app_fpv_detect            (rwx) : org = 0xADFD0000, len = 32k
+    ram_external_app_p25_tx                (rwx) : org = 0xADFE0000, len = 32k
+    ram_external_app_two_tone_pager        (rwx) : org = 0xADFF0000, len = 32k
+    ram_external_app_two_tone_rx           (rwx) : org = 0xAE000000, len = 32k
+    ram_external_app_flex_tx               (rwx) : org = 0xAE010000, len = 32k
+    ram_external_app_hard_reset            (rwx) : org = 0xAE020000, len = 32k
+    ram_external_app_secplustx             (rwx) : org = 0xAE030000, len = 32k
+    ram_external_app_vor_rx                (rwx) : org = 0xAE040000, len = 32k
+    ram_external_app_vor_tx                (rwx) : org = 0xAE050000, len = 32k
+    ram_external_app_signal_hunter         (rwx) : org = 0xAE060000, len = 32k
+    ram_external_app_tetra_rx              (rwx) : org = 0xAE070000, len = 32k
+    ram_external_app_aprs_tx               (rwx) : org = 0xAE080000, len = 32k
+    ram_external_app_ft8_rx                (rwx) : org = 0xAE090000, len = 32k
+    ram_external_app_rds_rx                (rwx) : org = 0xAE0A0000, len = 32k
+    ram_external_app_wmbus_rx              (rwx) : org = 0xAE0B0000, len = 32k
+    ram_external_app_spec_an               (rwx) : org = 0xAE0C0000, len = 32k
+    ram_external_app_lcd_gamma             (rwx) : org = 0xAE0D0000, len = 32k
+    ram_external_app_subghz_chat           (rwx) : org = 0xAE0E0000, len = 32k
+    ram_external_app_vdl2_rx               (rwx) : org = 0xAE0F0000, len = 32k
+    ram_external_app_horus_rx              (rwx) : org = 0xAE100000, len = 32k
+    ram_external_app_dab_rx                (rwx) : org = 0xAE110000, len = 32k
 }
 
 SECTIONS
@@ -502,12 +501,6 @@ SECTIONS
         KEEP(*(.external_app.app_siggen.application_information));
         */external/siggen/*(*ui*external_app*siggen*);
     } > ram_external_app_siggen
-
-    .external_app_sdusb : ALIGN(4) SUBALIGN(4)
-    {
-        KEEP(*(.external_app.app_sdusb.application_information));
-        */external/sdusb/*(*ui*external_app*sdusb*);
-    } > ram_external_app_sdusb
 
     .external_app_morse_radio : ALIGN(4) SUBALIGN(4)
     {

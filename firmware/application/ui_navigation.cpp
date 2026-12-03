@@ -76,6 +76,7 @@
 // For hackrf PRO
 #include "external/analogtv/analog_tv_app.hpp"
 #include "external/protoview/ui_protoview.hpp"
+#include "external/sdusb/ui_sd_over_usb.hpp" /* SDUSB-INTERNAL TEST */
 #endif
 
 #include "core_control.hpp"
@@ -120,6 +121,7 @@ const NavigationView::AppList NavigationView::appList = {
 #if FLASH_TIER >= 2
     {"analogtv", "Analog TV", RX, Color::yellow(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::analogtv::AnalogTvView>()},
     {"protoview", "ProtoView", RX, Color::yellow(), &bitmap_icon_remote, new ViewFactory<ui::external_app::protoview::ProtoView>()},
+    {"sdusb", "SD over USB", RX, Color::yellow(), &bitmap_icon_hackrf, new ViewFactory<ui::external_app::sdusb::SdOverUsbView>()}, /* SDUSB-INTERNAL TEST */
 #endif
     {"blerx", "BLE Rx", RX, Color::green(), &bitmap_icon_btle, new ViewFactory<BLERxView>()},
     {"pocsag", "POCSAG", RX, Color::green(), &bitmap_icon_pocsag, new ViewFactory<POCSAGAppView>()},

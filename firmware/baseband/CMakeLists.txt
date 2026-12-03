@@ -985,7 +985,9 @@ set(MODE_CPPSRC
 	${HACKRF_PATH}/firmware/libopencm3/lib/lpc43xx/timer.c
 	${HACKRF_PATH}/firmware/libopencm3/lib/lpc43xx/i2c.c
 )
+set(add_to_firmware TRUE) # SDUSB-INTERNAL TEST
 DeclareTargets(PUSB sd_over_usb)
+set(add_to_firmware FALSE)
 
 
 ### HackRF "factory" firmware
