@@ -61,8 +61,8 @@ static uint16_t acars_crc_update(uint16_t crc, uint8_t b) {
 AcarsDecoded acars_decode(const std::string& raw, uint8_t crc0, uint8_t crc1) {
     AcarsDecoded result;
     if (raw.size() < kAcarsHeaderLen) {
-        result.txt = "ACARS message too short (" + std::to_string(raw.size()) +
-                     " bytes, need " + std::to_string(kAcarsHeaderLen) + ")";
+        result.txt = "ACARS message too short (" + to_string_dec_uint(raw.size()) +
+                     " bytes, need " + to_string_dec_uint(kAcarsHeaderLen) + ")";
         return result;
     }
 
@@ -186,8 +186,7 @@ void AcarsMessagesView::focus() {
     View::focus();
 }
 
-template <typename F>
-size_t AcarsMessagesView::for_each_line(const size_t columns, F&& line) const {
+size_t AcarsMessagesView::for_each_line(const size_t columns, const std::function<void(size_t, const std::string&, bool)>& line) const {
     size_t n = 0;
     for (const auto& m : messages_) {
         if (m.key != key_)

@@ -160,9 +160,8 @@ class AcarsMessagesView : public View {
     const std::string title_;
     int32_t scroll_{0};  // first line shown
 
-    // Calls line(n, text) for every display line, n counting from 0; returns how many.
-    template <typename F>
-    size_t for_each_line(const size_t columns, F&& line) const;
+    // Calls line(n, text, crc_ok) for every display line, n counting from 0; returns how many.
+    size_t for_each_line(const size_t columns, const std::function<void(size_t, const std::string&, bool)>& line) const;
     void scroll(const int32_t delta);
 };
 
