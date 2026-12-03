@@ -28,82 +28,30 @@
 #include "rssi_thread.hpp"
 
 #include "dsp_decimate.hpp"
-
-#include "spectrum_collector.hpp"
-
-#include <cstdint>
-
-#include "baseband_processor.hpp"
-#include "baseband_thread.hpp"
-#include "rssi_thread.hpp"
-
-#include "channel_decimator.hpp"
-#include "matched_filter.hpp"
-
-#include "clock_recovery.hpp"
-#include "symbol_coding.hpp"
-#include "packet_builder.hpp"
-#include "baseband_packet.hpp"
+#include "dsp_demodulate.hpp"
 
 #include "message.hpp"
-#include "dsp_demodulate.hpp"
 #include "audio_output.hpp"
-
-#include <cstdint>
-#include <cstddef>
-#include <bitset>
-
 #include "crc.hpp"
 
-// AIS:
-// IN: 2457600/8/8 = 38400
-// Offset: 2457600/4 = 614400 (614400/8/8 = 9600)
-// Deviation: 2400
-// Symbol: 9600
-// Decimate: 2
-// 4 taps, 1 symbol, 1/4 cycle
+#include <array>
+#include <complex>
+#include <cstdint>
+#include <cstddef>
 
-// TPMS:
-// IN: 2457600/4/2 = 307200
-// Offset: 2457600/4 = 614400 (614400/4/2 = 76800)
-// Deviation: 38400
-// Symbol: 19200
-// Decimate: 8
-// 16 taps, 1 symbol, 2 cycles
-
-// ACARS:
-// IN: 2457600/8/8 = 38400
-// Offset: 2457600/4 = 614400 (614400/8/8 = 9600)
-// Deviation: ???
-// Symbol: 2400
-// Decimate: 8
-// 16 taps, 1 symbol, 2 cycles
-
-// Number of taps: size of one symbol in samples (in/symbol)
-// Cycles:
-
-// Translate+rectangular filter
-// sample=38.4k, deviation=4800, symbol=2400
-// Length: 16 taps, 1 symbol, 2 cycles of sinusoid
-// This is actually the same as rect_taps_307k2_38k4_1t_19k2_p
-constexpr std::array<std::complex<float>, 16> rect_taps_38k4_4k8_1t_2k4_p{{
-    {6.2500000000e-02f, 0.0000000000e+00f},
-    {4.4194173824e-02f, 4.4194173824e-02f},
-    {0.0000000000e+00f, 6.2500000000e-02f},
-    {-4.4194173824e-02f, 4.4194173824e-02f},
-    {-6.2500000000e-02f, 0.0000000000e+00f},
-    {-4.4194173824e-02f, -4.4194173824e-02f},
-    {0.0000000000e+00f, -6.2500000000e-02f},
-    {4.4194173824e-02f, -4.4194173824e-02f},
-    {6.2500000000e-02f, 0.0000000000e+00f},
-    {4.4194173824e-02f, 4.4194173824e-02f},
-    {0.0000000000e+00f, 6.2500000000e-02f},
-    {-4.4194173824e-02f, 4.4194173824e-02f},
-    {-6.2500000000e-02f, 0.0000000000e+00f},
-    {-4.4194173824e-02f, -4.4194173824e-02f},
-    {0.0000000000e+00f, -6.2500000000e-02f},
-    {4.4194173824e-02f, -4.4194173824e-02f},
-}};
+/*
+ * ACARS (ARINC 618) VHF datalink receiver.
+ *
+ * Signal chain:
+ *   IQ 2.4576 MHz -> decimate to 38.4 kHz -> AM envelope -> DC block
+ *                 -> MSK demodulator (2400 bps, 1800 Hz carrier, +/-600 Hz)
+ *                 -> byte framing (SYN/SYN/SOH .. ETX/ETB + CRC).
+ *
+ * The MSK demodulator (coherent down-mix to baseband with a matched filter,
+ * phase-differential bit decision and a carrier PLL) is adapted from acarsdec
+ * by Thierry Leconte (LGPL-2). Constants are rescaled from acarsdec's 12.5 kHz
+ * internal rate to the 38.4 kHz rate used here (exactly 16 samples/bit).
+ */
 
 typedef enum { WSYN,
                SYN2,
@@ -111,7 +59,7 @@ typedef enum { WSYN,
                TXT,
                CRC1,
                CRC2,
-               END } Acarsstate;
+               ACARS_END } Acarsstate;
 
 class ACARSProcessor : public BasebandProcessor {
    public:
@@ -122,41 +70,63 @@ class ACARSProcessor : public BasebandProcessor {
    private:
     static constexpr size_t baseband_fs = 2457600;
 
+    // MSK demodulator parameters (see acarsdec msk.c, rescaled to 38.4 kHz).
+    static constexpr float INTRATE = 38400.0f;
+    static constexpr float CARRIER_HZ = 1800.0f;      // MSK centre tone
+    static constexpr float HALF_SPACING_HZ = 600.0f;  // tones at 1800 +/- 600 Hz
+    static constexpr int FLEN = 33;                   // (INTRATE/1200)+1 matched-filter taps
+    static constexpr float PLLC = 0.52f;
+    static constexpr float PLLG = 38e-4f;
+    static constexpr int MAXPERR = 3;  // tolerated parity errors per frame
+
     std::array<complex16_t, 512> dst{};
     const buffer_c16_t dst_buffer{
         dst.data(),
         dst.size()};
 
-    dsp::decimate::FIRC8xR16x24FS4Decim8 decim_0{};  // Translate already done here !
-    dsp::decimate::FIRC16xR16x32Decim8 decim_1{};
-    dsp::matched_filter::MatchedFilter mf{rect_taps_38k4_4k8_1t_2k4_p, 8};
-
-    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery{
-        4800,
-        2400,
-        {0.0555f},
-        [this](const float symbol) { this->consume_symbol(symbol); }};
-
-    uint16_t update_crc(uint8_t dataByte);
-    void consume_symbol(const float symbol);
-    void payload_handler();
-    void add_bit(uint8_t bit);
-    void reset();
-    void sendDebug();
-
     std::array<float, 32> audio{};
     const buffer_f32_t audio_buffer{
         audio.data(),
         audio.size()};
+
+    dsp::decimate::FIRC8xR16x24FS4Decim8 decim_0{};  // translate FS/4 + /8
+    dsp::decimate::FIRC16xR16x32Decim8 decim_1{};    // /8  -> 38.4 kHz
     dsp::demodulate::AM demod{};
     AudioOutput audio_output{};
 
-    Acarsstate curr_state = WSYN;
+    // Half-cosine matched filter (one bit wide), built at construction.
+    std::array<float, FLEN> mf_taps{};
 
-    uint32_t decode_data = 0;
-    uint8_t decode_count_bit = 0;
+    // DC blocker on the AM envelope.
+    float dc_x1 = 0.0f;
+    float dc_y1 = 0.0f;
+
+    // MSK demod state.
+    std::array<std::complex<float>, FLEN> inb{};
+    int inb_idx = 0;
+    std::complex<float> nco{1.0f, 0.0f};  // running carrier phasor
+    std::complex<float> nco_step{1.0f, 0.0f};
+    float base_s = 0.0f;  // 2*pi*CARRIER_HZ/INTRATE
+    float MskClk = 0.0f;
+    float MskDf = 0.0f;
+    float MskLvlSum = 0.0f;
+    int MskS = 0;
+    int renorm = 0;
+
+    // Byte framing state.
+    uint8_t outbits = 0;
+    int nbits = 8;
+    Acarsstate curr_state = WSYN;
+    int parity_errors = 0;
     ACARSPacketMessage message{};
-    uint8_t parity_errors = 0;
+
+    void build_matched_filter();
+    void update_nco_step();
+    void consume_sample(float in);
+    void put_bit(bool bit);
+    void process_byte(uint8_t r);
+    void reset_acars();
+    void push_frame();
 
     /* NB: Threads should be the last members in the class definition. */
     BasebandThread baseband_thread{
