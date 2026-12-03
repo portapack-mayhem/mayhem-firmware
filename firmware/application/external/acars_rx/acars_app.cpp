@@ -421,11 +421,13 @@ void ACARSAppView::on_packet(const ACARSPacketMessage* packet) {
         return;
 
     if (decoded.crc_ok) {
-        // A clean frame: it builds the list and its messages.
+        // A clean frame builds the list and always gets a message entry, so the detail and
+        // message views are never empty for an aircraft that is in the list. Link-test and
+        // acknowledgement frames (label _@, Q0, ...) carry no text but still count; their
+        // header line alone (e.g. "OK > _@") is meaningful.
         packet_counter++;
         update_entry(decoded);
-        if (!decoded.txt.empty())
-            add_message(decoded);
+        add_message(decoded);
     } else if (!decoded.txt.empty() && ::find(recent_, decoded.reg) != recent_.end()) {
         // A bad-CRC frame never creates an aircraft (its fields are untrusted); only attach
         // it, in red, to one we already decoded cleanly.

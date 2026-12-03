@@ -241,7 +241,7 @@ class ACARSAppView : public View {
         {0, 1 * 16, 14 * 8, 1 * 16},
         ""};
     Button button_config{
-        {UI_POS_X_RIGHT(8), 1 * 16, 6 * 8, 1 * 16},
+        {UI_POS_X_RIGHT(9), 1 * 16, 6 * 8, 1 * 16},
         "Config"};
     AudioVolumeField field_volume{
         {screen_width - 2 * 8, 1 * 16}};
