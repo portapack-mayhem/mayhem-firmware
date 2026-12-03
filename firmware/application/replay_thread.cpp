@@ -146,7 +146,8 @@ uint32_t ReplayThread::run() {
                 return READ_ERROR;
             } else {
                 if (read_result.value() == 0) {
-                    exchange.put_app(buffer);
+                    buffer->set_size(0);
+                    exchange.put(buffer);
                     // Wait for all queued buffers to be consumed by baseband and drained through DMA.
                     while (config.fifo_buffers_empty->len() < config.buffer_count) {
                         if (chThdShouldTerminate()) return TERMINATED;
