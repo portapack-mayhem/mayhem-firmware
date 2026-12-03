@@ -85,9 +85,12 @@ AcarsDecoded acars_decode(const std::string& raw, uint8_t crc0, uint8_t crc1) {
     // number and 6-byte flight id before the text; an uplink does not.
     const size_t n = t.size();
     result.reg = t.substr(1, 7);
-    // Registration is dot-padded on the wire; drop the padding.
-    while (!result.reg.empty() && (result.reg.back() == '.' || result.reg.back() == ' '))
-        result.reg.pop_back();
+    // The registration is right-justified in a 7-char field, padded with dots (and
+    // sometimes spaces) on the left; drop the padding on both ends. A tail number holds
+    // no internal dot or space, so trimming the ends cannot touch the registration itself.
+    const size_t first = result.reg.find_first_not_of(". ");
+    const size_t last = result.reg.find_last_not_of(". ");
+    result.reg = (first == std::string::npos) ? std::string{} : result.reg.substr(first, last - first + 1);
     result.label = t.substr(9, 2);
     result.block_id = t[11];
 
@@ -373,8 +376,18 @@ void ACARSAppView::refresh_ui() {
                                                   : Theme::getInstance()->bg_darkest;
     recent_view.set_style(style);
     detail_view.set_style(style);
-    text_status.set("Msgs " + to_string_dec_uint(packet_counter) + (acars_settings_.enable_log ? "  LOG" : ""));
+    update_status();
     set_dirty();
+}
+
+// The status row: good-CRC frame count, failed-CRC count when any, and the log indicator.
+void ACARSAppView::update_status() {
+    std::string s = "Msgs " + to_string_dec_uint(packet_counter);
+    if (error_counter)
+        s += " Err " + to_string_dec_uint(error_counter);
+    if (acars_settings_.enable_log)
+        s += " LOG";
+    text_status.set(s);
 }
 
 void ACARSAppView::show_list() {
@@ -416,9 +429,16 @@ void ACARSAppView::on_packet(const ACARSPacketMessage* packet) {
     std::string raw{packet->message, packet->message + packet->msg_len};
     AcarsDecoded decoded = acars_decode(raw, packet->crc[0], packet->crc[1]);
 
+    // Count every frame whose CRC was actually checked and failed, so the status row shows
+    // reception quality even when no bad frame is attached to an aircraft below.
+    if (raw.size() >= kAcarsHeaderLen && !decoded.crc_ok)
+        error_counter++;
+
     // A frame without a registration cannot be placed in the list; drop it.
-    if (decoded.reg.empty())
+    if (decoded.reg.empty()) {
+        update_status();
         return;
+    }
 
     if (decoded.crc_ok) {
         // A clean frame builds the list and always gets a message entry, so the detail and
@@ -434,7 +454,7 @@ void ACARSAppView::on_packet(const ACARSPacketMessage* packet) {
         add_message(decoded);
     }
 
-    text_status.set("Msgs " + to_string_dec_uint(packet_counter) + (acars_settings_.enable_log ? "  LOG" : ""));
+    update_status();
 
     if (logger && acars_settings_.enable_log)
         logger->log_str(to_string_datetime(rtc_time::now(), YMDHMS) + " " +

@@ -220,7 +220,8 @@ class ACARSAppView : public View {
             {"small_font"sv, &acars_settings_.small_font},
         }};
 
-    uint32_t packet_counter{0};
+    uint32_t packet_counter{0};  // frames decoded with a good CRC
+    uint32_t error_counter{0};   // frames received but failed the CRC
 
     RFAmpField field_rf_amp{
         {13 * 8, UI_POS_Y(0)}};
@@ -238,7 +239,7 @@ class ACARSAppView : public View {
         nav_};
     // Row 1: messages decoded and what Config has switched on, and the Config button.
     Text text_status{
-        {0, 1 * 16, 14 * 8, 1 * 16},
+        {0, 1 * 16, 20 * 8, 1 * 16},
         ""};
     Button button_config{
         {UI_POS_X_RIGHT(9), 1 * 16, 6 * 8, 1 * 16},
@@ -261,6 +262,7 @@ class ACARSAppView : public View {
     std::unique_ptr<ACARSLogger> logger{};
 
     void on_packet(const ACARSPacketMessage* packet);
+    void update_status();
     void refresh_ui();
     void update_entry(const AcarsDecoded& decoded);
     void add_message(const AcarsDecoded& decoded);
