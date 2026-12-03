@@ -107,7 +107,7 @@ DAB_FFT_INLINE uint32_t twiddle_q0(size_t idx) {
 
 #ifdef PRALINE
 /* W^idx = exp(-j*2*pi*idx/2048) packed as (im<<16)|re from kFftCos[130]. */
-DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
+static uint32_t twiddle_value(size_t idx) {
     const size_t q = idx & (kFftSize / 4 - 1);
     const int16_t c = fft_cos_q15(q);
     const int16_t s = static_cast<int16_t>(-fft_cos_q15(kFftSize / 4 - q));
@@ -132,6 +132,25 @@ DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
     }
     return static_cast<uint32_t>(static_cast<uint16_t>(re)) |
            (static_cast<uint32_t>(static_cast<uint16_t>(im)) << 16);
+}
+
+/* Precomputed W^idx, packed. The radix-4 passes ask for ~1000 twiddles a
+ * transform; computing them on the fly (two interpolations and a quadrant
+ * branch each) is about a third of the FFT. The table trades 8 KB of RAM,
+ * built once, for a single load. Pro only; the HackRF One keeps the on-the-fly
+ * path (no room, and it caps at two-symbol subchannels anyway). */
+alignas(4) static uint32_t g_twiddle[kFftSize];
+static bool g_twiddle_ready = false;
+static void ensure_twiddle_table() {
+    if (g_twiddle_ready)
+        return;
+    for (size_t i = 0; i < kFftSize; i++)
+        g_twiddle[i] = twiddle_value(i);
+    g_twiddle_ready = true;
+}
+
+DAB_FFT_INLINE uint32_t twiddle(size_t idx) {
+    return g_twiddle[idx & (kFftSize - 1)];
 }
 #endif
 #else
@@ -410,6 +429,9 @@ static void fft2048_step(FftComplex* data, uint8_t step) {
 }
 
 void fft2048_begin(FftProgress& progress, FftComplex* data) {
+#if defined(DAB_FFT_PACKED) && defined(PRALINE)
+    ensure_twiddle_table();
+#endif
     progress.data = data;
     progress.step = (data == nullptr) ? kFftSteps : 0;
 }
@@ -1126,6 +1148,28 @@ void dqpsk_demap(const Iq16* previous, const Iq16* current, size_t count, int8_t
     }
 }
 
+#ifdef PRALINE
+/* The order demap_from_fft reads the carriers in: the EN 300 401 frequency
+ * interleaving, precomputed once. The on-the-fly generator steps over ~512
+ * skipped bins every symbol; the table is a straight 1536-entry walk. Pro only
+ * (3 KB RAM); the HackRF One keeps the generator. */
+alignas(4) static uint16_t g_demap_perm[kCarriers];
+static bool g_demap_perm_ready = false;
+static void ensure_demap_perm() {
+    if (g_demap_perm_ready)
+        return;
+    uint32_t pi = 0;
+    size_t k = 0;
+    for (size_t i = 0; i < kFftSize && k < kCarriers; ++i) {
+        pi = (13u * pi + 511u) & (kFftSize - 1);
+        if (pi < 256u || pi > 1792u || pi == 1024u)
+            continue;
+        g_demap_perm[k++] = static_cast<uint16_t>(pi);
+    }
+    g_demap_perm_ready = true;
+}
+#endif
+
 void demap_from_fft(const FftComplex* fft,
                     size_t bin_base,
                     Iq8* carriers,
@@ -1137,6 +1181,9 @@ void demap_from_fft(const FftComplex* fft,
                     uint32_t* r4_count) {
     if (fft == nullptr || carriers == nullptr || mean_mag_io == nullptr)
         return;
+#ifdef PRALINE
+    ensure_demap_perm();
+#endif
 
     /* Find peak active-carrier component so the stored Iq8 reference uses the
      * full 8-bit dynamic range (~40 dB SQNR, far above the 3-bit Viterbi input). */
@@ -1184,6 +1231,59 @@ void demap_from_fft(const FftComplex* fft,
     uint32_t acc_n = want_r4 ? *r4_count : 0;
 
     int32_t cur_mag_total = 0;
+#ifdef PRALINE
+    /* Table-driven: the permutation and the ~512 skipped bins are precomputed,
+     * so this is a straight walk over the 1536 active carriers. */
+    for (size_t k = 0; k < kCarriers; ++k) {
+        const uint32_t pi = g_demap_perm[k];
+
+        const FftComplex& c = fft[(pi + bin_base) & (kFftSize - 1)];
+        const int32_t ci = c.re;
+        const int32_t cq = c.im;
+
+        if ((k & 3u) == 0u)
+            cur_mag_total += magnitude(ci, cq);
+
+        if (chained) {
+            const int32_t pi_ = carriers[k].i;
+            const int32_t pq = carriers[k].q;
+            const int32_t real = ci * pi_ + cq * pq;
+            const int32_t imag = cq * pi_ - ci * pq;
+
+            if (want_r4) {
+                const float re = static_cast<float>(real);
+                const float im = static_cast<float>(imag);
+                const float m2 = re * re + im * im;
+                if (m2 > 0.0f) {
+                    const float z2re = re * re - im * im;
+                    const float z2im = 2.0f * re * im;
+                    const float inv = 1.0f / (m2 * m2);
+                    acc_re += (z2re * z2re - z2im * z2im) * inv;
+                    acc_im += (2.0f * z2re * z2im) * inv;
+                    ++acc_n;
+                }
+            }
+
+            if (scale_q > 0) {
+                const int32_t mag = magnitude(pi_, pq);
+                if (mag == 0) {
+                    soft_out[k] = 0;
+                    soft_out[k + kCarriers] = 0;
+                } else {
+                    const int32_t rs = ((real / mag) * scale_q) >> kScaleShift;
+                    const int32_t is = ((imag / mag) * scale_q) >> kScaleShift;
+                    soft_out[k] = static_cast<int8_t>(clamp127_neg(rs));
+                    soft_out[k + kCarriers] = static_cast<int8_t>(clamp127_neg(is));
+                }
+            }
+        }
+
+        carriers[k] = Iq8{
+            static_cast<int8_t>((ci + round) >> cur_shift),
+            static_cast<int8_t>((cq + round) >> cur_shift),
+        };
+    }
+#else
     uint32_t pi = 0;
     size_t k = 0;
     /* Generate the EN 300 401 frequency-interleaving permutation on the fly:
@@ -1240,6 +1340,7 @@ void demap_from_fft(const FftComplex* fft,
         };
         ++k;
     }
+#endif
 
     if (want_r4) {
         *r4_re = acc_re;
