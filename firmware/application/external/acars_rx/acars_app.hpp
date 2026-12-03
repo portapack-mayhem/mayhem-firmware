@@ -107,7 +107,7 @@ class AcarsSettingsView : public View {
 // ACARS frames carry no ICAO address, so the registration is the identity.
 struct AcarsRecent {
     using Key = std::string;
-    static const Key invalid_key;
+    static constexpr const char* invalid_key = "\x01";
     static constexpr size_t MAX_ENTRIES = 32;
 
     std::string reg{};     // registration = key

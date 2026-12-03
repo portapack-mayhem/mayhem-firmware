@@ -152,8 +152,6 @@ Style tinted(const Style& s, const Color& c) {
 
 }  // namespace
 
-const AcarsRecent::Key AcarsRecent::invalid_key{"\x01"};
-
 void AcarsRecent::update(const AcarsDecoded& d) {
     count++;
     last_seen = rtc_time::now();
