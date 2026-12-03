@@ -126,8 +126,8 @@ void AudioTXProcessor::audio_config(const AudioTXConfigMessage& message) {
     tone_gen.configure(message.tone_key_delta, message.tone_key_mix_weight);
     progress_interval_samples = message.divider;
     resample_acc = 0;
-    audio_sample = 0;
     bytes_per_sample = message.bits_per_sample / 8;
+    audio_sample = (bytes_per_sample == 1) ? 0x80 : 0;
     audio_output.configure(false);
 
     tone_key_enabled = (message.tone_key_delta != 0);
