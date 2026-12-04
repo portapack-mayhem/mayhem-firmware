@@ -452,6 +452,9 @@ set(EXTCPPSRC
 	external/dab_rx/ui_dab.cpp
 	external/dab_rx/dab_si.cpp
 	external/dab_rx/dab_pad.cpp
+	external/dab_rx/dab_sls.cpp
+	external/dab_rx/ui_dab_slide.cpp
+	external/dab_rx/tjpgd.cpp
 	${COMMON}/dab/dab_common.cpp
 )
 
@@ -565,9 +568,14 @@ set(EXTAPPLIST
 )
 
 
-# On non-PRALINE targets, PAD/DLS is omitted to fit the 40 KB m4_code bank.
+# On non-PRALINE targets, PAD (DLS and the slideshow) is omitted to fit the
+# 40 KB m4_code bank.
 if(NOT BOARD STREQUAL "PRALINE")
-	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
+	list(REMOVE_ITEM EXTCPPSRC
+		external/dab_rx/dab_pad.cpp
+		external/dab_rx/dab_sls.cpp
+		external/dab_rx/ui_dab_slide.cpp
+		external/dab_rx/tjpgd.cpp)
 endif()
 
 # External apps are linked into application.elf and sorted into their own regions by

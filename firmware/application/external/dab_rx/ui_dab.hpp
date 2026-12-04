@@ -41,6 +41,8 @@
 #include "dab_si.hpp"
 #ifdef PRALINE
 #include "dab_pad.hpp"
+#include "dab_sls.hpp"
+#include "ui_dab_slide.hpp"
 #endif
 
 #include <cstdint>
@@ -92,9 +94,11 @@ class DabView : public View {
     void retry_if_silent(uint16_t msc_state, uint8_t units_decoded);
 
 #ifdef PRALINE
-    /* MOT slideshow groups are not taken: reassembly needs 32 KB of the M0's
-     * 64 KB RAM, and this view cannot draw the image anyway. */
     void on_dls_group(const uint8_t* data, size_t length) override;
+    /* Slideshow: assembled on the SD card, no whole slide in RAM. */
+    void on_mot_group(const uint8_t* data, size_t length) override;
+    void follow_slides(uint32_t sid);
+    void show_list(bool shown);
 #endif
 
     NavigationView& nav_;
@@ -117,6 +121,10 @@ class DabView : public View {
     std::string block_name_{"11C"};
     /* The last station engaged, started again once a tuned block lists it. */
     uint32_t station_sid_{0};
+#ifdef PRALINE
+    /* The station list, or the station's slide in its place. */
+    bool list_shown_{true};
+#endif
 
     app_settings::SettingsManager settings_{
         "rx_dab",
@@ -124,6 +132,9 @@ class DabView : public View {
         {
             {"block"sv, &block_name_},
             {"station"sv, &station_sid_},
+#ifdef PRALINE
+            {"list"sv, &list_shown_},
+#endif
         }};
 
     dab::FigParser parser_{};
@@ -131,6 +142,8 @@ class DabView : public View {
 #ifdef PRALINE
     dab::XpadParser xpad_{};
     dab::DlsAssembler dls_{};
+    dab::MotAssembler mot_{};
+    SlideFileStore slide_store_{};
 #endif
 
     uint8_t fib_error_rate_{0};
@@ -254,9 +267,24 @@ class DabView : public View {
         19,
         {}};
 
+#ifdef PRALINE
+    /* 19 columns: the longest line is 18. A small checkbox draws its label
+     * 2 px past the width it claims, so List sits a column in from the edge. */
+    Text text_quality{
+        {UI_POS_X(4), UI_POS_Y(3), UI_POS_WIDTH_REMAINING(11), 16},
+        "-"};
+
+    /* Unticked, the station's slide replaces the list. */
+    Checkbox check_list{
+        {UI_POS_X_RIGHT(7), UI_POS_Y(3)},
+        4,
+        "List",
+        true};
+#else
     Text text_quality{
         {UI_POS_X(4), UI_POS_Y(3), UI_POS_WIDTH_REMAINING(4), 16},
         "-"};
+#endif
 
     /* Station text (DLS) and status messages; see render_message(). */
     Text text_dls{
@@ -265,6 +293,11 @@ class DabView : public View {
 
     /* Default-constructed, placed by the constructor: rows 5 to 16. */
     std::array<Text, kServiceRows> service_rows_{};
+
+#ifdef PRALINE
+    /* Over the station rows when List is unticked. */
+    SlideView slide_view_{{UI_POS_X(0), UI_POS_Y(5), UI_POS_WIDTH_REMAINING(0), static_cast<int>(kServiceRows) * 16}};
+#endif
 
     MessageHandlerRegistration message_handler_fib{
         Message::ID::DabFib,

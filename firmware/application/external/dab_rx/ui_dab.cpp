@@ -116,6 +116,15 @@ DabView::DabView(NavigationView& nav)
         add_child(&service_rows_[row]);
     }
 
+#ifdef PRALINE
+    add_children({&check_list, &slide_view_});
+    slide_view_.hidden(true);
+    check_list.on_select = [this](Checkbox&, bool shown) {
+        this->show_list(shown);
+    };
+    check_list.set_value(list_shown_);
+#endif
+
     /* A value indexes Band III then L-Band end to end, as tune_block() decodes it.
      * Whole option_t values: emplace_back(const char*, int) would instantiate a
      * template the firmware lacks, and the linker places it there, not in the app. */
@@ -300,6 +309,7 @@ void DabView::stop_audio() {
 #ifdef PRALINE
     xpad_.reset();
     dls_.reset();
+    follow_slides(0);
 #endif
     set_message("");
     baseband::set_dab_subchannel(0, 0, 0, false, false);
@@ -381,6 +391,7 @@ void DabView::select_service(size_t index) {
 #ifdef PRALINE
     xpad_.reset();
     dls_.reset();
+    follow_slides(service.sid);
 #endif
     set_message("");
 
@@ -412,6 +423,9 @@ void DabView::release_target() {
 #ifdef PRALINE
     xpad_.reset();
     dls_.reset();
+    /* The slide on show stays; a half-assembled one is dropped. */
+    mot_.reset();
+    slide_store_.set_station(selected_sid_);
 #endif
     set_message("signal lost, retrying");
     baseband::set_dab_subchannel(0, 0, 0, false, false);
@@ -453,6 +467,24 @@ void DabView::on_dls_group(const uint8_t* data, size_t length) {
     if (dls_.push_segment(data, length) && dls_.take_new_text()) {
         set_message(dls_.text());
     }
+}
+
+void DabView::on_mot_group(const uint8_t* data, size_t length) {
+    slide_view_.on_slide(mot_.push_group(data, length, slide_store_));
+}
+
+/* A new station's slides: its saved one at once, the rest as they arrive. */
+void DabView::follow_slides(uint32_t sid) {
+    mot_.reset();
+    slide_store_.set_station(sid);
+    slide_view_.set_station(sid);
+}
+
+void DabView::show_list(bool shown) {
+    list_shown_ = shown;
+    slide_view_.hidden(shown);
+    for (auto& row : service_rows_)
+        row.hidden(!shown);
 }
 #endif
 
