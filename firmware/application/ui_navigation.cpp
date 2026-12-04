@@ -25,6 +25,7 @@
 #include "ui_navigation.hpp"
 
 #include "event_m0.hpp"
+#include "i18n.hpp"
 #include "portapack_persistent_memory.hpp"
 #include "lcd_tuning_file.hpp"
 #include "portapack_shared_memory.hpp"
@@ -543,7 +544,7 @@ void SystemStatusView::set_title(const std::string new_value) {
     } else {
         // Limit length of title string to prevent partial characters if too many StatusView icons
         size_t max_len = (status_icons.parent_rect().left() - title.parent_rect().left()) / 8;
-        title.set(truncate(new_value, max_len));
+        title.set(truncate(i18n::tr(new_value), max_len));
     }
 }
 
@@ -1311,7 +1312,7 @@ ModalMessageView::ModalMessageView(
     std::function<void(bool)> on_choice,
     bool compact)
     : title_{title},
-      message_{message},
+      message_{i18n::tr(message)},
       type_{type},
       on_choice_{on_choice},
       compact{compact} {

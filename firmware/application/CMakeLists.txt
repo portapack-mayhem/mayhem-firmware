@@ -220,6 +220,7 @@ set(CPPSRC
 	file_reader.cpp
 	file.cpp
 	file_path.cpp
+	i18n.cpp
 	freqman_db.cpp
 	freqman.cpp
 	io_convert.cpp

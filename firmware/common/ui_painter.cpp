@@ -25,6 +25,7 @@
 #include "ui_widget.hpp"
 
 #include "portapack.hpp"
+#include "i18n.hpp"
 using namespace portapack;
 
 namespace ui {
@@ -58,7 +59,14 @@ int Painter::draw_string(
     size_t width = 0;
     Color pen = foreground;
 
-    for (auto c : text) {
+    // Catches text that never went through a widget: custom paint(), modal
+    // lines, OptionsField values. Untranslated text is rejected in RAM.
+    std::string translated;
+    if (i18n::lookup(text, translated))
+        text = translated;
+
+    for (size_t i = 0; i < text.size(); i++) {
+        const auto c = text[i];
         if (escape) {
             if (c < std::size(term_colors))
                 pen = term_colors[(uint8_t)c];
@@ -68,6 +76,19 @@ int Painter::draw_string(
         } else {
             if (c == '\x1B') {
                 escape = true;
+            } else if (i18n::is_lead(c) && i + 1 < text.size() && i18n::active()) {
+                // Language pack glyph: 2 bytes, 2 cells wide. Unknown codes draw as 2 blank cells.
+                const auto pixels = i18n::glyph_pixels(c, text[++i], font.char_width());
+                const Dim w = font.char_width() * 2;
+                if (pixels) {
+                    display.draw_glyph(p, Glyph{w, font.line_height(), pixels}, pen, background);
+                } else {
+                    const auto blank = font.glyph(' ');
+                    display.draw_glyph(p, blank, pen, background);
+                    display.draw_glyph(p + blank.advance(), blank, pen, background);
+                }
+                p += {w, 0};
+                width += w;
             } else {
                 const auto glyph = font.glyph(c);
                 display.draw_glyph(p, glyph, pen, background);

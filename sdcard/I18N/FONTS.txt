@@ -1,0 +1,8 @@
+Glyphs in the *.ppl language packs are derived from:
+
+- PortaPack's own 8x16 and 5x8 fonts (Latin, including composed accents).
+- Fusion Pixel Font, https://github.com/TakWolf/fusion-pixel-font
+  Copyright (c) 2022, TakWolf. SIL Open Font License 1.1 (see OFL.txt).
+  Used for Japanese and Korean.
+
+Rebuild with firmware/tools/i18n/make_packs.sh.

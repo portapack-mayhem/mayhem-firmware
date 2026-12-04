@@ -42,6 +42,7 @@ const std::filesystem::path remotes_dir = u"REMOTES";
 const std::filesystem::path repeat_rec_path = u"CAPTURES";
 const std::filesystem::path samples_dir = u"SAMPLES";
 const std::filesystem::path screenshots_dir = u"SCREENSHOTS";
+const std::filesystem::path i18n_dir = u"I18N";
 const std::filesystem::path settings_dir = u"SETTINGS";
 const std::filesystem::path spectrum_dir = u"SPECTRUM";
 const std::filesystem::path splash_dir = u"SPLASH";

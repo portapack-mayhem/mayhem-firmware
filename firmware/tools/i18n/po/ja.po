@@ -1,0 +1,3473 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+
+msgid "Receive"
+msgstr "受信"
+
+msgid "Transmit"
+msgstr "送信"
+
+msgid "Transceiver"
+msgstr "送受信"
+
+msgid "Capture"
+msgstr "記録"
+
+msgid "Replay"
+msgstr "再生"
+
+msgid "Looking Glass"
+msgstr "スペクトル"
+
+msgid "Recon"
+msgstr "スキャナ"
+
+msgid "Utilities"
+msgstr "ツール"
+
+msgid "Games"
+msgstr "ゲーム"
+
+msgid "Settings"
+msgstr "設定"
+
+msgid "Debug"
+msgstr "デバッグ"
+
+msgid "Audio"
+msgstr "音声"
+
+msgid "Search"
+msgstr "探索"
+
+msgid "Weather"
+msgstr "気象"
+
+msgid "Mic"
+msgstr "マイク"
+
+msgid "Notepad"
+msgstr "メモ帳"
+
+msgid "File Manager"
+msgstr "ファイル管理"
+
+msgid "Freq. Manager"
+msgstr "周波数管理"
+
+msgid "BLE Rx"
+msgstr "BLE受信"
+
+msgid "BLE Tx"
+msgstr "BLE送信"
+
+msgid "Radiosnde"
+msgstr "ゾンデ"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Error"
+msgstr "異常"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "Start"
+msgstr "開始"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Scan"
+msgstr "走査"
+
+msgid "Clear"
+msgstr "消去"
+
+msgid "Ready"
+msgstr "待機"
+
+msgid "Loop"
+msgstr "繰返"
+
+msgid "Pause"
+msgstr "休止"
+
+msgid "Resume"
+msgstr "再開"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Lock"
+msgstr "施錠"
+
+msgid "Unlock"
+msgstr "解錠"
+
+msgid "Browse"
+msgstr "参照"
+
+msgid "Open File"
+msgstr "開く"
+
+msgid "Save File"
+msgstr "保存"
+
+msgid "Send"
+msgstr "送信"
+
+msgid "App Settings"
+msgstr "アプリ設定"
+
+msgid "Calibration"
+msgstr "校正"
+
+msgid "TouchThreshold"
+msgstr "タッチ感度"
+
+msgid "Config Mode"
+msgstr "設定モード"
+
+msgid "Converter"
+msgstr "変換器"
+
+msgid "Date/Time"
+msgstr "日付/時刻"
+
+msgid "Encoder Dial"
+msgstr "エンコーダ"
+
+msgid "Button Speed"
+msgstr "ボタン速度"
+
+msgid "Freq. Correct"
+msgstr "周波数補正"
+
+msgid "Freq Correct"
+msgstr "周波数補正"
+
+msgid "P.Memory Mgmt"
+msgstr "メモリ管理"
+
+msgid "P.Mem Mgmt"
+msgstr "メモリ管理"
+
+msgid "Radio"
+msgstr "無線"
+
+msgid "TX Limit"
+msgstr "送信制限"
+
+msgid "SD Card"
+msgstr "SDカード"
+
+msgid "User Interface"
+msgstr "UI設定"
+
+msgid "Display"
+msgstr "表示"
+
+msgid "Menu Color"
+msgstr "メニュー色"
+
+msgid "Theme"
+msgstr "テーマ"
+
+msgid "Splash settings"
+msgstr "起動画面"
+
+msgid "Splash"
+msgstr "起動"
+
+msgid "Battery"
+msgstr "電池"
+
+msgid "Touch S"
+msgstr "タッチ"
+
+msgid "Language"
+msgstr "言語"
+
+msgid "Select a theme."
+msgstr "テーマを選択"
+
+msgid "Select a language."
+msgstr "言語を選択"
+
+msgid "Restart PP to fully apply!"
+msgstr "再起動で完全に反映"
+
+msgid "Set Menu color too"
+msgstr "メニュー色も設定"
+
+msgid "English"
+msgstr "English"
+
+msgid "Packets Left:"
+msgstr "残パケット数:"
+
+msgid "BLE Comm"
+msgstr "BLE通信"
+
+msgid "Hits"
+msgstr "件数"
+
+msgid "UNKNOWN"
+msgstr "不明"
+
+msgid "File read error."
+msgstr "読込エラー"
+
+msgid " Len:"
+msgstr " 長:"
+
+msgid " Data:"
+msgstr " 値:"
+
+msgid "List filename is empty !"
+msgstr "リスト名が空です!"
+
+msgid "Entry filename is empty !"
+msgstr "エントリ名が空です!"
+
+msgid "Couldn't save list !"
+msgstr "リスト保存失敗!"
+
+msgid "Couldn't save entry !"
+msgstr "エントリ保存失敗!"
+
+msgid "Mac Address:"
+msgstr "MACアドレス:"
+
+msgid "PDU Type:"
+msgstr "PDU種別:"
+
+msgid "Vendor:"
+msgstr "製造元:"
+
+msgid "Len"
+msgstr "長"
+
+msgid "Type"
+msgstr "種別"
+
+msgid "Value"
+msgstr "値"
+
+msgid "Sort:"
+msgstr "並替:"
+
+msgid "Time"
+msgstr "時刻"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Info"
+msgstr "情報"
+
+msgid "Filter:"
+msgstr "絞込:"
+
+msgid "Data"
+msgstr "値"
+
+msgid "Data:"
+msgstr "値:"
+
+msgid "Vendor"
+msgstr "製造元"
+
+msgid "Channel"
+msgstr "CH"
+
+msgid "USB Log"
+msgstr "USBログ"
+
+msgid "Unique"
+msgstr "固有"
+
+msgid "Duplicate"
+msgstr "重複"
+
+msgid "Find"
+msgstr "検出"
+
+msgid "Found:"
+msgstr "発見:"
+
+msgid "Export CSV"
+msgstr "CSV出力"
+
+msgid "List:"
+msgstr "一覧:"
+
+msgid "Open file"
+msgstr "開く"
+
+msgid "Speed:"
+msgstr "速度:"
+
+msgid "All"
+msgstr "全"
+
+msgid "Marked Data:"
+msgstr "印データ:"
+
+msgid "Ascend"
+msgstr "昇順"
+
+msgid "Descend"
+msgstr "降順"
+
+msgid "Random"
+msgstr "乱数"
+
+msgid "Packet Index:"
+msgstr "パケット番号:"
+
+msgid "Repeat Count:"
+msgstr "繰返回数:"
+
+msgid "Packet Data:"
+msgstr "パケット値:"
+
+msgid "Clear Marked"
+msgstr "印消去"
+
+msgid "Save Packet"
+msgstr "保存"
+
+msgid "Switch to Rx"
+msgstr "Rx切替"
+
+msgid "Trim"
+msgstr "切取"
+
+msgid "Rate:"
+msgstr "率:"
+
+msgid "Format:"
+msgstr "形式:"
+
+msgid "Filter Last"
+msgstr "直前絞込"
+
+msgid "Ignore Last"
+msgstr "直前無視"
+
+msgid "Keep Last"
+msgstr "直前保持"
+
+msgid " Too many decode errors."
+msgstr " 復号エラー過多"
+
+msgid " Ignored: "
+msgstr " 無視: "
+
+msgid "POCSAG Config"
+msgstr "POCSAG設定"
+
+msgid "Baud:"
+msgstr "ボー:"
+
+msgid "Filter Mode:"
+msgstr "絞込方式:"
+
+msgid "Filter Addr:"
+msgstr "絞込宛先:"
+
+msgid "Enable Log"
+msgstr "ログ有効"
+
+msgid "Log Raw Data"
+msgstr "RAWログ"
+
+msgid "Use Small Font"
+msgstr "小フォント"
+
+msgid "Hide Bad Data"
+msgstr "不良非表示"
+
+msgid "Hide Addr Only"
+msgstr "宛先のみ非表示"
+
+msgid "Detect Numeric"
+msgstr "数値検出"
+
+msgid "Drop"
+msgstr "除外"
+
+msgid "Keep"
+msgstr "保持"
+
+msgid "Config"
+msgstr "設定"
+
+msgid "About"
+msgstr "概要"
+
+msgid "SoC improves after each cycles"
+msgstr "SoCは毎回改善"
+
+msgid "Voltage"
+msgstr "電圧"
+
+msgid "Needs config."
+msgstr "未設定"
+
+msgid "Charging"
+msgstr "充電中"
+
+msgid "Full"
+msgstr "満"
+
+msgid "Holding"
+msgstr "保持中"
+
+msgid "Discharging"
+msgstr "放電中"
+
+msgid "Back"
+msgstr "戻る"
+
+msgid "Percent:"
+msgstr "割合:"
+
+msgid "Voltage:"
+msgstr "電圧:"
+
+msgid "Method:"
+msgstr "方式:"
+
+msgid "Capacity:"
+msgstr "容量:"
+
+msgid "Current:"
+msgstr "電流:"
+
+msgid "Charge:"
+msgstr "充電:"
+
+msgid "Change settings:"
+msgstr "設定変更:"
+
+msgid "BTLE RX"
+msgstr "BTLE受"
+
+msgid "Modem setup"
+msgstr "モデム設定"
+
+msgid "Performance"
+msgstr "性能"
+
+msgid "Uptime:"
+msgstr "稼働:"
+
+msgid "Radio Settings"
+msgstr "無線設定"
+
+msgid "Length:"
+msgstr "長さ:"
+
+msgid "Bit length:"
+msgstr "ビット長:"
+
+msgid "Type:"
+msgstr "種別:"
+
+msgid "Repeat:"
+msgstr "繰返:"
+
+msgid "Step:"
+msgstr "間隔:"
+
+msgid "Symbols:"
+msgstr "記号:"
+
+msgid "Waveform:"
+msgstr "波形:"
+
+msgid " (Settings)"
+msgstr " (設定)"
+
+msgid "No module connected"
+msgstr "モジュール未接続"
+
+msgid "Module found"
+msgstr "モジュール有"
+
+msgid "Module: "
+msgstr "機種: "
+
+msgid "Version: "
+msgstr "版: "
+
+msgid "No# Apps: "
+msgstr "アプリ数: "
+
+msgid " (Utilities)"
+msgstr " (ツール)"
+
+msgid "Ext Module"
+msgstr "拡張機器"
+
+msgid "Partner File"
+msgstr "連動ファイル"
+
+msgid "(sd root)"
+msgstr "(SD直下)"
+
+msgid "NO SD CARD!"
+msgstr "SD無し!"
+
+msgid "EMPTY SD CARD!"
+msgstr "SDカード空!"
+
+msgid "Install"
+msgstr "導入"
+
+msgid "Rename"
+msgstr "改名"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Delete "
+msgstr "削除 "
+
+msgid "\nAre you sure?"
+msgstr "\n本当に実行?"
+
+msgid "Clean"
+msgstr "整理"
+
+msgid "Paste Failed"
+msgstr "貼付失敗"
+
+msgid "Too many files!"
+msgstr "ファイル過多!"
+
+msgid "Created "
+msgstr "作成 "
+
+msgid "Modified "
+msgstr "変更 "
+
+msgid "Cut"
+msgstr "切"
+
+msgid "Can't cut that."
+msgstr "切取不可"
+
+msgid "Copy"
+msgstr "複製"
+
+msgid "Can't copy that."
+msgstr "複製不可"
+
+msgid "Paste"
+msgstr "貼付"
+
+msgid "Open in Notepad"
+msgstr "メモ帳で開く"
+
+msgid "Can't open that in Notepad."
+msgstr "メモ帳で開けません"
+
+msgid "Timestamp Rename"
+msgstr "日時で改名"
+
+msgid "Can't rename that."
+msgstr "改名不可"
+
+msgid "Not a capture file."
+msgstr "記録ファイルでない"
+
+msgid "Can't load more.."
+msgstr "追加読込不可"
+
+msgid "Path:"
+msgstr "パス:"
+
+msgid "Exit"
+msgstr "終了"
+
+msgid "Filename:"
+msgstr "名称:"
+
+msgid "Edit Path"
+msgstr "パス編集"
+
+msgid "Edit Name"
+msgstr "名称編集"
+
+msgid "Fileman"
+msgstr "管理"
+
+msgid "Warning!"
+msgstr "警告!"
+
+msgid "Unpacking TAR file..."
+msgstr "TAR展開中..."
+
+msgid "BAD FIRMWARE FILE OR W/R ERR"
+msgstr "FW異常 R/W失敗"
+
+msgid "This will take 15-45 sec."
+msgstr "15～45秒かかります"
+
+msgid "Device will then restart."
+msgstr "この後再起動します"
+
+msgid "Select firmware to flash:"
+msgstr "書換ファイル選択:"
+
+msgid "File access error"
+msgstr "ファイル読込異常"
+
+msgid "Entry "
+msgstr "項目 "
+
+msgid "Valid"
+msgstr "有効"
+
+msgid "Description:"
+msgstr "説明:"
+
+msgid "Load freq"
+msgstr "読込"
+
+msgid "Freqman"
+msgstr "周波数"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "Description"
+msgstr "説明"
+
+msgid "Freqman Edit"
+msgstr "周波数編集"
+
+msgid "Edit Frequency Entry"
+msgstr "周波数項目編集"
+
+msgid "Entry Type :"
+msgstr "種別:"
+
+msgid "Frequency A:"
+msgstr "周波数A:"
+
+msgid "Frequency B:"
+msgstr "周波数B:"
+
+msgid "Modulation :"
+msgstr "変調:"
+
+msgid "Bandwidth  :"
+msgstr "帯域:"
+
+msgid "Step       :"
+msgstr "間隔:"
+
+msgid "Tone Freq  :"
+msgstr "トーン:"
+
+msgid "Single"
+msgstr "単一"
+
+msgid "Range"
+msgstr "範囲"
+
+msgid "Repeater"
+msgstr "中継"
+
+msgid "Save freq"
+msgstr "保存"
+
+msgid "Open a file first."
+msgstr "先にファイルを開く"
+
+msgid "Invalid trimming range."
+msgstr "範囲が無効"
+
+msgid "Trimming failed."
+msgstr "切取失敗"
+
+msgid "Capture File:"
+msgstr "記録ファイル:"
+
+msgid "Start  :"
+msgstr "開始:"
+
+msgid "End    :"
+msgstr "終点:"
+
+msgid "Samples:"
+msgstr "標本数:"
+
+msgid "Max Pwr:"
+msgstr "最大:"
+
+msgid "Cutoff :"
+msgstr "閾値:"
+
+msgid "Amplify:"
+msgstr "増幅:"
+
+msgid "Open File..."
+msgstr "開く..."
+
+msgid "Reading Capture..."
+msgstr "記録読込中..."
+
+msgid "Trimming Capture..."
+msgstr "記録切取中..."
+
+msgid "Manual"
+msgstr "手動"
+
+msgid "MIC-GAIN:"
+msgstr "MIC感度:"
+
+msgid "Boost"
+msgstr "増幅"
+
+msgid "VOX enable"
+msgstr "VOX有効"
+
+msgid "Roger beep"
+msgstr "応答音"
+
+msgid "Hear Mic"
+msgstr "マイク聴"
+
+msgid "RX audio"
+msgstr "RX音声"
+
+msgid "Microphone"
+msgstr "マイク"
+
+msgid "Baudrate:"
+msgstr "ボー:"
+
+msgid "Modem preset:"
+msgstr "プリセット:"
+
+msgid "Serial format:"
+msgstr "シリアル形式:"
+
+msgid "Save?"
+msgstr "保存?"
+
+msgid "Save changes?"
+msgstr "変更を保存?"
+
+msgid "Save Error"
+msgstr "保存異常"
+
+msgid "Could not save file\n"
+msgstr "保存失敗\n"
+
+msgid "Saved playlist\n"
+msgstr "再生リスト保存\n"
+
+msgid "Error opening file \n"
+msgstr "開けません\n"
+
+msgid "Can't open file to send."
+msgstr "送信用に開けません"
+
+msgid "Open playlist or add capture."
+msgstr "リストを開くか記録を追加"
+
+msgid "Replay read failed."
+msgstr "再生読込失敗"
+
+msgid "date & time"
+msgstr "日付と時刻"
+
+msgid "Text"
+msgstr "文字"
+
+msgid "Program type:"
+msgstr "番組種別:"
+
+msgid "Program ID:"
+msgstr "番組ID:"
+
+msgid "News"
+msgstr "報道"
+
+msgid "Affairs"
+msgstr "時事"
+
+msgid "Sport"
+msgstr "運動"
+
+msgid "Educate"
+msgstr "教育"
+
+msgid "Drama"
+msgstr "劇"
+
+msgid "Culture"
+msgstr "文化"
+
+msgid "Science"
+msgstr "科学"
+
+msgid "Varied"
+msgstr "多様"
+
+msgid "Classics"
+msgstr "古典"
+
+msgid "Other"
+msgstr "他"
+
+msgid "Finance"
+msgstr "金融"
+
+msgid "Children"
+msgstr "子供"
+
+msgid "Social"
+msgstr "社会"
+
+msgid "Religion"
+msgstr "宗教"
+
+msgid "PhoneIn"
+msgstr "電話"
+
+msgid "Travel"
+msgstr "旅行"
+
+msgid "Leisure"
+msgstr "行楽"
+
+msgid "National"
+msgstr "全国"
+
+msgid "Alarm"
+msgstr "警報"
+
+msgid "Local"
+msgstr "地方"
+
+msgid "Internat."
+msgstr "国際."
+
+msgid "Sup-regional"
+msgstr "準全国"
+
+msgid "Program Service Name"
+msgstr "番組名称"
+
+msgid "Music"
+msgstr "音楽"
+
+msgid "Traffic announcement"
+msgstr "交通情報"
+
+msgid "Text:"
+msgstr "文字:"
+
+msgid "Not yet implemented"
+msgstr "未実装"
+
+msgid "AUDIO"
+msgstr "音声"
+
+msgid "Can't open file to send for size"
+msgstr "サイズ確認用に開けません"
+
+msgid "Can't open file to send to thread"
+msgstr "スレッド用に開けません"
+
+msgid "TX DELAY: "
+msgstr "TX遅延: "
+
+msgid "...no description..."
+msgstr "...説明なし..."
+
+msgid "Frequency already exists"
+msgstr "周波数は既存"
+
+msgid "FREQ:"
+msgstr "周波:"
+
+msgid "<PAUSE>"
+msgstr "<休>"
+
+msgid "<RESUME>"
+msgstr "<再開>"
+
+msgid "<UNLOCK>"
+msgstr "<解錠>"
+
+msgid "<DELETE>"
+msgstr "<削除>"
+
+msgid "MANUAL"
+msgstr "手動"
+
+msgid "<REMOVE>"
+msgstr "<除去>"
+
+msgid "SCAN"
+msgstr "走査"
+
+msgid "...empty file..."
+msgstr "...空ファイル..."
+
+msgid "[LOOP]"
+msgstr "[繰返]"
+
+msgid "CONFIG"
+msgstr "設定"
+
+msgid "SEARCH"
+msgstr "探索"
+
+msgid "PAUSE"
+msgstr "休止"
+
+msgid "<STORE>"
+msgstr "<保存>"
+
+msgid "TX WARNING"
+msgstr "TX警告"
+
+msgid "LOAD ERROR"
+msgstr "読込異常"
+
+msgid "SAVE ERROR"
+msgstr "保存異常"
+
+msgid "clear output at start"
+msgstr "起動時に消去"
+
+msgid "load freq"
+msgstr "読込"
+
+msgid "load repeater"
+msgstr "中継読込"
+
+msgid "load range"
+msgstr "範囲読込"
+
+msgid "auto update m-ranges"
+msgstr "範囲自動更新"
+
+msgid "record locked periods"
+msgstr "捕捉期間記録"
+
+msgid "repeat,delete"
+msgstr "繰返,削除"
+
+msgid "repeat,keep  "
+msgstr "繰返,保持  "
+
+msgid "GAIN:"
+msgstr "利得:"
+
+msgid ", delay:"
+msgstr ", 遅延:"
+
+msgid "Recon setup"
+msgstr "Recon設定"
+
+msgid "Main"
+msgstr "主"
+
+msgid "More"
+msgstr "詳細"
+
+msgid "SAVE"
+msgstr "保存"
+
+msgid "select input file"
+msgstr "入力ファイル選択"
+
+msgid "select output file"
+msgstr "出力ファイル選択"
+
+msgid "autosave freqs"
+msgstr "周波数自動保存"
+
+msgid "autostart recon"
+msgstr "自動起動"
+
+msgid "Locked ! "
+msgstr "捕捉! "
+
+msgid "Out of range"
+msgstr "範囲外"
+
+msgid "Listening"
+msgstr "受信中"
+
+msgid "Duration"
+msgstr "時間"
+
+msgid "Snap to:"
+msgstr "整列:"
+
+msgid "OK, press save and reboot"
+msgstr "保存して再起動"
+
+msgid "Battery gauge re-init failed"
+msgstr "電池計再初期化失敗"
+
+msgid "Battery parameters reset"
+msgstr "電池パラメータ初期化"
+
+msgid "Error parameter reset"
+msgstr "パラメータ初期化異常"
+
+msgid "Battery Capacity"
+msgstr "電池容量"
+
+msgid "Defaults:\n"
+msgstr "既定値:\n"
+
+msgid "!! HIGH SPEED MODE ON !!"
+msgstr "!!高速モード中!!"
+
+msgid "Not Inserted"
+msgstr "未挿入"
+
+msgid "Inserted"
+msgstr "挿入済"
+
+msgid "Mounted"
+msgstr "接続済"
+
+msgid "Connect Error"
+msgstr "接続異常"
+
+msgid "Mount Error"
+msgstr "認識異常"
+
+msgid "I/O Error"
+msgstr "I/O異常"
+
+msgid "P.Mem flag file present."
+msgstr "P.Memフラグ有"
+
+msgid "Error creating P.Mem File!"
+msgstr "P.Mem作成失敗!"
+
+msgid "P.Mem flag file created."
+msgstr "P.Memフラグ作成済"
+
+msgid "Error deleting P.Mem flag!"
+msgstr "P.Memフラグ削除失敗!"
+
+msgid "P.Mem flag file deleted."
+msgstr "P.Memフラグ削除済"
+
+msgid "Error saving settings!"
+msgstr "設定保存失敗!"
+
+msgid "Settings saved."
+msgstr "設定保存済"
+
+msgid "Error loading settings!"
+msgstr "設定読込失敗!"
+
+msgid "Settings loaded."
+msgstr "設定読込済"
+
+msgid "NOTICE"
+msgstr "注意"
+
+msgid "Press YES to continue"
+msgstr "YESで続行"
+
+msgid "Default - Grey"
+msgstr "既定-灰色"
+
+msgid "Yellow"
+msgstr "黄色"
+
+msgid "Aqua"
+msgstr "水色"
+
+msgid "Green"
+msgstr "緑色"
+
+msgid "Red"
+msgstr "赤"
+
+msgid "Dark"
+msgstr "暗"
+
+msgid "Override batt calculation"
+msgstr "電池計算を上書き"
+
+msgid "method to voltage based"
+msgstr "方式を電圧基準に"
+
+msgid "Display a hint to remind you"
+msgstr "ヒントを表示して通知"
+
+msgid "when you charge"
+msgstr "充電時に"
+
+msgid "Battery capacity"
+msgstr "電池容量"
+
+msgid "Reset IC's learned params."
+msgstr "IC学習値初期化"
+
+msgid "Help"
+msgstr "補助"
+
+msgid "Override"
+msgstr "上書き"
+
+msgid "Charge hint"
+msgstr "充電ヒント"
+
+msgid "Replaceable battery"
+msgstr "交換可能電池"
+
+msgid "Show splash"
+msgstr "起動表示"
+
+msgid "Random splash on boot"
+msgstr "起動時ランダム"
+
+msgid "Pick image to stop random."
+msgstr "画像選択でランダム停止"
+
+msgid "Select pict."
+msgstr "画像選択"
+
+msgid "Enable Daylight Savings"
+msgstr "夏時間有効"
+
+msgid "Reference Source:"
+msgstr "基準元:"
+
+msgid "Frequency correction:"
+msgstr "周波数補正:"
+
+msgid "Enable CLKOUT"
+msgstr "CLKOUT有効"
+
+msgid "CAUTION: Ensure that all"
+msgstr "注意:すべての"
+
+msgid "devices attached to the"
+msgstr "接続機器は"
+
+msgid "antenna connector can"
+msgstr "アンテナ端子で"
+
+msgid "accept a DC voltage!"
+msgstr "DC電圧を受ける!"
+
+msgid "Enable DC bias voltage"
+msgstr "DC電圧有効"
+
+msgid "Disable external TCXO"
+msgstr "外部TCXO無効"
+
+msgid "Limits RF TX Gain"
+msgstr "RF送信利得制限"
+
+msgid "(This may affect"
+msgstr "(影響の可能性"
+
+msgid "all applications.)"
+msgstr "全アプリに)"
+
+msgid "TX Max Gain:"
+msgstr "最大利得:"
+
+msgid "Disable TX"
+msgstr "送信無効"
+
+msgid "Disable TX Amp"
+msgstr "送信AMP無効"
+
+msgid "Disable touchscreen"
+msgstr "タッチ無効"
+
+msgid "Backlight off after:"
+msgstr "消灯時間:"
+
+msgid "5 seconds"
+msgstr "5秒"
+
+msgid "15 seconds"
+msgstr "15秒"
+
+msgid "30 seconds"
+msgstr "30秒"
+
+msgid "1 minute"
+msgstr "1分"
+
+msgid "3 minutes"
+msgstr "3分"
+
+msgid "5 minutes"
+msgstr "5分"
+
+msgid "10 minutes"
+msgstr "10分"
+
+msgid "1 hour"
+msgstr "1時間"
+
+msgid "Show clock with:"
+msgstr "時計表示:"
+
+msgid "time only"
+msgstr "時刻のみ"
+
+msgid "time and date"
+msgstr "時刻と日付"
+
+msgid "Back button in menu"
+msgstr "メニュー戻るボタン"
+
+msgid "Show/Hide Status Icons"
+msgstr "状態アイコン表示切替"
+
+msgid "Card Status:"
+msgstr "カード状態:"
+
+msgid "Filesystem:"
+msgstr "形式:"
+
+msgid "More Info"
+msgstr "詳細"
+
+msgid "enable high speed IO"
+msgstr "高速IO有効"
+
+msgid "TEST BUTTON (NO PMEM SAVE)"
+msgstr "テスト(保存なし)"
+
+msgid "Options for working with"
+msgstr "変換器利用の設定"
+
+msgid "Conversion frequency:"
+msgstr "変換周波数:"
+
+msgid "Show converter icon"
+msgstr "変換器アイコン表示"
+
+msgid "Enable converter"
+msgstr "変換器有効"
+
+msgid "Return"
+msgstr "戻る"
+
+msgid "Frequency correction allows"
+msgstr "周波数補正で"
+
+msgid "RX and TX frequencies to be"
+msgstr "RX/TX周波数を"
+
+msgid "adjusted for all apps."
+msgstr "全アプリで調整可能"
+
+msgid "RX Adjustment Frequency"
+msgstr "RX調整周波数"
+
+msgid "TX Adjustment Frequency"
+msgstr "TX調整周波数"
+
+msgid "Controls the volume of the"
+msgstr "送信音の音量を"
+
+msgid "tone when transmitting in"
+msgstr "制御します"
+
+msgid "Soundboard or Mic apps:"
+msgstr "ボード/マイクアプリ:"
+
+msgid "Tone key mix:   %"
+msgstr "音量比:   %"
+
+msgid "Controls whether apps should"
+msgstr "受信時に"
+
+msgid "beep on speaker & headphone"
+msgstr "ビープ音を"
+
+msgid "when a packet is received"
+msgstr "鳴らすか設定"
+
+msgid "(not all apps support this):"
+msgstr "(一部未対応):"
+
+msgid "Beep on RX packets"
+msgstr "受信音有効"
+
+msgid "Sensitivity to dial rotation"
+msgstr "ダイヤル回転感度"
+
+msgid "Sensitivity:"
+msgstr "感度:"
+
+msgid "Rate multiplier:"
+msgstr "速度倍率:"
+
+msgid "Direction:"
+msgstr "方向:"
+
+msgid "NORMAL"
+msgstr "標準"
+
+msgid "1st"
+msgstr "第1"
+
+msgid "2nd"
+msgstr "第2"
+
+msgid "3rd"
+msgstr "第3"
+
+msgid "4th"
+msgstr "第4"
+
+msgid "Last"
+msgstr "最終"
+
+msgid "REVERSE"
+msgstr "逆転"
+
+msgid "Sun"
+msgstr "日"
+
+msgid "Mon"
+msgstr "月"
+
+msgid "Tue"
+msgstr "火"
+
+msgid "Wed"
+msgstr "水"
+
+msgid "Thu"
+msgstr "木"
+
+msgid "Fri"
+msgstr "金"
+
+msgid "Sat"
+msgstr "土"
+
+msgid "Jan"
+msgstr "1月"
+
+msgid "Feb"
+msgstr "2月"
+
+msgid "Mar"
+msgstr "3月"
+
+msgid "Apr"
+msgstr "4月"
+
+msgid "May"
+msgstr "5月"
+
+msgid "Jun"
+msgstr "6月"
+
+msgid "Jul"
+msgstr "7月"
+
+msgid "Aug"
+msgstr "8月"
+
+msgid "Sep"
+msgstr "9月"
+
+msgid "Adjusts response time when a"
+msgstr "ボタン長押し時の"
+
+msgid "button is held down."
+msgstr "反応速度を調整"
+
+msgid "Repeat delay:"
+msgstr "繰返遅延:"
+
+msgid "Repeat speed:"
+msgstr "繰返速度:"
+
+msgid "Long press delay:"
+msgstr "長押し遅延:"
+
+msgid "FAST"
+msgstr "速"
+
+msgid "Adjust the RTC clock date &"
+msgstr "RTC日時を調整"
+
+msgid "time. If clock resets after"
+msgstr "再起動後に戻るなら"
+
+msgid "reboot, coin batt. is dead. "
+msgstr "コイン電池切れ "
+
+msgid "Save persistent memory on SD"
+msgstr "SDに永続設定を保存"
+
+msgid "card. Needed when device has"
+msgstr "コイン電池切れ時に"
+
+msgid "dead/missing coin battery."
+msgstr "電池欠品時も必要"
+
+msgid "Use SD card for P.Mem"
+msgstr "SDカードを使用"
+
+msgid "Save P.Mem to SD card"
+msgstr "SDカードに保存"
+
+msgid "DST adds 1 hour to RTC time."
+msgstr "DSTでRTCに1時間追加"
+
+msgid "Load P.Mem from SD Card"
+msgstr "SDカードから読込"
+
+msgid "Reset P.Mem to defaults"
+msgstr "既定値に初期化"
+
+msgid "Select file to edit:"
+msgstr "編集ファイル選択:"
+
+msgid "Controls whether firmware"
+msgstr "起動失敗時に"
+
+msgid "will enter Config Mode"
+msgstr "設定モードに入る"
+
+msgid "after a boot failure."
+msgstr "かを制御"
+
+msgid "Config Mode enable"
+msgstr "設定モード有効"
+
+msgid "REBOOT TO APPLY SCREEN TYPE"
+msgstr "再起動で画面種別反映"
+
+msgid "IPS Screen"
+msgstr "IPS画面"
+
+msgid "Set touchscreen sensitivity"
+msgstr "タッチ感度設定"
+
+msgid "Or press auto detect button"
+msgstr "自動検出ボタンも"
+
+msgid "FOLLOW INSTRUCTIONS"
+msgstr "指示に従う"
+
+msgid "REBOOT TO APPLY"
+msgstr "再起動で反映"
+
+msgid "Threshold:"
+msgstr "閾値:"
+
+msgid "DON'T TOUCH SCREEN"
+msgstr "画面に触れない"
+
+msgid "Auto Detect"
+msgstr "自動検出"
+
+msgid "Menu Button Color Scheme"
+msgstr "メニュー色配色"
+
+msgid "Red Level:"
+msgstr "赤レベル:"
+
+msgid "Green Level:"
+msgstr "緑レベル:"
+
+msgid "Blue Level:"
+msgstr "青レベル:"
+
+msgid "New Color"
+msgstr "新色"
+
+msgid "DateTime:"
+msgstr "日時:"
+
+msgid "Temp:"
+msgstr "温度:"
+
+msgid "Humidity:"
+msgstr "湿度:"
+
+msgid "Pressure:"
+msgstr "気圧:"
+
+msgid "See QR"
+msgstr "QR表示"
+
+msgid "See on map"
+msgstr "地図表示"
+
+msgid "Radiosnd RX"
+msgstr "ゾンデ受信"
+
+msgid "Not a valid splash image."
+msgstr "無効な起動画像"
+
+msgid "*RIGHT BUTTON UPDATES SPLASH*"
+msgstr "*右ボタンで起動画像更新*"
+
+msgid "Not a valid screenshot."
+msgstr "無効な画面写真"
+
+msgid "Invalid application image"
+msgstr "無効なアプリ画像"
+
+msgid "Out of Memory"
+msgstr "メモリ不足"
+
+msgid "Doorbell"
+msgstr "呼鈴"
+
+msgid "Normal"
+msgstr "通常"
+
+msgid "High"
+msgstr "高"
+
+msgid "Manufacturer: "
+msgstr "製造元: "
+
+msgid "       Save changes?"
+msgstr "       変更を保存?"
+
+msgid "Read Error"
+msgstr "読込異常"
+
+msgid "Cannot open file:\n"
+msgstr "開けません:\n"
+
+msgid "Lines:"
+msgstr "行数:"
+
+msgid "Failed to get line text."
+msgstr "行の取得失敗"
+
+msgid "Home"
+msgstr "先頭"
+
+msgid "End"
+msgstr "終"
+
+msgid "Zoom"
+msgstr "拡"
+
+msgid "-Line"
+msgstr "-行"
+
+msgid "+Line"
+msgstr "+行"
+
+msgid "Open"
+msgstr "開く"
+
+msgid "Touch targets to calibrate"
+msgstr "目標に触れて校正"
+
+msgid "(hold position using stylus)"
+msgstr "(スタイラスで保持)"
+
+msgid "Touch targets to verify"
+msgstr "目標に触れて確認"
+
+msgid "Apply new calibration?"
+msgstr "新校正を適用?"
+
+msgid "Calibration failed. Retry?"
+msgstr "校正失敗.再試行?"
+
+msgid "Scanning..."
+msgstr "走査中..."
+
+msgid "Transmitting..."
+msgstr "送信中..."
+
+msgid "Jamming..."
+msgstr "妨害中..."
+
+msgid "POWER"
+msgstr "電源"
+
+msgid "Temp"
+msgstr "温度"
+
+msgid "Hum"
+msgstr "湿"
+
+msgid "Weather Station"
+msgstr "気象観測"
+
+msgid "Channel:"
+msgstr "CH:"
+
+msgid "Battery:"
+msgstr "電池:"
+
+msgid "External"
+msgstr "外部"
+
+msgid "FAIL"
+msgstr "失敗"
+
+msgid "Landplane"
+msgstr "陸上機"
+
+msgid "Seaplane"
+msgstr "水上機"
+
+msgid "Helicopter"
+msgstr "回転翼機"
+
+msgid "Piston engine"
+msgstr "レシプロ機"
+
+msgid "Jet engine"
+msgstr "ジェット機"
+
+msgid "Electric engine"
+msgstr "電動機"
+
+msgid "Airship"
+msgstr "飛行船"
+
+msgid "Balloon"
+msgstr "気球"
+
+msgid "Glider / sailplane"
+msgstr "グライダー"
+
+msgid "Micro/ultralight aircraft"
+msgstr "超軽量機"
+
+msgid " seconds ago"
+msgstr " 秒前"
+
+msgid " minutes ago"
+msgstr " 分前"
+
+msgid "AC Details"
+msgstr "機体詳細"
+
+msgid "Registration:"
+msgstr "登録:"
+
+msgid "Manufacturer:"
+msgstr "製造元:"
+
+msgid "Model:"
+msgstr "型式:"
+
+msgid "Number of engines:"
+msgstr "エンジン数:"
+
+msgid "Engine type:"
+msgstr "エンジン:"
+
+msgid "Owner:"
+msgstr "持主:"
+
+msgid "Operator:"
+msgstr "運用者:"
+
+msgid "Details"
+msgstr "詳細"
+
+msgid "Callsign:"
+msgstr "呼出符号:"
+
+msgid "Last seen:"
+msgstr "最終確認:"
+
+msgid "Airline:"
+msgstr "航空:"
+
+msgid "Country:"
+msgstr "国:"
+
+msgid "Map filter:"
+msgstr "地図絞込:"
+
+msgid "A/C details"
+msgstr "機体詳細"
+
+msgid "Only this"
+msgstr "これのみ"
+
+msgid "Squawk:"
+msgstr "応答符:"
+
+msgid "Position"
+msgstr "位置"
+
+msgid "Callsign"
+msgstr "呼出符号"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Squawk"
+msgstr "応答符"
+
+msgid "Set from map"
+msgstr "地図から設定"
+
+msgid "Random Msg."
+msgstr "ランダム"
+
+msgid "Play Mode"
+msgstr "再生"
+
+msgid "Stop Mode"
+msgstr "停止"
+
+msgid "Inf. Msg."
+msgstr "無限"
+
+msgid "at anchor"
+msgstr "投錨中"
+
+msgid "not under command"
+msgstr "操縦不能"
+
+msgid "restricted maneuv"
+msgstr "操縦制限"
+
+msgid "constrained draught"
+msgstr "喫水制限中"
+
+msgid "moored"
+msgstr "係留中"
+
+msgid "aground"
+msgstr "座礁"
+
+msgid "fishing"
+msgstr "漁労中"
+
+msgid "sailing"
+msgstr "帆走中"
+
+msgid "reserved"
+msgstr "予約"
+
+msgid "towing astern"
+msgstr "後方曳航"
+
+msgid "towing ahead/along"
+msgstr "前方曳航"
+
+msgid "undefined"
+msgstr "未定義"
+
+msgid "Ctry"
+msgstr "国"
+
+msgid "Call"
+msgstr "呼"
+
+msgid "Dest"
+msgstr "行先"
+
+msgid "not available"
+msgstr "利用不可"
+
+msgid "invalid"
+msgstr "無効"
+
+msgid "under way w/engine"
+msgstr "航行中(機関)"
+
+msgid "AIS Boats"
+msgstr "AIS船舶"
+
+msgid "Antenna Length"
+msgstr "アンテナ長"
+
+msgid "infinity+"
+msgstr "無限+"
+
+msgid "Ant. length"
+msgstr "アンテナ長"
+
+msgid "Frequency:"
+msgstr "周波数:"
+
+msgid "Wave:"
+msgstr "波長:"
+
+msgid "Metric:"
+msgstr "m単位:"
+
+msgid "Imperial:"
+msgstr "ft単位:"
+
+msgid "Half"
+msgstr "半"
+
+msgid "Quarter"
+msgstr "1/4"
+
+msgid "AppManager"
+msgstr "アプリ管理"
+
+msgid "Hidden:"
+msgstr "非表示:"
+
+msgid "Autostart:"
+msgstr "自動起動:"
+
+msgid "No"
+msgstr "否"
+
+msgid "Highlight an app"
+msgstr "アプリを選択"
+
+msgid "App list:"
+msgstr "アプリ表:"
+
+msgid "Hide/Show"
+msgstr "表示切替"
+
+msgid "Clean Hidden"
+msgstr "非表示整理"
+
+msgid "Set Autostart"
+msgstr "自動起動設定"
+
+msgid "Del Autostart"
+msgstr "自動起動削除"
+
+msgid "Close"
+msgstr "閉"
+
+msgid "Stations"
+msgstr "局一覧"
+
+msgid "Source"
+msgstr "送信元"
+
+msgid "Stream"
+msgstr "配信"
+
+msgid "List"
+msgstr "一覧"
+
+msgid "Manual GPS"
+msgstr "手動GPS"
+
+msgid "Set Path"
+msgstr "経路設定"
+
+msgid "Info field:"
+msgstr "情報欄:"
+
+msgid "Choose your team!"
+msgstr "チームを選択!"
+
+msgid "Place carrier (5)"
+msgstr "空母(5)を配置"
+
+msgid "RX Ready"
+msgstr "RX準備"
+
+msgid "TEAM"
+msgstr "組"
+
+msgid "RED"
+msgstr "赤"
+
+msgid "BLUE"
+msgstr "青"
+
+msgid "RED TEAM"
+msgstr "赤組"
+
+msgid "BLUE TEAM"
+msgstr "青組"
+
+msgid "Enemy: "
+msgstr "敵: "
+
+msgid "You: "
+msgstr "自: "
+
+msgid "Game Over!"
+msgstr "終了!"
+
+msgid "Invalid placement!"
+msgstr "配置無効!"
+
+msgid "Your turn! Fire!"
+msgstr "あなたの番!発射!"
+
+msgid "Waiting for Red..."
+msgstr "赤を待機中..."
+
+msgid "carrier (5)"
+msgstr "空母(5)"
+
+msgid "battleship (4)"
+msgstr "戦艦(4)"
+
+msgid "cruiser (3)"
+msgstr "巡洋艦(3)"
+
+msgid "submarine (3)"
+msgstr "潜水艦(3)"
+
+msgid "destroyer (2)"
+msgstr "駆逐艦(2)"
+
+msgid "Place "
+msgstr "配置 "
+
+msgid "READY"
+msgstr "準備"
+
+msgid "SHOT:"
+msgstr "弾:"
+
+msgid "HIT:"
+msgstr "命:"
+
+msgid "MISS:"
+msgstr "外:"
+
+msgid "SUNK:"
+msgstr "撃沈:"
+
+msgid "WIN"
+msgstr "勝"
+
+msgid "Waiting for response"
+msgstr "応答待機中"
+
+msgid "Red ready! Waiting..."
+msgstr "赤準備完了!待機中..."
+
+msgid "Hit! Fire again!"
+msgstr "命中!再発射!"
+
+msgid "Miss! Enemy turn"
+msgstr "外れ!敵の番"
+
+msgid "Ship sunk! Fire!"
+msgstr "撃沈!発射!"
+
+msgid " TEAM WINS!"
+msgstr " 組勝利!"
+
+msgid "Already fired!"
+msgstr "既に発射済!"
+
+msgid "Firing..."
+msgstr "発射中..."
+
+msgid "Naval Combat Game"
+msgstr "海戦ゲーム"
+
+msgid "RADIO SETUP"
+msgstr "無線設定"
+
+msgid "Sound On"
+msgstr "音有効"
+
+msgid "Volume:"
+msgstr "音量:"
+
+msgid "SELECT TEAM"
+msgstr "組選択"
+
+msgid "RED\nTEAM"
+msgstr "赤\n組"
+
+msgid "BLUE\nTEAM"
+msgstr "青\n組"
+
+msgid "Rotate"
+msgstr "回転"
+
+msgid "Place"
+msgstr "配置"
+
+msgid "Fire!"
+msgstr "発射!"
+
+msgid "Group:"
+msgstr "群:"
+
+msgid "Flashing"
+msgstr "点滅"
+
+msgid "Header:"
+msgstr "頭部:"
+
+msgid "City code:"
+msgstr "都市番号:"
+
+msgid "Family:"
+msgstr "系列:"
+
+msgid "Subfamily:"
+msgstr "副系列:"
+
+msgid "Receiver ID:"
+msgstr "受信機ID:"
+
+msgid "Relay:"
+msgstr "中継:"
+
+msgid "-- RULES --"
+msgstr "--規則--"
+
+msgid "Get close to 21"
+msgstr "21に近づく"
+
+msgid "without going over"
+msgstr "超えない"
+
+msgid "Dealer hits on 16"
+msgstr "親は16でヒット"
+
+msgid "Dealer stays on 17"
+msgstr "親は17でステイ"
+
+msgid "Blackjack pays 1:1"
+msgstr "BJは1:1"
+
+msgid "-- CONTROLS --"
+msgstr "--操作--"
+
+msgid "SELECT: Start/Hit"
+msgstr "SELECT:始/ヒット"
+
+msgid "LEFT: Stats"
+msgstr "LEFT:統計"
+
+msgid "RIGHT: Exit/Stay"
+msgstr "RIGHT:終了/継続"
+
+msgid "* PRESS SELECT *"
+msgstr "*SELECT押す*"
+
+msgid "STATISTICS"
+msgstr "統計"
+
+msgid "Wins:"
+msgstr "勝:"
+
+msgid "Losses:"
+msgstr "敗:"
+
+msgid "Win %:"
+msgstr "勝率:"
+
+msgid "High Score:"
+msgstr "最高点:"
+
+msgid "Cash:"
+msgstr "残金:"
+
+msgid "SELECT: Back"
+msgstr "SELECT:戻る"
+
+msgid "PLACE BET"
+msgstr "賭け"
+
+msgid "SELECT: Deal"
+msgstr "SELECT:配布"
+
+msgid "Dealer:"
+msgstr "親:"
+
+msgid "You:"
+msgstr "自:"
+
+msgid "SELECT: Hit"
+msgstr "SELECT:打"
+
+msgid "RIGHT: Stay"
+msgstr "RIGHT:継続"
+
+msgid "BUST! You Lose"
+msgstr "破産!敗北"
+
+msgid "Dealer Bust! Win!"
+msgstr "親破産!勝利!"
+
+msgid "You Win!"
+msgstr "勝利!"
+
+msgid "You Lose"
+msgstr "敗北"
+
+msgid "Push (Tie)"
+msgstr "引分(タイ)"
+
+msgid "Based on work of:"
+msgstr "原案:"
+
+msgid "Rnd device"
+msgstr "乱数機器"
+
+msgid "Sound: ON"
+msgstr "音声:ON"
+
+msgid "Sound: OFF"
+msgstr "音声:OFF"
+
+msgid "ROTARY: MOVE PADDLE"
+msgstr "ROTARY:パドル移動"
+
+msgid "SELECT: START/LAUNCH"
+msgstr "SELECT:開始/発射"
+
+msgid "Press UP/DOWN for Volume"
+msgstr "UP/DOWNで音量調整"
+
+msgid "GAME OVER"
+msgstr "終了"
+
+msgid "PRESS SELECT"
+msgstr "SELECT押す"
+
+msgid "Enabled"
+msgstr "有効"
+
+msgid "Disabled"
+msgstr "無効"
+
+msgid "Calculator"
+msgstr "計算機"
+
+msgid "No files found!"
+msgstr "ファイル無し!"
+
+msgid "Cannot read file data."
+msgstr "ファイル読込失敗"
+
+msgid "Cannot open file.\n"
+msgstr "開けません\n"
+
+msgid "Error: "
+msgstr "異常: "
+
+msgid "Read error during playback"
+msgstr "再生中読込異常"
+
+msgid "Empty directory!"
+msgstr "空フォルダ!"
+
+msgid "Detector"
+msgstr "検出器"
+
+msgid "RANGE SCAN..."
+msgstr "範囲走査..."
+
+msgid "Invalid file"
+msgstr "無効ファイル"
+
+msgid "AUTOSCAN"
+msgstr "自動走査"
+
+msgid "NO SCAN"
+msgstr "走査無"
+
+msgid "No file!"
+msgstr "無し!"
+
+msgid "AUTO SCAN"
+msgstr "自動走査"
+
+msgid "Detector RX"
+msgstr "検出器受信"
+
+msgid "Mode: EASY"
+msgstr "モード:易"
+
+msgid "Mode: HARD"
+msgstr "モード:難"
+
+msgid "SELECT: Jump/Start"
+msgstr "SELECT:跳躍/開始"
+
+msgid "DOWN: Duck"
+msgstr "DOWN:伏"
+
+msgid "Avoid obstacles!"
+msgstr "障害物を回避!"
+
+msgid "SELECT TO RETRY"
+msgstr "SELECTで再試行"
+
+msgid "NEW HIGH SCORE!"
+msgstr "新記録!"
+
+msgid "** PRESS SELECT TO START **"
+msgstr "**SELECTで開始**"
+
+msgid "Standard"
+msgstr "標準"
+
+msgid "User Location"
+msgstr "ユーザ位置"
+
+msgid "Spare"
+msgstr "予備"
+
+msgid "TEST"
+msgstr "試験"
+
+msgid "SHIP"
+msgstr "船"
+
+msgid "SPARE"
+msgstr "予備"
+
+msgid "Exernal"
+msgstr "外部"
+
+msgid "Internal"
+msgstr "内部"
+
+msgid "Real"
+msgstr "実"
+
+msgid "Test"
+msgstr "試験"
+
+msgid "Main loc. dev."
+msgstr "主位置装置"
+
+msgid "Aux loc. dev."
+msgstr "副位置装置"
+
+msgid "No data"
+msgstr "値無"
+
+msgid "Detail"
+msgstr "詳細"
+
+msgid "START"
+msgstr "開始"
+
+msgid "STOP"
+msgstr "停止"
+
+msgid "Source:"
+msgstr "送信元:"
+
+msgid "Slideshow"
+msgstr "スライド"
+
+msgid "Locator:"
+msgstr "位置:"
+
+msgid "Set pos."
+msgstr "位置設定"
+
+msgid "Manual (Editor)"
+msgstr "手動(入力)"
+
+msgid "Resend every"
+msgstr "再送間隔"
+
+msgid "AM signal"
+msgstr "AM信号"
+
+msgid "Send on change"
+msgstr "変化時送信"
+
+msgid "ERT Meter"
+msgstr "ERT計"
+
+msgid "Found ext module."
+msgstr "外部機器検出"
+
+msgid "Connect a compatible module..."
+msgstr "対応機器を接続..."
+
+msgid "No signal"
+msgstr "信号無"
+
+msgid "Bad capcode"
+msgstr "符号異常"
+
+msgid "Bad message"
+msgstr "文異常"
+
+msgid "Invalid"
+msgstr "無効"
+
+msgid "Reserved"
+msgstr "予約"
+
+msgid "Message:"
+msgstr "本文:"
+
+msgid "Set message"
+msgstr "本文設定"
+
+msgid "Set params"
+msgstr "詳細設定"
+
+msgid "Date"
+msgstr "日付"
+
+msgid "Select slot"
+msgstr "枠を選択"
+
+msgid "Font Viewer"
+msgstr "字体表示"
+
+msgid "FPV DETECT"
+msgstr "FPV検出"
+
+msgid "SCANNING"
+msgstr "走査中"
+
+msgid "CHECKING"
+msgstr "確認中"
+
+msgid "FREQ FOUND"
+msgstr "周波数検出"
+
+msgid "AutoScan"
+msgstr "自動走査"
+
+msgid "SCANNING FOR FREQS"
+msgstr "周波数走査中"
+
+msgid "Waiting for FPV FREQ"
+msgstr "FPV周波数待機中"
+
+msgid "Distance"
+msgstr "距離"
+
+msgid "Bearing"
+msgstr "方位"
+
+msgid "Freq"
+msgstr "周波"
+
+msgid "reply"
+msgstr "応答"
+
+msgid "No map"
+msgstr "地図無"
+
+msgid "Station"
+msgstr "局"
+
+msgid "FT8 Map"
+msgstr "FT8地図"
+
+msgid "Searching"
+msgstr "探索中"
+
+msgid "Heard, no decode"
+msgstr "受信のみ"
+
+msgid "Syncing"
+msgstr "同期中"
+
+msgid "Locked"
+msgstr "同期済"
+
+msgid "Press SELECT"
+msgstr "SELECT押す"
+
+msgid "to restart"
+msgstr "再開"
+
+msgid "YOU WON!"
+msgstr "勝利!"
+
+msgid "Hard Reset"
+msgstr "強制初期化"
+
+msgid "Erase sel."
+msgstr "選択消去"
+
+msgid "Settings file:"
+msgstr "設定ファイル:"
+
+msgid "Bad apps:"
+msgstr "不良App:"
+
+msgid "P.mem reset"
+msgstr "Pmem初期化"
+
+msgid "Please wait..."
+msgstr "お待ちください"
+
+msgid "Hopper"
+msgstr "跳躍"
+
+msgid "Jam freq too much."
+msgstr "妨害周波数過多"
+
+msgid "PAUSED"
+msgstr "休止"
+
+msgid "Can't open."
+msgstr "開けません"
+
+msgid "Nothing to save"
+msgstr "保存対象無"
+
+msgid "Create fail."
+msgstr "作成失敗"
+
+msgid "No more."
+msgstr "以上無し"
+
+msgid "Del:"
+msgstr "削:"
+
+msgid "Clean all?\n"
+msgstr "全整理?\n"
+
+msgid "Warning"
+msgstr "警告"
+
+msgid "Are you sure?"
+msgstr "本当に実行?"
+
+msgid "Add freq or load list"
+msgstr "周波数追加/リスト読込"
+
+msgid "Hop:"
+msgstr "跳:"
+
+msgid "Secs."
+msgstr "秒"
+
+msgid "Gain:"
+msgstr "利得:"
+
+msgid "Sine"
+msgstr "正弦"
+
+msgid "Square"
+msgstr "矩形"
+
+msgid "Triangle"
+msgstr "三角"
+
+msgid "Jammer"
+msgstr "妨害器"
+
+msgid "No range enabled."
+msgstr "範囲が無効"
+
+msgid "Range 1"
+msgstr "範囲1"
+
+msgid "Range 2"
+msgstr "範囲2"
+
+msgid "Range 3"
+msgstr "範囲3"
+
+msgid "Sleep:"
+msgstr "待機:"
+
+msgid "Noise"
+msgstr "雑音"
+
+msgid "Enable range"
+msgstr "範囲有効"
+
+msgid "Load range"
+msgstr "範囲読込"
+
+msgid "Center"
+msgstr "中心"
+
+msgid "Width"
+msgstr "幅"
+
+msgid "Serial:"
+msgstr "番号:"
+
+msgid "Counter:"
+msgstr "計数:"
+
+msgid "Button:"
+msgstr "ボタン:"
+
+msgid "Payload:"
+msgstr "内容:"
+
+msgid "Make:"
+msgstr "製:"
+
+msgid "Command:"
+msgstr "命令:"
+
+msgid "Panic"
+msgstr "警報"
+
+msgid "Transmitting"
+msgstr "送信中"
+
+msgid "Connected"
+msgstr "接続済"
+
+msgid "Disconnected"
+msgstr "未接続"
+
+msgid "audio off"
+msgstr "音声:無"
+
+msgid "audio on"
+msgstr "音声:有"
+
+msgid "Set nickname:"
+msgstr "名称設定:"
+
+msgid "Set team:"
+msgstr "組設定:"
+
+msgid "Broadcast nickname:"
+msgstr "名称を配信:"
+
+msgid "Start:"
+msgstr "開始:"
+
+msgid "Gameover:"
+msgstr "終了:"
+
+msgid "Config:"
+msgstr "設定:"
+
+msgid "Set nickname"
+msgstr "名称設定"
+
+msgid "Set team"
+msgstr "組設定"
+
+msgid "Game over"
+msgstr "終了"
+
+msgid "All ch."
+msgstr "全CH."
+
+msgid "Heartbeat"
+msgstr "心拍"
+
+msgid "Room:"
+msgstr "部屋:"
+
+msgid "Team:"
+msgstr "組:"
+
+msgid "Player:"
+msgstr "選手:"
+
+msgid "Temperature"
+msgstr "温度"
+
+msgid "Done!"
+msgstr "完了!"
+
+msgid "Emergency"
+msgstr "緊急"
+
+msgid "Radio Check"
+msgstr "無線確認"
+
+msgid "Call Alert"
+msgstr "呼出警報"
+
+msgid "Status Req"
+msgstr "状態要求"
+
+msgid "Status Resp"
+msgstr "状態応答"
+
+msgid "Message"
+msgstr "本文"
+
+msgid "Input BPM"
+msgstr "BPM入力"
+
+msgid "Apply"
+msgstr "適用"
+
+msgid "Freq:"
+msgstr "周波:"
+
+msgid "\nMessage:"
+msgstr "\n本文:"
+
+msgid "Squelch:"
+msgstr "静音:"
+
+msgid "Last seq.:"
+msgstr "前回番号:"
+
+msgid "Tone:"
+msgstr "音調:"
+
+msgid "Invalid input"
+msgstr "入力無効"
+
+msgid "wait"
+msgstr "待"
+
+msgid "Modulation:"
+msgstr "変調:"
+
+msgid "Loop:"
+msgstr "繰返:"
+
+msgid "5 sec"
+msgstr "5秒"
+
+msgid "10 sec"
+msgstr "10秒"
+
+msgid "30 sec"
+msgstr "30秒"
+
+msgid "1 min"
+msgstr "1分"
+
+msgid "3 min"
+msgstr "3分"
+
+msgid "5 min"
+msgstr "5分"
+
+msgid "Manual trans."
+msgstr "手動送信"
+
+msgid "Call sign"
+msgstr "呼出符号"
+
+msgid "loop"
+msgstr "繰返"
+
+msgid "Last seq:"
+msgstr "前回番号:"
+
+msgid "Sent Message:"
+msgstr "送信本文:"
+
+msgid "Synced."
+msgstr "同期済"
+
+msgid "Image arriving."
+msgstr "画像受信中"
+
+msgid "Waiting for signal."
+msgstr "信号待機中"
+
+msgid "Save WAV too"
+msgstr "WAVも保存"
+
+msgid " data:"
+msgstr " 値:"
+
+msgid "Primary Step"
+msgstr "主間隔"
+
+msgid "Secondary Step"
+msgstr "副間隔"
+
+msgid "Start Position:"
+msgstr "開始位置:"
+
+msgid "Stop Position:"
+msgstr "終了位置:"
+
+msgid "Input Start Pos"
+msgstr "開始位置入力"
+
+msgid "Input Stop Pos"
+msgstr "終了位置入力"
+
+msgid "PlaylistEdit"
+msgstr "リスト編集"
+
+msgid "open file"
+msgstr "開く"
+
+msgid "Highlight an entry"
+msgstr "項目を選択"
+
+msgid "No entry"
+msgstr "項目無"
+
+msgid "No playlist file loaded"
+msgstr "リスト未読込"
+
+msgid "List is empty"
+msgstr "リストが空"
+
+msgid "open err"
+msgstr "開く失敗"
+
+msgid "Edit:"
+msgstr "編集:"
+
+msgid "Delay(ms):"
+msgstr "遅延(ms):"
+
+msgid "empty"
+msgstr "空"
+
+msgid "Input Delay"
+msgstr "遅延入力"
+
+msgid "PPL Edit"
+msgstr "PPL編集"
+
+msgid "New"
+msgstr "新"
+
+msgid "Open a PPL file"
+msgstr "PPLを開く"
+
+msgid "Open PPL"
+msgstr "PPL開く"
+
+msgid "Edit Item"
+msgstr "項目編集"
+
+msgid "Save PPL"
+msgstr "PPL保存"
+
+msgid "Inverted"
+msgstr "反転"
+
+msgid "Bad address"
+msgstr "宛先異常"
+
+msgid "Address only"
+msgstr "宛先のみ"
+
+msgid "Numeric only"
+msgstr "数値のみ"
+
+msgid "Alphanumeric"
+msgstr "英数字"
+
+msgid "Bitrate:"
+msgstr "速度:"
+
+msgid "Address:"
+msgstr "宛先:"
+
+msgid "Function:"
+msgstr "機能:"
+
+msgid "Polarity:"
+msgstr "極性:"
+
+msgid "Zoom: "
+msgstr "拡: "
+
+msgid "Rand Pwd"
+msgstr "乱数PW"
+
+msgid "wait seeds buffer full"
+msgstr "乱数バッファ待ち"
+
+msgid "then press generate"
+msgstr "次に生成を押す"
+
+msgid "generate failed,"
+msgstr "生成失敗"
+
+msgid "select at least 1 type"
+msgstr "1種以上選択"
+
+msgid "digits:"
+msgstr "数字:"
+
+msgid "method:"
+msgstr "方式:"
+
+msgid "Show seed"
+msgstr "種を表示"
+
+msgid "Auto send"
+msgstr "自動送信"
+
+msgid "Send pwd"
+msgstr "送信PW"
+
+msgid "Generate"
+msgstr "生成"
+
+msgid "Other M"
+msgstr "他"
+
+msgid "Phone In"
+msgstr "電話"
+
+msgid "Nation M"
+msgstr "全国"
+
+msgid "Document"
+msgstr "資料"
+
+msgid "Radio Text:"
+msgstr "文字:"
+
+msgid "Remote"
+msgstr "遠隔"
+
+msgid "Delete?"
+msgstr "削除?"
+
+msgid "    Delete this button?"
+msgstr "    このボタンを削除?"
+
+msgid "<EMPTY>"
+msgstr "<空>"
+
+msgid "<Unnamed Remote>"
+msgstr "<無名の遠隔>"
+
+msgid " already exists"
+msgstr " すでに存在"
+
+msgid "Bad capture file."
+msgstr "記録ファイル異常"
+
+msgid "Edit Button"
+msgstr "ボタン編集"
+
+msgid "Name:"
+msgstr "名称:"
+
+msgid "Icon:"
+msgstr "絵:"
+
+msgid "FG Color:"
+msgstr "前景色:"
+
+msgid "BG Color:"
+msgstr "背景色:"
+
+msgid "Button preview"
+msgstr "ボタン見本"
+
+msgid "Scanner"
+msgstr "走査器"
+
+msgid "FORWARD"
+msgstr "前進"
+
+msgid "SEARCHING..."
+msgstr "探索中..."
+
+msgid "SEARCH END"
+msgstr "探索終了"
+
+msgid "SWITCH"
+msgstr "切替"
+
+msgid "STEP:"
+msgstr "間隔:"
+
+msgid "LOAD"
+msgstr "読込"
+
+msgid "Wipe SD card"
+msgstr "SD消去"
+
+msgid "Warning !"
+msgstr "警告!"
+
+msgid "Wipe FAT of SD card?"
+msgstr "SDのFAT消去?"
+
+msgid "Wipe SD Card"
+msgstr "SD消去"
+
+msgid "Working..."
+msgstr "作業中..."
+
+msgid "Invalid rolling/fixed code"
+msgstr "可変/固定コード無効"
+
+msgid "Fixed:"
+msgstr "固定:"
+
+msgid "Rolling:"
+msgstr "可変:"
+
+msgid "Learn"
+msgstr "学習"
+
+msgid "Autosave"
+msgstr "自動保存"
+
+msgid "Cart Lock"
+msgstr "カート錠"
+
+msgid "Required WAV files found"
+msgstr "必要WAV有"
+
+msgid "Missing required WAV files"
+msgstr "必要WAV無"
+
+msgid "Signal gen"
+msgstr "信号生成"
+
+msgid "Stop after"
+msgstr "停止間隔"
+
+msgid "Pseudo Noise"
+msgstr "疑似雑音"
+
+msgid "Shape:"
+msgstr "波形:"
+
+msgid "Update"
+msgstr "更新"
+
+msgid "MODE: SINGLE"
+msgstr "モード:単独"
+
+msgid "Target"
+msgstr "目標"
+
+msgid "Freqs"
+msgstr "周波"
+
+msgid "RECORDING!"
+msgstr "記録中!"
+
+msgid "SD ERROR"
+msgstr "SD異常"
+
+msgid "HUNTING..."
+msgstr "探索中..."
+
+msgid "IDLE"
+msgstr "待機"
+
+msgid "Restart HUNT after change"
+msgstr "変更後に再探索"
+
+msgid "LOAD FILE"
+msgstr "読込"
+
+msgid "CLEAR"
+msgstr "消去"
+
+msgid "Energy Threshold:"
+msgstr "エネルギー閾値:"
+
+msgid "USE THE D-PAD TO MOVE"
+msgstr "十字キーで移動"
+
+msgid "EAT THE RED SQUARES TO GROW"
+msgstr "赤い四角を食べて成長"
+
+msgid "DON'T HIT THE WALLS OR SELF"
+msgstr "壁や自分に当たるな"
+
+msgid "PRESS SELECT TO RESTART"
+msgstr "SELECTで再開"
+
+msgid "Empty directory !"
+msgstr "空フォルダ!"
+
+msgid " ROTARY: MOVE SHIP"
+msgstr " ROTARY:船を移動"
+
+msgid " SELECT: FIRE"
+msgstr " SELECT:発射"
+
+msgid " DEFEND EARTH!"
+msgstr " 地球を守れ!"
+
+msgid "HIGH SCORE:"
+msgstr "最高点:"
+
+msgid "Image"
+msgstr "画像"
+
+msgid "Load Image ..."
+msgstr "画像読込..."
+
+msgid "Avg count"
+msgstr "平均数"
+
+msgid "Display line"
+msgstr "表示線"
+
+msgid "Average"
+msgstr "平均"
+
+msgid "Start RX"
+msgstr "受信開始"
+
+msgid "Stop RX"
+msgstr "RX停止"
+
+msgid "Calibrating..."
+msgstr "校正中..."
+
+msgid "No files"
+msgstr "無し"
+
+msgid "Stopwatch"
+msgstr "計時器"
+
+msgid "TOTAL:"
+msgstr "合計:"
+
+msgid "EXIT"
+msgstr "終了"
+
+msgid "UNLOCK"
+msgstr "解錠"
+
+msgid "LOCK"
+msgstr "施錠"
+
+msgid "PANIC"
+msgstr "警報"
+
+msgid "Encrypted"
+msgstr "暗号化"
+
+msgid "Rise"
+msgstr "上昇"
+
+msgid "Fall"
+msgstr "下降"
+
+msgid "Saved"
+msgstr "完了"
+
+msgid "Temperature:"
+msgstr "温度:"
+
+msgid "Count:"
+msgstr "計数:"
+
+msgid "Unknown signal type"
+msgstr "不明信号種別"
+
+msgid "STOP TX"
+msgstr "TX停止"
+
+msgid "START TX"
+msgstr "TX開始"
+
+msgid "Transmission complete"
+msgstr "送信完了"
+
+msgid "Pressure"
+msgstr "気圧"
+
+msgid "Type not TX-supported"
+msgstr "TX非対応種別"
+
+msgid "Error reading file"
+msgstr "ファイル読込異常"
+
+msgid "Error opening file"
+msgstr "開けません"
+
+msgid "Error saving file"
+msgstr "ファイル保存異常"
+
+msgid "Rpt:"
+msgstr "繰:"
+
+msgid "Func:"
+msgstr "機能:"
+
+msgid "Load"
+msgstr "読込"
+
+msgid "Tuner"
+msgstr "調律"
+
+msgid "Instrument:"
+msgstr "楽器:"
+
+msgid "Note:"
+msgstr "音符:"
+
+msgid "Note Frequency:"
+msgstr "音符周波数:"
+
+msgid "Note Octave Shift:"
+msgstr "音符オクターブ:"
+
+msgid "Guitar"
+msgstr "ギター"
+
+msgid "Pitch Fork"
+msgstr "音叉"
+
+msgid "(none)"
+msgstr "(無)"
+
+msgid "Stopped."
+msgstr "停止済"
+
+msgid "Done."
+msgstr "完了"
+
+msgid "Timing:"
+msgstr "時刻:"
+
+msgid "Slot: "
+msgstr "枠: "
+
+msgid "Short Alert"
+msgstr "短警報"
+
+msgid "Long Alert"
+msgstr "長警報"
+
+msgid "Tones"
+msgstr "音調"
+
+msgid "Running"
+msgstr "動作中"
+
+msgid "Idle"
+msgstr "待機"
+
+msgid "Status:"
+msgstr "状態:"
+
+msgid "Decoder:"
+msgstr "復号:"
+
+msgid "Calibration:"
+msgstr "校正:"
+
+msgid "Pending"
+msgstr "保留"
+
+msgid "Ident:"
+msgstr "識別:"
+
+msgid "CW identifier"
+msgstr "CW識別"
+
+msgid "No profile file loaded"
+msgstr "設定未読込"
+
+msgid "write failed"
+msgstr "書込失敗"
+
+msgid "create file err"
+msgstr "作成失敗"
+
+msgid "Color Picker"
+msgstr "色選択"
+
+msgid "Index"
+msgstr "索引"
+
+msgid "Blue"
+msgstr "青"
+
+msgid "Step"
+msgstr "間隔"
+
+msgid "WAV Viewer"
+msgstr "WAV表示"
+
+msgid "WAV viewer"
+msgstr "WAV表示"
+
+msgid "Title:"
+msgstr "題名:"
+
+msgid "Duration:"
+msgstr "時間:"
+
+msgid "Cursor A:"
+msgstr "指標A:"
+
+msgid "Cursor B:"
+msgstr "指標B:"
+
+msgid "Delta:"
+msgstr "差:"
+
+msgid "Gas detector"
+msgstr "ガス検知器"
+
+msgid "Breaker (electricity)"
+msgstr "遮断器(電気)"
+
+msgid "Valve (gas/water)"
+msgstr "弁(ガス/水)"
+
+msgid "Customer unit (display)"
+msgstr "表示装置"
+
+msgid "Waste water"
+msgstr "排水"
+
+msgid "Garbage"
+msgstr "廃棄物"
+
+msgid "Radio converter"
+msgstr "無線変換器"
+
+msgid "Heat (volumetric)"
+msgstr "熱量(体積)"
+
+msgid "Heat (compact)"
+msgstr "熱量(小型)"
+
+msgid "Last Err: None"
+msgstr "前回異常:無"
+
+msgid "Last Err: CRC Fail"
+msgstr "前回異常:CRC"
+
+msgid "Enc: Unknown"
+msgstr "暗号:不明"
+
+msgid "Enc: AES-128"
+msgstr "暗号:AES-128"
+
+msgid "Enc: DES"
+msgstr "暗号:DES"
+
+msgid "Enc: None"
+msgstr "暗号:無"
+
+msgid "Oil"
+msgstr "油"
+
+msgid "Electricity"
+msgstr "電気"
+
+msgid "Heat (out)"
+msgstr "熱(出)"
+
+msgid "Steam"
+msgstr "蒸気"
+
+msgid "Hot water"
+msgstr "温水"
+
+msgid "Water"
+msgstr "水"
+
+msgid "Compressed air"
+msgstr "圧縮空気"
+
+msgid "Cooling (out)"
+msgstr "冷却(出)"
+
+msgid "Cooling (in)"
+msgstr "冷却(入)"
+
+msgid "Heat (in)"
+msgstr "熱(入)"
+
+msgid "Heat/cooling"
+msgstr "熱/冷却"
+
+msgid "Unknown medium"
+msgstr "不明媒体"
+
+msgid "Cold water"
+msgstr "冷水"
+
+msgid "Dual water"
+msgstr "二重水"
+
+msgid "A/D converter"
+msgstr "A/D変換器"
+
+msgid "Smoke detector"
+msgstr "煙検知器"
+
+msgid "Room sensor"
+msgstr "室内センサ"
+
+msgid "ok"
+msgstr "良"
+
+msgid "disk error"
+msgstr "記憶異常"
+
+msgid "SD card not ready"
+msgstr "SD未準備"
+
+msgid "no file"
+msgstr "無し"
+
+msgid "no path"
+msgstr "パス無"
+
+msgid "invalid name"
+msgstr "名称無効"
+
+msgid "denied"
+msgstr "拒否"
+
+msgid "exists"
+msgstr "存在"
+
+msgid "invalid object"
+msgstr "対象無効"
+
+msgid "write protected"
+msgstr "書込禁止"
+
+msgid "invalid drive"
+msgstr "装置無効"
+
+msgid "not enabled"
+msgstr "無効"
+
+msgid "no filesystem"
+msgstr "形式無"
+
+msgid "locked"
+msgstr "施錠"
+
+msgid "too many open files"
+msgstr "ファイル過多"
+
+msgid "invalid parameter"
+msgstr "引数無効"
+
+msgid "end of file"
+msgstr "終端"
+
+msgid "disk full"
+msgstr "記憶満杯"
+
+msgid "unexpected"
+msgstr "予期外"
+
+msgid "unknown"
+msgstr "不明"
+
+msgid "Filetype"
+msgstr "種別"
+
+msgid "Frequency"
+msgstr "周波数"
+
+msgid "Latitute"
+msgstr "緯度"
+
+msgid "Longitude"
+msgstr "経度"
+
+msgid "Unknown"
+msgstr "不明"
+
+msgid "Direction"
+msgstr "方向"
+
+msgid "None"
+msgstr "無"
+
+msgid "Can't load BMP"
+msgstr "BMP読込失敗"
+
+msgid "< PREV"
+msgstr "<前"
+
+msgid "NEXT >"
+msgstr "次>"
+
+msgid "Empty Category"
+msgstr "空分類"
+
+msgid "Map view"
+msgstr "地図表示"
+
+msgid "QR code"
+msgstr "QR表示"
+
+msgid "Save MHz"
+msgstr "保存MHz"
+
+msgid "Done MHz"
+msgstr "完了MHz"
+
+msgid "Text entry"
+msgstr "文字入力"
+
+msgid "Unable to download app."
+msgstr "アプリ取得失敗"
+
+msgid "Unable to run downloaded app."
+msgstr "取得アプリ実行失敗"
+
+msgid "IQ Trim"
+msgstr "IQ切取"
+
+msgid "Flash Utility"
+msgstr "書換工具"
+
+msgid "No matching app found."
+msgstr "該当アプリ無"
+
+msgid "CHARGING"
+msgstr "充電中"
+
+msgid "Bias voltage"
+msgstr "DC電圧"
+
+msgid "FLASH ERR"
+msgstr "書換異常"
+
+msgid "Notice"
+msgstr "注意"
+
+msgid "Not Yet Implemented"
+msgstr "未実装"
+
+msgid "NO"
+msgstr "否"
+
+msgid "Cycles"
+msgstr "回数"
+

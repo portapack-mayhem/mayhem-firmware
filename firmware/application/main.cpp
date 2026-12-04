@@ -139,6 +139,7 @@ Continuous (Fox-oring)
 
 #include <string.h>
 #include "i2cdevmanager.hpp"
+#include "i18n.hpp"
 
 #include "lpc43xx.inc"
 
@@ -213,6 +214,7 @@ int main(void) {
             rtc_interrupt_enable();
 
             Theme::SetTheme((Theme::ThemeId)portapack::persistent_memory::ui_theme_id());
+            i18n::init();
 
             event_loop();
 
