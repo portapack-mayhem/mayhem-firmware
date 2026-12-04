@@ -90,7 +90,11 @@ constexpr uint8_t kXpadAppDlsContinue = 3;
 constexpr uint8_t kXpadAppMotStart = 12;
 constexpr uint8_t kXpadAppMotContinue = 13;
 
-constexpr size_t kMaxDataGroupBytes = 256;
+/* A DLS group is at most 20 bytes (2 prefix, 16 characters, 2 CRC). MOT
+ * slideshow segments are 512 bytes on air, a group up to 528; room here for
+ * 1 KB segments. */
+constexpr size_t kMaxDlsGroupBytes = 24;
+constexpr size_t kMaxMotGroupBytes = 1056;
 
 size_t xpad_subfield_length(uint8_t length_index);
 
@@ -100,11 +104,17 @@ struct XpadSink {
     /* CRC-checked DLS segment, prefix and CRC included. */
     virtual void on_dls_group(const uint8_t* /*data*/, size_t /*length*/) {}
 
+    /* A MOT data group, CRC included and not yet checked. */
     virtual void on_mot_group(const uint8_t* /*data*/, size_t /*length*/) {}
 };
 
 class XpadParser {
    public:
+    XpadParser() = default;
+    /* The groups point into this object's own buffers. */
+    XpadParser(const XpadParser&) = delete;
+    XpadParser& operator=(const XpadParser&) = delete;
+
     void reset();
 
     /* pad: a frame's trailing window ending in the two F-PAD bytes. False if
@@ -112,22 +122,34 @@ class XpadParser {
     bool push_pad(const uint8_t* pad, size_t length, XpadSink& sink);
 
    private:
-    void flush(XpadSink& sink);
-    size_t expected_length() const;
-    void begin(uint8_t app_type);
-    void finish_group();
-    void append(const uint8_t* data, size_t length);
+    /* One application's data group in assembly. Stations interleave DLS and
+     * MOT subfields, so each has its own: one shared group cut every MOT group
+     * at the next DLS start. */
+    struct Group {
+        uint8_t* bytes;
+        size_t capacity;
+        size_t length;
+        size_t announced;
+        bool open;
+    };
 
-    uint8_t group_app_{0};
-    size_t announced_length_{0};
+    Group& group_for(uint8_t app_type);
+    void flush(Group& group, XpadSink& sink);
+    size_t expected_length(const Group& group) const;
+    void append(Group& group, const uint8_t* data, size_t length);
+
+    uint8_t dls_bytes_[kMaxDlsGroupBytes]{};
+    uint8_t mot_bytes_[kMaxMotGroupBytes]{};
+    Group dls_{dls_bytes_, kMaxDlsGroupBytes, 0, 0, false};
+    Group mot_{mot_bytes_, kMaxMotGroupBytes, 0, 0, false};
+    /* The group the last subfield went to: a frame without contents
+     * indicators continues it. */
+    Group* last_{nullptr};
     size_t pending_length_{0};
 
     /* A continuation frame's share, sized by the last indicator; the rest of
      * the caller's window is audio and must not be appended. */
     size_t continuation_length_{0};
-    uint8_t group_[kMaxDataGroupBytes]{};
-    size_t group_length_{0};
-    bool group_open_{false};
 };
 
 } /* namespace ui::external_app::dab_rx::dab */

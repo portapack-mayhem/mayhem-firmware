@@ -158,71 +158,70 @@ size_t xpad_subfield_length(uint8_t length_index) {
 }
 
 void XpadParser::reset() {
-    group_open_ = false;
-    group_length_ = 0;
-    group_app_ = 0;
-    announced_length_ = 0;
+    dls_.open = false;
+    dls_.length = 0;
+    mot_.open = false;
+    mot_.length = 0;
+    mot_.announced = 0;
+    last_ = nullptr;
     pending_length_ = 0;
     continuation_length_ = 0;
 }
 
-void XpadParser::begin(uint8_t app_type) {
-    group_app_ = base_app(app_type);
-    group_length_ = 0;
-    group_open_ = true;
+XpadParser::Group& XpadParser::group_for(uint8_t app_type) {
+    return base_app(app_type) == kXpadAppMotStart ? mot_ : dls_;
 }
 
-void XpadParser::finish_group() {
-    group_open_ = false;
-    group_length_ = 0;
-    announced_length_ = 0;
-}
-
-void XpadParser::append(const uint8_t* data, size_t length) {
-    if (!group_open_)
+void XpadParser::append(Group& group, const uint8_t* data, size_t length) {
+    if (!group.open)
         return;
 
-    const size_t room = kMaxDataGroupBytes - group_length_;
+    const size_t room = group.capacity - group.length;
     if (length > room) {
         /* Abandon rather than emit a truncated group. */
-        group_open_ = false;
-        group_length_ = 0;
+        group.open = false;
+        group.length = 0;
         return;
     }
 
-    std::memcpy(&group_[group_length_], data, length);
-    group_length_ += length;
+    std::memcpy(&group.bytes[group.length], data, length);
+    group.length += length;
 }
 
 /* DLS: two-byte prefix, (prefix & 0x0F) + 1 characters, two-byte CRC.
  * MOT: whatever a preceding length indicator announced. 0 means unknown. */
-size_t XpadParser::expected_length() const {
-    if (group_app_ == kXpadAppMotStart)
-        return announced_length_;
+size_t XpadParser::expected_length(const Group& group) const {
+    if (&group == &mot_)
+        return group.announced;
 
-    if (group_app_ != kXpadAppDlsStart || group_length_ < 1)
+    if (group.length < 1)
         return 0;
 
-    const size_t chars = static_cast<size_t>(group_[0] & 0x0F) + 1;
+    const size_t chars = static_cast<size_t>(group.bytes[0] & 0x0F) + 1;
     return 4 + chars;
 }
 
-void XpadParser::flush(XpadSink& sink) {
-    if (!group_open_ || group_length_ == 0)
+void XpadParser::flush(Group& group, XpadSink& sink) {
+    if (!group.open || group.length == 0)
         return;
 
-    if (group_app_ == kXpadAppDlsStart) {
+    const size_t expected = expected_length(group);
+    if (&group == &dls_) {
         /* A CRC failure means the group was spliced from the wrong bytes. */
-        const size_t expected = expected_length();
-        if (expected != 0 && group_length_ >= expected) {
-            const uint16_t crc = static_cast<uint16_t>(crc16_ccitt(group_, expected - 2) ^ 0xFFFF);
-            if (crc == static_cast<uint16_t>((group_[expected - 2] << 8) | group_[expected - 1]))
-                sink.on_dls_group(group_, expected);
+        if (expected != 0 && group.length >= expected) {
+            const uint16_t crc = static_cast<uint16_t>(crc16_ccitt(group.bytes, expected - 2) ^ 0xFFFF);
+            if (crc == static_cast<uint16_t>((group.bytes[expected - 2] << 8) | group.bytes[expected - 1]))
+                sink.on_dls_group(group.bytes, expected);
         }
-    } else if (group_app_ == kXpadAppMotStart)
-        sink.on_mot_group(group_, group_length_);
+    } else {
+        /* The last subfield is padded to its indicated size: the group ends
+         * where its length indicator said. */
+        sink.on_mot_group(group.bytes, (expected != 0 && group.length > expected) ? expected : group.length);
+    }
 
-    finish_group();
+    group.open = false;
+    group.length = 0;
+    group.announced = 0;
 }
 
 bool XpadParser::push_pad(const uint8_t* pad, size_t length, XpadSink& sink) {
@@ -252,11 +251,11 @@ bool XpadParser::push_pad(const uint8_t* pad, size_t length, XpadSink& sink) {
 
     if (!ci_present) {
         const size_t take = (indicator == 1) ? kShortXpadBytes : continuation_length_;
-        if (group_open_ && take != 0 && take <= xpad_length) {
-            append(x, take);
-            const size_t expected = expected_length();
-            if (expected != 0 && group_length_ >= expected)
-                flush(sink);
+        if (last_ != nullptr && last_->open && take != 0 && take <= xpad_length) {
+            append(*last_, x, take);
+            const size_t expected = expected_length(*last_);
+            if (expected != 0 && last_->length >= expected)
+                flush(*last_, sink);
         }
         return true;
     }
@@ -307,24 +306,30 @@ bool XpadParser::push_pad(const uint8_t* pad, size_t length, XpadSink& sink) {
             continue;
         }
 
+        Group* group = nullptr;
         if (is_start(app)) {
-            flush(sink);
-            begin(app);
-            /* After flush(), which clears it; it arrived earlier this frame. */
-            announced_length_ = pending_length_;
-            pending_length_ = 0;
-            continuation_length_ = len;
-            append(data, len);
-        } else if (is_continue(app) && group_open_ && base_app(app) == group_app_) {
-            continuation_length_ = len;
-            append(data, len);
+            group = &group_for(app);
+            flush(*group, sink);
+            group->open = true;
+            group->length = 0;
+            /* After flush(), which clears it; it arrived earlier this frame.
+             * The length indicator announces the next MOT group only. */
+            if (group == &mot_) {
+                group->announced = pending_length_;
+                pending_length_ = 0;
+            }
+        } else if (is_continue(app) && group_for(app).open) {
+            group = &group_for(app);
         } else {
             continue;
         }
+        continuation_length_ = len;
+        append(*group, data, len);
+        last_ = group;
 
-        const size_t expected = expected_length();
-        if (expected != 0 && group_length_ >= expected)
-            flush(sink);
+        const size_t expected = expected_length(*group);
+        if (expected != 0 && group->length >= expected)
+            flush(*group, sink);
     }
 
     return used > 0;
