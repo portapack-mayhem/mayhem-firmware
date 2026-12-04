@@ -19,8 +19,7 @@
  * Boston, MA 02110-1301, USA.
  */
 
-/* AAC-LC core decoder for DAB+ (ISO/IEC 14496-3), 960-sample frames, mono out
- * (stereo on the HackRF Pro: a CPE plays as L and R).
+/* AAC-LC core decoder for DAB+ (ISO/IEC 14496-3), 960-sample frames, mono out.
  * Core only: FAAD2 is 97 KB against 25 KB free in the code bank, and SBR/PS
  * would add 51 KB, so HE-AAC plays as its 24 kHz core. SCE, or a CPE mixed to
  * (L+R)/2 (M/S, intensity); all codebooks, pulses, TNS, both window shapes.
@@ -62,14 +61,8 @@ class AacLcDecoder {
     /* `sample_rate` is the *core* rate: 24000 for a 48 kHz service with SBR,
      * 16000 for a 32 kHz one. */
     bool configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats);
-#ifdef PRALINE
-    /* Configured for two channels: decode() writes 2 * kAacFrameLength
-     * samples, L and R interleaved. */
-    bool stereo() const { return stereo_; }
-#endif
 
-    /* `pcm` holds kAacFrameLength (twice that, interleaved, when stereo()).
-     * Returns samples written per channel: zero for a rejected
+    /* `pcm` holds kAacFrameLength. Returns samples written: zero for a rejected
      * unit and for the first after configure(), which only primes the overlap.
      * `ok` reports whether the unit parsed. */
     size_t decode(const uint8_t* au, size_t length, int16_t* pcm, bool* ok = nullptr);
@@ -159,15 +152,7 @@ class AacLcDecoder {
 #endif
     void mix_pair(const Ics& right, float* left_spec, float* right_spec, BitReader ms, uint8_t ms_mask_present);
     void store_overlap(const float* src, size_t count);
-#ifdef PRALINE
-    /* stride 2 writes one channel of an interleaved pair. */
-    void filterbank(const Ics& ics, int16_t* pcm, size_t stride);
-    /* The overlap state of the left and right channels trade places, so the
-     * one filterbank serves both. */
-    void swap_channels();
-#else
     void filterbank(const Ics& ics, int16_t* pcm);
-#endif
 
     bool configured_;
     bool rate16_;
@@ -188,15 +173,6 @@ class AacLcDecoder {
     Ics ics_;
 
 #ifdef PRALINE
-    /* The right channel when stereo_: its overlap, and its spectrum and Ics
-     * out of scratch_ while the left channel's filterbank uses all of it. */
-    bool stereo_;
-    uint8_t prev_window_shape_r_;
-    float overlap_scale_r_;
-    int16_t overlap_r_[kAacFrameLength];
-    float right_spec_[kAacFrameLength];
-    Ics ics_r_;
-
     /* Pulse data patches quantised values before dequantisation. */
     uint8_t pulse_present_;
     uint8_t pulse_count_;

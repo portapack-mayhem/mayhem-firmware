@@ -278,28 +278,7 @@ void AacLcDecoder::reset() {
     primed_ = false;
     prev_window_shape_ = 0;
     error_ = kErrNone;
-#ifdef PRALINE
-    std::memset(overlap_r_, 0, sizeof(overlap_r_));
-    overlap_scale_r_ = 0.0f;
-    prev_window_shape_r_ = 0;
-#endif
 }
-
-#ifdef PRALINE
-void AacLcDecoder::swap_channels() {
-    for (size_t i = 0; i < kAacFrameLength; i++) {
-        const int16_t t = overlap_[i];
-        overlap_[i] = overlap_r_[i];
-        overlap_r_[i] = t;
-    }
-    const float scale = overlap_scale_;
-    overlap_scale_ = overlap_scale_r_;
-    overlap_scale_r_ = scale;
-    const uint8_t shape = prev_window_shape_;
-    prev_window_shape_ = prev_window_shape_r_;
-    prev_window_shape_r_ = shape;
-}
-#endif
 
 bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats) {
     if ((sample_rate != 24000 && sample_rate != 16000) || channels < 1 || channels > 2)
@@ -308,9 +287,6 @@ bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scra
     if (scratch == nullptr || scratch_floats < kScratchFloats)
         return false;
     scratch_ = scratch;
-#ifdef PRALINE
-    stereo_ = channels == 2;
-#endif
     configured_ = true;
     reset();
     return true;
@@ -733,8 +709,6 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
     /* With tns_present 0 every tns_n_filt is 0 and this is a no-op. */
     apply_tns(l, ls);
     apply_tns(r, rs);
-    if (stereo_)
-        return;
 #endif
     for (size_t k = 0; k < kAacFrameLength; k++)
         ls[k] = 0.5f * (ls[k] + rs[k]);
@@ -1133,12 +1107,7 @@ void AacLcDecoder::store_overlap(const float* src, size_t count) {
         overlap_[i] = 0;
 }
 
-#ifdef PRALINE
-void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm, size_t stride) {
-#else
 void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
-    constexpr size_t stride = 1;
-#endif
     const bool is_short = ics.window_sequence == kEightShort;
     const size_t half = kAacFrameLength;
 
@@ -1172,7 +1141,7 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
                 w1 = window_val(prev_shape, false, i);
             }
             const float t1 = imdct_first_half(z, half, i) * w1 * norm_long;
-            pcm[i * stride] = float_to_pcm16(float(overlap_[i]) * ov_scale + t1);
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale + t1);
 
             float w2;
             if (ics.window_sequence == kLongStart) {
@@ -1217,9 +1186,9 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
         }
 
         for (size_t i = 0; i < flat; i++)
-            pcm[i * stride] = float_to_pcm16(float(overlap_[i]) * ov_scale);
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale);
         for (size_t i = flat; i < half; i++)
-            pcm[i * stride] = float_to_pcm16(float(overlap_[i]) * ov_scale + acc[i - flat]);
+            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale + acc[i - flat]);
 
         const size_t ov_count = kShortSpan - (half - flat);
         store_overlap(acc + (half - flat), ov_count);
@@ -1279,7 +1248,6 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     bool got_channel = false;
 #ifdef PRALINE
     bool mixed = false;
-    bool have_right = false;
 #endif
 
     for (;;) {
@@ -1304,9 +1272,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
         }
 
         if (id == kIdCpe) {
-            /* Mixed to (L+R)/2, or L and R when stereo_ (Pro). Mono without a
-             * common window (no M/S, rare) plays the first channel, as it
-             * does if the second does not parse. */
+            /* Mixed to (L+R)/2. Without a common window (no M/S, rare) the
+             * first channel plays, as it does if the second does not parse. */
             if (got_channel) {
                 DAB_AAC_SET_ERR(kErrElement);
                 return 0;
@@ -1330,42 +1297,22 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
             if (!decode_channel_stream(br, ics, !common_window, spec))
                 return 0;
             got_channel = true;
-            /* In scratch_: left spectrum [0..959], right spectrum
-             * [960..1919], right Ics in the 512 B tail [1920..2047]. */
-            static_assert(sizeof(Ics) <= (kScratchFloats - 2 * kAacFrameLength) * sizeof(float),
-                          "Ics outgrew scratch tail");
-            float* const rs = scratch_ + kAacFrameLength;
             if (common_window) {
+                /* In scratch_: left spectrum [0..959], right spectrum
+                 * [960..1919], right Ics in the 512 B tail [1920..2047]. */
+                static_assert(sizeof(Ics) <= (kScratchFloats - 2 * kAacFrameLength) * sizeof(float),
+                              "Ics outgrew scratch tail");
+                float* const rs = scratch_ + kAacFrameLength;
                 Ics& r = *new (scratch_ + 2 * kAacFrameLength) Ics(ics);
                 if (decode_channel_stream(br, r, false, rs)) {
                     mix_pair(r, spec, rs, ms, ms_mask_present);
 #ifdef PRALINE
                     mixed = true;
-                    if (stereo_) {
-                        std::memcpy(right_spec_, rs, sizeof(right_spec_));
-                        ics_r_ = r;
-                        have_right = true;
-                    }
 #endif
                 } else {
                     DAB_AAC_SET_ERR(kErrNone);
                 }
             }
-#ifdef PRALINE
-            else if (stereo_) {
-                /* No common window: no M/S or intensity, and each channel
-                 * has its own window and TNS. */
-                Ics& r = *new (scratch_ + 2 * kAacFrameLength) Ics{};
-                if (decode_channel_stream(br, r, true, rs)) {
-                    apply_tns(r, rs);
-                    std::memcpy(right_spec_, rs, sizeof(right_spec_));
-                    ics_r_ = r;
-                    have_right = true;
-                } else {
-                    DAB_AAC_SET_ERR(kErrNone);
-                }
-            }
-#endif
             break;
         }
 
@@ -1419,28 +1366,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
 #ifdef PRALINE
     if (!mixed)
         apply_tns(ics, spec);
-    if (!stereo_) {
-        filterbank(ics, pcm, 1);
-    } else {
-        filterbank(ics, pcm, 2);
-        if (have_right) {
-            swap_channels();
-            std::memcpy(scratch_, right_spec_, sizeof(right_spec_));
-            filterbank(ics_r_, pcm + 1, 2);
-            swap_channels();
-        } else {
-            /* A mono element, or a right channel that did not parse: the
-             * left plays on both, and the right's overlap follows it. */
-            for (size_t i = 0; i < kAacFrameLength; i++)
-                pcm[2 * i + 1] = pcm[2 * i];
-            std::memcpy(overlap_r_, overlap_, sizeof(overlap_r_));
-            overlap_scale_r_ = overlap_scale_;
-            prev_window_shape_r_ = prev_window_shape_;
-        }
-    }
-#else
-    filterbank(ics, pcm);
 #endif
+    filterbank(ics, pcm);
 
     if (ok != nullptr)
         *ok = true;

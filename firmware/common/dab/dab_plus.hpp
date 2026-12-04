@@ -272,13 +272,6 @@ class AudioRing {
      * next core sample. */
     void set_factor(uint8_t factor) { factor_ = (factor == 3) ? 3 : 2; }
 
-#ifdef PRALINE
-    /* Stereo slots hold kCore L/R pairs, so the storage must be twice
-     * kStorage. Set with the factor, when the decoder is configured. */
-    static constexpr size_t kStorageStereo = 2 * kStorage;
-    void set_channels(uint8_t channels) { channels_ = (channels == 2) ? 2 : 1; }
-#endif
-
     /* Baseband thread side. */
 
     uint32_t queued() const { return written_ - read_; }
@@ -287,11 +280,7 @@ class AudioRing {
     int16_t* writable() const {
         if (queued() >= kSlots)
             return nullptr;
-#ifdef PRALINE
-        return storage_ + (written_ % kSlots) * kCore * (channels_ == 2 ? 2 : 1);
-#else
         return storage_ + (written_ % kSlots) * kCore;
-#endif
     }
 
     /* The slot writable() returned must now hold kCore samples. */
@@ -312,10 +301,6 @@ class AudioRing {
      * must match the per-sample step below. */
     void render(uint32_t* out, size_t n) {
 #ifdef PRALINE
-        if (channels_ == 2) {
-            render_stereo(out, n);
-            return;
-        }
         if (factor_ == 3 || phase_ != 0) {
             render3(out, n);
             return;
@@ -498,86 +483,6 @@ class AudioRing {
     }
 #endif
 
-#ifdef PRALINE
-    /* Stereo, both factors, one output at a time: each channel runs the
-     * interpolator render() or render3() would (cubic at 2x, the two Lagrange
-     * taps at 3x) on its own history, and the fade is shared. */
-    void render_stereo(uint32_t* out, size_t n) {
-        const uint32_t written = written_;
-        uint32_t read = read_;
-        uint32_t pos = pos_;
-        int32_t gain = gain_, last = last_, last_r = last_r_;
-        int32_t l0 = d0_, l1 = d1_, l2 = d2_, l3 = d3_;
-        int32_t r0 = e0_, r1 = e1_, r2 = e2_, r3 = e3_;
-        const uint8_t factor = (factor_ == 3) ? 3 : 2;
-        uint8_t phase = (phase_ < factor) ? phase_ : 0;
-        bool dry = false;
-        const int16_t* frame = storage_ + (read % kSlots) * kCore * 2;
-
-        for (size_t i = 0; i < n; i++) {
-            if (phase == 0) {
-                if (read != written) {
-                    last = frame[2 * pos];
-                    last_r = frame[2 * pos + 1];
-                    if (++pos == kCore) {
-                        pos = 0;
-                        ++read;
-                        frame = storage_ + (read % kSlots) * kCore * 2;
-                    }
-                    if (gain < kFade)
-                        ++gain;
-                } else {
-                    dry = true;
-                    if (gain > 0)
-                        --gain;
-                }
-                l0 = l1;
-                l1 = l2;
-                l2 = l3;
-                l3 = (last * gain) >> kFadeShift;
-                r0 = r1;
-                r1 = r2;
-                r2 = r3;
-                r3 = (last_r * gain) >> kFadeShift;
-                out[i] = pack(l1, r1);
-            } else if (factor == 2) {
-                out[i] = pack(saturate((9 * (l1 + l2) - (l0 + l3) + 8) >> 4),
-                              saturate((9 * (r1 + r2) - (r0 + r3) + 8) >> 4));
-            } else if (phase == 1) {
-                out[i] = pack(saturate((-63 * l0 + 759 * l1 + 379 * l2 - 51 * l3 + 512) >> 10),
-                              saturate((-63 * r0 + 759 * r1 + 379 * r2 - 51 * r3 + 512) >> 10));
-            } else {
-                out[i] = pack(saturate((-51 * l0 + 379 * l1 + 759 * l2 - 63 * l3 + 512) >> 10),
-                              saturate((-51 * r0 + 379 * r1 + 759 * r2 - 63 * r3 + 512) >> 10));
-            }
-            if (++phase == factor)
-                phase = 0;
-        }
-
-        read_ = read;
-        pos_ = pos;
-        gain_ = gain;
-        last_ = last;
-        last_r_ = last_r;
-        d0_ = l0;
-        d1_ = l1;
-        d2_ = l2;
-        d3_ = l3;
-        e0_ = r0;
-        e1_ = r1;
-        e2_ = r2;
-        e3_ = r3;
-        phase_ = phase;
-        if (dry)
-            dry_transfers_ = dry_transfers_ + 1;
-    }
-
-    /* Left in the low half, as audio::sample_t lays it out. */
-    static uint32_t pack(int32_t left, int32_t right) {
-        return uint32_t(uint16_t(left)) | (uint32_t(uint16_t(right)) << 16);
-    }
-#endif
-
     static uint32_t pack(int32_t v) {
         return uint32_t(uint16_t(v)) * 0x00010001u;
     }
@@ -603,11 +508,6 @@ class AudioRing {
     volatile uint32_t dry_transfers_;
 
     volatile uint8_t factor_; /* 2 or 3; zero renders as 2 */
-#ifdef PRALINE
-    volatile uint8_t channels_; /* 2 interleaved; zero or 1 mono */
-    int32_t last_r_;
-    int32_t e0_, e1_, e2_, e3_;
-#endif
 
     /* ISR-only state. */
     uint8_t phase_;
