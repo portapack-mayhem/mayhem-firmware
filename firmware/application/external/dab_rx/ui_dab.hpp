@@ -154,6 +154,14 @@ class DabView : public View {
      * (the deinterleaver fill is not a loss) or after 15 s regardless. */
 #ifdef PRALINE
     void account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry);
+    /* Stations heard decoding in stereo, marked "S+" in the list: a station's
+     * channel mode is in its audio superframes, not in the FIC. */
+    static constexpr uint16_t kMscStereo = 1u << 2;
+    static constexpr size_t kStereoMemory = 32;
+    void note_stereo(uint32_t sid);
+    bool is_stereo(uint32_t sid) const;
+    std::array<uint16_t, kStereoMemory> stereo_sids_{};
+    uint8_t stereo_count_{0};
     static constexpr size_t kLostBuckets = 11;
     static constexpr uint16_t kLostBucketFrames = 10;
     static constexpr uint32_t kTransfersPerFrame = 144;

@@ -491,13 +491,21 @@ class DabProcessor : public BasebandProcessor {
     bool aac_lc_configured_;
     uint32_t aac_core_rate_;
     uint8_t aac_channels_;
+#ifdef PRALINE
+    /* Two slots of L/R pairs: stereo services play in stereo. */
+    alignas(4) std::array<int16_t, 4 * dab::kAacFrameLength> aac_pcm_;
+#else
     alignas(4) std::array<int16_t, 2 * dab::kAacFrameLength> aac_pcm_;
+#endif
     /* aac_pcm_ as two 24 kHz core slots, drained by the audio DMA interrupt. */
     dab::AudioRing audio_ring_;
     uint32_t audio_ring_dry_last_;
     static_assert(dab::AudioRing::kCore == dab::kAacFrameLength &&
                       dab::AudioRing::kStorage == 2 * dab::kAacFrameLength,
                   "the ring lives in aac_pcm_");
+#ifdef PRALINE
+    static_assert(dab::AudioRing::kStorageStereo == 4 * dab::kAacFrameLength, "stereo slots fit aac_pcm_");
+#endif
     dab::SuperframeAssembler superframe_;
 
     /* The subchannel as the worker decodes it; size_cu 0 means the FIC only. */

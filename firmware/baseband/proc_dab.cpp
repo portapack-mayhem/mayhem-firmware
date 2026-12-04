@@ -1422,8 +1422,12 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
             /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
              * core (32 kHz services with SBR), two for a 24 kHz one. */
-            if (aac_lc_configured_)
+            if (aac_lc_configured_) {
                 audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
+#ifdef PRALINE
+                audio_ring_.set_channels(aac_lc_.stereo() ? 2 : 1);
+#endif
+            }
         }
     }
 
@@ -1526,6 +1530,9 @@ void DabProcessor::publish_status(bool locked) {
     uint16_t msc_state = 0;
     if (msc_enabled_)
         msc_state = static_cast<uint16_t>(1u | (msc_is_dab_plus_ ? 2u : 0u) |
+#ifdef PRALINE
+                                          ((aac_lc_configured_ && aac_lc_.stereo()) ? 4u : 0u) |
+#endif
                                           ((msc_size_cu_ & 0x7Fu) << 4) |
                                           (((msc_start_cu_ / 32u) & 0x1Fu) << 11));
     const uint32_t dry = audio_ring_.dry_transfers();

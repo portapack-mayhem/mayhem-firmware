@@ -588,7 +588,26 @@ uint8_t power_db(uint32_t ratio) {
 }
 }  // namespace
 
+void DabView::note_stereo(uint32_t sid) {
+    if (sid == 0 || is_stereo(sid))
+        return;
+    stereo_sids_[stereo_count_ % kStereoMemory] = static_cast<uint16_t>(sid);
+    if (stereo_count_ < 0xFF)
+        ++stereo_count_;
+}
+
+bool DabView::is_stereo(uint32_t sid) const {
+    const size_t n = stereo_count_ < kStereoMemory ? stereo_count_ : kStereoMemory;
+    for (size_t i = 0; i < n; i++) {
+        if (stereo_sids_[i] == static_cast<uint16_t>(sid))
+            return true;
+    }
+    return false;
+}
+
 void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry) {
+    /* Stereo is not a new station: the loss window must not restart. */
+    msc_state &= static_cast<uint16_t>(~kMscStereo);
     locked_ = locked;
     /* The null carries no signal, so reference over null power is (S+N)/N.
      * Smoothed over ~16 frames: a frame whose null was missed reads ~7. */
@@ -644,6 +663,8 @@ void DabView::on_status(const DabStatusMessage& m) {
     manage_engagement(locked, m.constellation_r4);
     retry_if_silent(m.msc_state, m.units_decoded);
 #ifdef PRALINE
+    if ((m.msc_state & kMscStereo) && m.units_decoded)
+        note_stereo(selected_sid_);
     account_quality(locked, m.null_dip_ratio, m.msc_state, m.audio_dry);
 #else
     locked_ = locked;
@@ -741,11 +762,16 @@ void DabView::refresh() {
     set_text(text_quality, qbuf);
 #endif
 
-    /* Marker for the picked station, name, then "+" for DAB+ ("X" if this
-     * image cannot play it) and the bit rate right-aligned at the edge:
-     *   ">Station name            +  96k" */
+    /* Marker for the picked station, name, then "+" for DAB+ ("S+" once heard
+     * in stereo, "X" if this image cannot play it) and the bit rate
+     * right-aligned at the edge:
+     *   ">Station name           S+  96k" */
     const size_t columns = static_cast<size_t>(service_rows_[0].parent_rect().width()) / 8;
+#ifdef PRALINE
+    constexpr size_t kTail = 7;
+#else
     constexpr size_t kTail = 6;
+#endif
     const size_t name_width = columns > kTail ? columns - kTail : 0;
     /* Rows are the audio services only; `focus` is a database index and
      * `focus_row` its position among them. */
@@ -795,11 +821,12 @@ void DabView::refresh() {
 
         if (service.has_subchannel()) {
             const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
-            line += (!fits_image(service) || mp2) ? "X " : service.is_dab_plus ? "+ "
-                                                                               : "  ";
+            line += (!fits_image(service) || mp2) ? " X "
+                    : service.is_dab_plus         ? (is_stereo(service.sid) ? "S+ " : " + ")
+                                                  : "   ";
             line += to_string_dec_uint(service.bitrate / 1000, 3) + "k";
         } else {
-            line += "     -";
+            line += "      -";
         }
 
         service_rows_[row].set(line);
