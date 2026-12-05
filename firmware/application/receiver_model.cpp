@@ -96,10 +96,13 @@ void ReceiverModel::set_target_frequency(rf::Frequency f) {
 void ReceiverModel::set_target_frequency_with_hidden_offset(
     rf::Frequency f,
     rf::Frequency offset) {
+    const rf::Frequency prev_effective = persistent_memory::target_frequency() + hidden_offset;
     persistent_memory::set_target_frequency(f);
     settings_.frequency_app_override = f;
     hidden_offset = offset;
-    update_tuning_frequency();
+    if (f + offset != prev_effective) {
+        update_tuning_frequency();
+    }
 }
 
 uint32_t ReceiverModel::baseband_bandwidth() const {
@@ -230,6 +233,15 @@ void ReceiverModel::set_wfm_configuration(uint8_t n) {
     }
 }
 
+bool ReceiverModel::wfm_stereo() const {
+    return wfm_stereo_;
+}
+
+void ReceiverModel::set_wfm_stereo(bool enabled) {
+    wfm_stereo_ = enabled;
+    update_modulation();
+}
+
 uint8_t ReceiverModel::wfmam_configuration() const {
     return settings_.wfmam_config_index;
 }
@@ -337,6 +349,7 @@ void ReceiverModel::initialize() {
     narrowband_capture_enabled_ = false;
 #endif
     hidden_offset = 0;
+    wfm_stereo_ = false;
     application_fs4_direction_ = RxFs4Direction::Down;
     am_spectrum_zoom_ = spectrum_zoom_for_am_config(settings_.am_config_index);
 }
@@ -545,7 +558,7 @@ void ReceiverModel::update_nbfm_configuration() {
 }
 
 void ReceiverModel::update_wfm_configuration() {
-    wfm_configs[wfm_configuration()].apply();
+    wfm_configs[wfm_configuration()].apply(wfm_stereo_);
 }
 
 void ReceiverModel::update_wfmam_configuration() {

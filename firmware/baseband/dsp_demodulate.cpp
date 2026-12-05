@@ -68,8 +68,11 @@ buffer_f32_t SSB::execute(
 
 static inline float angle_approx_0deg27(const complex32_t t) {
     if (t.real()) {
-        const auto x = static_cast<float>(t.imag()) / static_cast<float>(t.real());
-        return x / (1.0f + 0.28086f * x * x);
+        // Algebraically equivalent to x / (1 + 0.28086 * x^2) with x = im/re,
+        // using a single hardware vdiv.f32 instead of two.
+        const float re = static_cast<float>(t.real());
+        const float im = static_cast<float>(t.imag());
+        return (re * im) / (re * re + 0.28086f * im * im);
     } else {
         return (t.imag() < 0) ? -1.5707963268f : 1.5707963268f;
     }

@@ -21,6 +21,7 @@
 
 #include "dsp_decimate.hpp"
 
+#include <cstring>
 #include <hal.h>
 
 namespace dsp {
@@ -706,31 +707,45 @@ void FIR64AndDecimateBy2Real::configure(
 buffer_s16_t FIR64AndDecimateBy2Real::execute(
     const buffer_s16_t& src,
     const buffer_s16_t& dst) {
-    /* int16_t input (sample count "n" must be multiple of 4)
+    /* int16_t input (sample count "n" must be even)
      * -> int16_t output, decimated by 2.
      * taps are normalized to 1 << 16 == 1.0.
+     * Uses 32-bit aligned __SMLAD dual-MAC (2 taps/cycle) with block history copy.
      */
-    auto src_p = src.p;
-    auto dst_p = dst.p;
-    int32_t n = src.count;
-    for (; n > 0; n -= 2) {
-        z[taps_count - 2] = *(src_p++);
-        z[taps_count - 1] = *(src_p++);
+    const int16_t* src_p = src.p;
+    int16_t* dst_p = dst.p;
+    size_t remaining = src.count;
 
-        int32_t t = 0;
-        for (size_t j = 0; j < taps_count; j += 4) {
-            t += z[j + 0] * taps[j + 0];
-            t += z[j + 1] * taps[j + 1];
-            t += z[j + 2] * taps[j + 2];
-            t += z[j + 3] * taps[j + 3];
+    alignas(4) int16_t work[taps_count - 2 + 64];
+    std::memcpy(work, z.data(), (taps_count - 2) * sizeof(int16_t));
 
-            z[j + 0] = z[j + 0 + 2];
-            z[j + 1] = z[j + 1 + 2];
-            z[j + 2] = z[j + 2 + 2];
-            z[j + 3] = z[j + 3 + 2];
+    const uint32_t* const __restrict__ tp = reinterpret_cast<const uint32_t*>(taps.data());
+
+    while (remaining > 0) {
+        const size_t chunk = (remaining > 64) ? 64 : remaining;
+        std::memcpy(&work[taps_count - 2], src_p, chunk * sizeof(int16_t));
+        src_p += chunk;
+        remaining -= chunk;
+
+        const size_t out_count = chunk >> 1;
+        int16_t* __restrict__ out_p = dst_p;
+        for (size_t k = 0; k < out_count; k++) {
+            const uint32_t* const __restrict__ zp = reinterpret_cast<const uint32_t*>(&work[k * 2]);
+            int32_t t = 0;
+            for (size_t j = 0; j < taps_count / 2; j += 4) {
+                t = __SMLAD(zp[j + 0], tp[j + 0], t);
+                t = __SMLAD(zp[j + 1], tp[j + 1], t);
+                t = __SMLAD(zp[j + 2], tp[j + 2], t);
+                t = __SMLAD(zp[j + 3], tp[j + 3], t);
+            }
+            *(out_p++) = static_cast<int16_t>(t >> 16);
         }
-        *(dst_p++) = t / 65536;
+        dst_p = out_p;
+
+        std::memmove(work, &work[chunk], (taps_count - 2) * sizeof(int16_t));
     }
+
+    std::memcpy(z.data(), work, (taps_count - 2) * sizeof(int16_t));
 
     return {dst.p, src.count / 2, src.sampling_rate / 2};
 }
@@ -840,20 +855,24 @@ buffer_c16_t FIRAndDecimateComplex::execute(
 buffer_s16_t DecimateBy2CIC4Real::execute(
     const buffer_s16_t& src,
     const buffer_s16_t& dst) {
-    auto src_p = src.p;
-    auto dst_p = dst.p;
+    const int16_t* src_p = src.p;
+    int16_t* dst_p = dst.p;
     int32_t n = src.count;
+    int32_t s2 = z[2];
+    int32_t s3 = z[3];
+    int32_t s4 = z[4];
     for (; n > 0; n -= 2) {
-        /* TODO: Probably a lot of room to optimize... */
-        z[0] = z[2];
-        z[1] = z[3];
-        z[2] = z[4];
-        z[3] = *(src_p++);
-        z[4] = *(src_p++);
-
-        int32_t t = z[0] + z[1] * 4 + z[2] * 6 + z[3] * 4 + z[4];
-        *(dst_p++) = t / 16;
+        const int32_t x0 = *(src_p++);
+        const int32_t x1 = *(src_p++);
+        const int32_t t = s2 + (s3 << 2) + s4 * 6 + (x0 << 2) + x1;
+        *(dst_p++) = static_cast<int16_t>(t >> 4);
+        s2 = s4;
+        s3 = x0;
+        s4 = x1;
     }
+    z[2] = static_cast<int16_t>(s2);
+    z[3] = static_cast<int16_t>(s3);
+    z[4] = static_cast<int16_t>(s4);
 
     return {dst.p, src.count / 2, src.sampling_rate / 2};
 }
