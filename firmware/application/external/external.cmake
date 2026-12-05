@@ -446,6 +446,11 @@ set(EXTCPPSRC
 	external/subghz_chat/ui_subghz_chat.cpp
 	external/subghz_chat/chat_crypto.cpp
 
+	#fileshare
+	external/fileshare/main.cpp
+	external/fileshare/ui_file_share.cpp
+	external/fileshare/md5.cpp
+
 	#horus rx
 	external/horus_rx/main.cpp
 	external/horus_rx/ui_horus_rx.cpp
@@ -558,6 +563,7 @@ set(EXTAPPLIST
 	wmbus_rx
 	vdl2_rx
 	subghz_chat
+	fileshare
 	horus_rx
 )
 

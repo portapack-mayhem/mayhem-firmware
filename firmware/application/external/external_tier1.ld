@@ -123,6 +123,7 @@ MEMORY
     ram_external_app_vdl2_rx               (rwx) : org = 0xAE120000, len = 32k
     ram_external_app_horus_rx              (rwx) : org = 0xAE130000, len = 32k
     ram_external_app_wspr_rx               (rwx) : org = 0xAE140000, len = 32k
+    ram_external_app_fileshare             (rwx) : org = 0xAE150000, len = 32k
 }
 
 SECTIONS
@@ -726,4 +727,10 @@ SECTIONS
         KEEP(*(.external_app.app_wspr_rx.application_information));
         */external/wspr_rx/*(*ui*external_app*wspr_rx*);
     } > ram_external_app_wspr_rx
+
+    .external_app_fileshare : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_fileshare.application_information));
+        */external/fileshare/*(*ui*external_app*fileshare*);
+    } > ram_external_app_fileshare
 }
