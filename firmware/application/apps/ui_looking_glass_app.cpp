@@ -37,6 +37,27 @@ using namespace portapack;
 
 namespace ui {
 
+namespace {
+
+void insertion_sort_i16(int16_t* arr, uint8_t n) {
+    for (uint8_t i = 1; i < n; i++) {
+        const int16_t key = arr[i];
+        int8_t j = static_cast<int8_t>(i) - 1;
+        while (j >= 0 && arr[j] > key) {
+            arr[j + 1] = arr[j];
+            j--;
+        }
+        arr[j + 1] = key;
+    }
+}
+
+std::string format_snr_db(int16_t snr_cdb) {
+    const int32_t snr_db = (static_cast<int32_t>(snr_cdb) + 50) / 100;
+    return "+" + to_string_dec_int(snr_db) + "dB";
+}
+
+}  // namespace
+
 void GlassView::focus() {
     range_presets.focus();
 }
@@ -58,8 +79,8 @@ int32_t GlassView::map(int32_t value, int32_t fromLow, int32_t fromHigh, int32_t
 void GlassView::update_display_beep() {
     if (beep_enabled) {
         button_beep_squelch.set_style(Theme::getInstance()->fg_green);
-        // bip-XXdb
-        button_beep_squelch.set_text("bip" + to_string_dec_int(beep_squelch, 3) + "db");
+        // bip+XXdB (8 chars)
+        button_beep_squelch.set_text("bip+" + to_string_dec_uint(static_cast<uint32_t>(beep_squelch), 2, '0') + "dB");
         receiver_model.set_headphone_volume(receiver_model.headphone_volume());  // WM8731 hack.
     } else {
         button_beep_squelch.set_style(Theme::getInstance()->bg_darkest);
@@ -82,17 +103,237 @@ rf::Frequency GlassView::get_freq_from_bin_pos(uint16_t pos) {
     return sweep.point_freq(pos);
 }
 
-void GlassView::on_marker_change(int8_t delta) {
-    if ((marker_pixel_index + delta) < 0)
-        marker_pixel_index = marker_pixel_index + delta + points;
-    else if ((marker_pixel_index + delta) >= points)
-        marker_pixel_index = marker_pixel_index + delta - points;
-    else
-        marker_pixel_index = marker_pixel_index + delta;
+rf::Frequency GlassView::get_peak_freq(uint16_t pos) {
+    const rf::Frequency base_freq = get_freq_from_bin_pos(pos);
+    if (pos == 0 || pos + 1 >= points)
+        return base_freq;
 
-    marker = get_freq_from_bin_pos(marker_pixel_index);
+    const int32_t vl = smooth_cdb[pos - 1];
+    const int32_t vm = smooth_cdb[pos];
+    const int32_t vr = smooth_cdb[pos + 1];
+    if (vl == spec_an::kNoData || vm == spec_an::kNoData || vr == spec_an::kNoData)
+        return base_freq;
+
+    // 3-point integer parabolic peak interpolation (clamped to +/- half bin).
+    const int32_t den = 2 * (2 * vm - vl - vr);
+    if (den <= 0)
+        return base_freq;
+
+    const int32_t offset_pct = std::clamp<int32_t>(((vr - vl) * 100) / den, -50, 50);
+    const int64_t bin_hz = static_cast<int64_t>(looking_glass_range) / std::max<int64_t>(points - 1, 1);
+    const int64_t refined = static_cast<int64_t>(base_freq) + (bin_hz * offset_pct) / 100;
+    return static_cast<rf::Frequency>(std::max<int64_t>(refined, 0));
+}
+
+void GlassView::set_marker_pos(uint16_t pos, rf::Frequency exact_freq) {
+    if (points == 0)
+        return;
+    marker_pixel_index = std::min<uint16_t>(pos, points - 1);
+    marker = (exact_freq > 0) ? exact_freq : get_freq_from_bin_pos(marker_pixel_index);
     field_marker.set_text(to_string_short_freq(marker));
+    update_marker_snr_text();
+    update_peak_stats_text();
     plot_marker(marker_pixel_index);  // Refresh marker on screen
+}
+
+void GlassView::on_marker_change(int8_t delta) {
+    if (points == 0)
+        return;
+    int32_t next_pos = static_cast<int32_t>(marker_pixel_index) + delta;
+    if (next_pos < 0)
+        next_pos += points;
+    else if (next_pos >= points)
+        next_pos -= points;
+
+    set_marker_pos(static_cast<uint16_t>(next_pos));
+}
+
+void GlassView::select_next_peak() {
+    if (peak_count == 0)
+        return;
+
+    if (!peak_cycle_started) {
+        peak_cycle_index = 0;
+        peak_cycle_started = true;
+    } else {
+        peak_cycle_index = (peak_cycle_index + 1) % peak_count;
+    }
+
+    const PeakEntry& pk = peaks[peak_cycle_index];
+    set_marker_pos(pk.x, pk.freq);
+}
+
+void GlassView::update_marker_snr_text() {
+    if (marker_pixel_index >= points || smooth_cdb[marker_pixel_index] == spec_an::kNoData) {
+        if (last_marker_snr_db != -2) {
+            last_marker_snr_db = -2;
+            text_marker_snr.set_style(Theme::getInstance()->fg_light);
+            text_marker_snr.set(" --dB  ");
+        }
+        return;
+    }
+
+    const int16_t snr_db = static_cast<int16_t>((static_cast<int32_t>(snr_cdb[marker_pixel_index]) + 50) / 100);
+    if (snr_db == last_marker_snr_db)
+        return;
+
+    last_marker_snr_db = snr_db;
+    if (snr_db >= 15) {
+        text_marker_snr.set_style(Theme::getInstance()->fg_green);
+    } else if (snr_db >= 6) {
+        text_marker_snr.set_style(Theme::getInstance()->fg_yellow);
+    } else {
+        text_marker_snr.set_style(Theme::getInstance()->fg_light);
+    }
+    text_marker_snr.set("+" + to_string_dec_int(snr_db) + "dB");
+}
+
+void GlassView::update_peak_stats_text() {
+    std::string stats;
+    if (peak_count == 0) {
+        stats = "NO PEAK (>6dB)";
+    } else {
+        // Show the ranked peak the marker is currently sitting on, otherwise #1.
+        uint8_t idx = 0;
+        for (uint8_t i = 0; i < peak_count; i++) {
+            const int32_t dist = static_cast<int32_t>(peaks[i].x) - static_cast<int32_t>(marker_pixel_index);
+            if (dist >= -1 && dist <= 1) {
+                idx = i;
+                break;
+            }
+        }
+        const PeakEntry& pk = peaks[idx];
+        const int8_t decimals = (pk.freq >= 1000 * MHZ_DIV) ? 1 : 2;
+        const std::string rank = "#" + to_string_dec_uint(idx + 1);
+        const std::string freq_str = to_string_rounded_freq(pk.freq, decimals);
+        const std::string snr_str = format_snr_db(pk.snr_cdb);
+        stats = rank + " " + freq_str + "M " + snr_str;
+        if (stats.size() > 16) {
+            stats = rank + " " + freq_str + " " + snr_str;
+        }
+    }
+
+    if (stats != last_peak_stats) {
+        last_peak_stats = stats;
+        freq_stats.set(stats);
+    }
+}
+
+void GlassView::compute_snr_and_peaks() {
+    if (points == 0)
+        return;
+
+    // 1. Estimate global noise floor from 32 evenly spaced bins (25th percentile), IIR-smoothed.
+    constexpr uint8_t kFloorSamples = 32;
+    int16_t sample_buf[kFloorSamples];
+    uint8_t sample_count = 0;
+    for (uint8_t i = 0; i < kFloorSamples; i++) {
+        const uint16_t idx = static_cast<uint16_t>((static_cast<uint32_t>(i) * (points - 1)) / (kFloorSamples - 1));
+        if (smooth_cdb[idx] != spec_an::kNoData)
+            sample_buf[sample_count++] = smooth_cdb[idx];
+    }
+    if (sample_count > 0) {
+        insertion_sort_i16(sample_buf, sample_count);
+        const int16_t raw_floor = sample_buf[sample_count / 4];
+        if (!noise_floor_valid) {
+            noise_floor_cdb = raw_floor;
+            noise_floor_valid = true;
+        } else {
+            noise_floor_cdb = static_cast<int16_t>((3 * static_cast<int32_t>(noise_floor_cdb) + raw_floor) / 4);
+        }
+    }
+
+    // 2. Per-bin OS-CFAR local noise floor (guard +/-3 px clears 200 kHz WFM channels at 87-108 MHz;
+    //    8 training cells each side, 30th percentile resists adjacent strong stations).
+    constexpr int16_t kGuard = 3;
+    constexpr int16_t kTrain = 8;
+    int16_t win[kTrain * 2];
+
+    for (uint16_t x = 0; x < points; x++) {
+        if (smooth_cdb[x] == spec_an::kNoData) {
+            if (live_frequency_view != 2)
+                snr_cdb[x] = 0;
+            continue;
+        }
+
+        uint8_t n = 0;
+        const int16_t l_begin = std::max<int16_t>(0, static_cast<int16_t>(x) - kGuard - kTrain);
+        const int16_t l_end = static_cast<int16_t>(x) - kGuard;
+        for (int16_t k = l_begin; k < l_end; k++) {
+            if (smooth_cdb[k] != spec_an::kNoData)
+                win[n++] = smooth_cdb[k];
+        }
+
+        const int16_t r_begin = static_cast<int16_t>(x) + kGuard + 1;
+        const int16_t r_end = std::min<int16_t>(static_cast<int16_t>(points), static_cast<int16_t>(x) + kGuard + kTrain + 1);
+        for (int16_t k = r_begin; k < r_end; k++) {
+            if (smooth_cdb[k] != spec_an::kNoData)
+                win[n++] = smooth_cdb[k];
+        }
+
+        int16_t local_floor = noise_floor_cdb;
+        if (n > 0) {
+            insertion_sort_i16(win, n);
+            local_floor = win[(n * 3) / 10];
+        }
+
+        const int32_t diff = static_cast<int32_t>(smooth_cdb[x]) - static_cast<int32_t>(local_floor);
+        const int16_t cur_snr = static_cast<int16_t>(std::clamp<int32_t>(diff, 0, 12000));
+        if (live_frequency_view == 2) {
+            if (cur_snr > snr_cdb[x])
+                snr_cdb[x] = cur_snr;
+        } else {
+            snr_cdb[x] = cur_snr;
+        }
+    }
+
+    // 3. Greedy non-maximum suppression to collect Top-K high-SNR local peaks.
+    const int16_t min_peak_snr = std::max<int16_t>(snr_gate_cdb, 600);  // At least +6 dB SNR
+    peak_count = 0;
+    for (uint8_t p = 0; p < kMaxPeaks; p++) {
+        int16_t best_snr = min_peak_snr - 1;
+        int32_t best_x = -1;
+
+        for (uint16_t x = 0; x < points; x++) {
+            const int16_t s = snr_cdb[x];
+            if (s <= best_snr)
+                continue;
+            if ((x > 0 && s < snr_cdb[x - 1]) || (x + 1 < points && s < snr_cdb[x + 1]))
+                continue;
+
+            bool too_close = false;
+            for (uint8_t j = 0; j < peak_count; j++) {
+                const int32_t d = static_cast<int32_t>(x) - static_cast<int32_t>(peaks[j].x);
+                if (d > -kPeakMinSep && d < kPeakMinSep) {
+                    too_close = true;
+                    break;
+                }
+            }
+            if (too_close)
+                continue;
+
+            best_snr = s;
+            best_x = x;
+        }
+
+        if (best_x < 0)
+            break;
+
+        const uint16_t px = static_cast<uint16_t>(best_x);
+        peaks[peak_count++] = {px, best_snr, get_peak_freq(px)};
+    }
+}
+
+uint8_t GlassView::cdb_to_level(int16_t cdb, int16_t local_snr_cdb) const {
+    if (cdb == spec_an::kNoData)
+        return 0;
+    if (snr_gate_cdb > 0 && local_snr_cdb < snr_gate_cdb)
+        return 0;
+
+    const int32_t rel = static_cast<int32_t>(cdb) - static_cast<int32_t>(noise_floor_cdb);
+    if (rel <= 0)
+        return 0;
+    return static_cast<uint8_t>(std::clamp<int32_t>((rel * 255) / kDisplaySpanCdb, 0, 255));
 }
 
 void GlassView::start_sweep() {
@@ -109,9 +350,17 @@ void GlassView::start_sweep() {
     // and freeze the UI.
     params.frame_paced = true;
 
-    std::fill(sweep_max.begin(), sweep_max.end(), 0);
+    std::fill(sweep_cdb.begin(), sweep_cdb.end(), spec_an::kNoData);
+    std::fill(line_cdb.begin(), line_cdb.end(), spec_an::kNoData);
+    std::fill(smooth_cdb.begin(), smooth_cdb.end(), spec_an::kNoData);
+    std::fill(snr_cdb.begin(), snr_cdb.end(), 0);
     line_ready = false;
-    range_max_power = 0;
+    noise_floor_valid = false;
+    peak_count = 0;
+    peak_cycle_index = 0;
+    peak_cycle_started = false;
+    last_marker_snr_db = -1;
+    last_peak_stats.clear();
 
     sweep.start(params);
     if (paused)
@@ -119,13 +368,21 @@ void GlassView::start_sweep() {
 }
 
 void GlassView::reset_live_view() {
-    max_freq_hold = 0;
-    max_freq_power = -1000;
+    std::fill(smooth_cdb.begin(), smooth_cdb.end(), spec_an::kNoData);
+    std::fill(snr_cdb.begin(), snr_cdb.end(), 0);
+    noise_floor_valid = false;
+    peak_count = 0;
+    peak_cycle_index = 0;
+    peak_cycle_started = false;
+    last_marker_snr_db = -1;
+    last_peak_stats.clear();
 
-    // Clear screen in peak mode.
+    // Clear spectrum area in peak/level view.
     const int spectrum_height = screen_height - spectrum_y;
     if (live_frequency_view == 2)
         display.fill_rectangle({{0, spectrum_y}, {screen_width, spectrum_height}}, {0, 0, 0});
+    update_marker_snr_text();
+    update_peak_stats_text();
 }
 
 void GlassView::on_slice(const SpecAnSliceMessage& message) {
@@ -135,11 +392,9 @@ void GlassView::on_slice(const SpecAnSliceMessage& message) {
 
     const uint16_t end = std::min<uint16_t>(message.px_end, points);
     for (uint16_t x = message.px_begin; x < end; x++) {
-        const uint8_t power = sweep.power(src[x]);  // same scale as the classic spectrum
-        if (power > sweep_max[x])
-            sweep_max[x] = power;
-        if (power > range_max_power)
-            range_max_power = power;
+        const int16_t cdb = src[x];
+        if (cdb != spec_an::kNoData && cdb > sweep_cdb[x])
+            sweep_cdb[x] = cdb;
     }
     if (message.last) {
         // Only whole sweeps reach the screen: a line taken mid sweep would show
@@ -148,9 +403,10 @@ void GlassView::on_slice(const SpecAnSliceMessage& message) {
         // slice is dropped the same way.
         const bool complete = sweep.sweep_complete();
         for (uint16_t x = 0; x < points; x++) {
-            if (complete && (!line_ready || sweep_max[x] > line_max[x]))
-                line_max[x] = sweep_max[x];
-            sweep_max[x] = 0;
+            if (complete && sweep_cdb[x] != spec_an::kNoData &&
+                (!line_ready || sweep_cdb[x] > line_cdb[x]))
+                line_cdb[x] = sweep_cdb[x];
+            sweep_cdb[x] = spec_an::kNoData;
         }
         if (complete)
             line_ready = true;
@@ -164,62 +420,78 @@ void GlassView::on_frame_sync() {
 }
 
 void GlassView::draw_line() {
-    // Sweeps can complete faster than frames: line_max holds the peak of all of
-    // them. Handlers pumped below may start a new hold once line_ready is cleared.
+    // Update smoothed trace before computing SNR and peaks.
+    const int32_t integrate = (live_frequency_view > 0) ? live_frequency_integrate : 2;
     for (uint16_t xpos = 0; xpos < points; xpos++) {
-        uint8_t power = line_max[xpos];
-        if (power <= min_color_power)
-            power = 0;                                                                                                    // Filtered out, show black
-        spectrum_row[xpos] = gradient.lut[power];                                                                         // row of colors
-        spectrum_data[xpos] = (live_frequency_integrate * spectrum_data[xpos] + power) / (live_frequency_integrate + 1);  // smoothing
+        const int16_t cdb = line_cdb[xpos];
+        if (cdb != spec_an::kNoData) {
+            if (smooth_cdb[xpos] == spec_an::kNoData) {
+                smooth_cdb[xpos] = cdb;
+            } else {
+                smooth_cdb[xpos] = static_cast<int16_t>((integrate * static_cast<int32_t>(smooth_cdb[xpos]) + cdb) / (integrate + 1));
+            }
+        }
+    }
+
+    compute_snr_and_peaks();
+
+    for (uint16_t xpos = 0; xpos < points; xpos++) {
+        const int16_t wf_cdb = (line_cdb[xpos] != spec_an::kNoData) ? line_cdb[xpos] : smooth_cdb[xpos];
+        const uint8_t wf_level = cdb_to_level(wf_cdb, snr_cdb[xpos]);
+        spectrum_row[xpos] = gradient.lut[wf_level];
+        spectrum_data[xpos] = cdb_to_level(smooth_cdb[xpos], snr_cdb[xpos]);
+        line_cdb[xpos] = spec_an::kNoData;
     }
     line_ready = false;
 
-    const int8_t beep_power = map(range_max_power, 0, 255, -100, 20);
-    if (beep_power >= beep_squelch && chTimeNow() - last_beep >= 250) {
-        baseband::request_audio_beep(map(range_max_power, 0, 256, 400, 2600), 24000, 250);
-        last_beep = chTimeNow();
+    if (beep_enabled && peak_count > 0) {
+        const int32_t best_snr_db = peaks[0].snr_cdb / 100;
+        if (best_snr_db >= beep_squelch && chTimeNow() - last_beep >= 250) {
+            const int32_t pitch = map(std::clamp<int32_t>(best_snr_db, 0, 45), 0, 45, 400, 2600);
+            baseband::request_audio_beep(pitch, 24000, 250);
+            last_beep = chTimeNow();
+        }
     }
-    range_max_power = 0;
+
+    update_marker_snr_text();
+    update_peak_stats_text();
 
     if (live_frequency_view > 0) {
-        constexpr int rssi_sample_range = 256;
-        constexpr float rssi_voltage_min = 0.4;
-        constexpr float rssi_voltage_max = 2.2;
-        constexpr float adc_voltage_max = 3.3;
-        constexpr int raw_min = 0.5f + rssi_sample_range * rssi_voltage_min / adc_voltage_max;
-        constexpr int raw_max = 0.5f + rssi_sample_range * rssi_voltage_max / adc_voltage_max;
         const int spectrum_height = screen_height - spectrum_y;
-        // drawing and keeping track of max freq
+        const Color crosshair_color{70, 25, 25};
         for (uint16_t xpos = 0; xpos < points; xpos++) {
-            // save max powerwull freq
-            if (spectrum_data[xpos] > max_freq_power) {
-                max_freq_power = spectrum_data[xpos];
-                max_freq_hold = get_freq_from_bin_pos(xpos);
-            }
-            int16_t point = map(spectrum_data[xpos], 0, 255, 0, spectrum_height);
-            // clear if not in peak view
+            const int16_t point = map(spectrum_data[xpos], 0, 255, 0, spectrum_height);
+            // Clear above bar in live level view (fixed height: spectrum_height - point).
             if (live_frequency_view != 2) {
-                display.fill_rectangle({{xpos, spectrum_y}, {1, screen_height - point}}, {0, 0, 0});
+                const Color bg = (xpos == marker_pixel_index) ? crosshair_color : Color{0, 0, 0};
+                display.fill_rectangle({{xpos, spectrum_y}, {1, spectrum_height - point}}, bg);
             }
-            display.fill_rectangle({{xpos, screen_height - point}, {1, point}}, gradient.lut[spectrum_data[xpos]]);
+            if (point > 0) {
+                display.fill_rectangle({{xpos, screen_height - point}, {1, point}}, gradient.lut[spectrum_data[xpos]]);
+            }
             // Let the sweep advance while we draw: retune requests wait in the queue otherwise.
             if ((xpos & 31) == 31)
                 EventDispatcher::pump_application_queue();
         }
-        // indicate RSSI min and max power
-        if (show_rssi_guides) {
-            display.fill_rectangle({{0, screen_height - map(raw_min, 0, 255, 0, spectrum_height)}, {screen_width, 1}}, -gradient.lut[raw_min]);
-            display.fill_rectangle({{0, screen_height - map(raw_max, 0, 255, 0, spectrum_height)}, {screen_width, 1}}, -gradient.lut[raw_max]);
+        // Draw SNR reference grid lines (+10 dB, +20 dB, +30 dB above noise floor, and active SNR gate).
+        if (show_snr_guides) {
+            const Color grid_color{64, 64, 64};
+            for (int32_t db_cdb = 1000; db_cdb <= 3000; db_cdb += 1000) {
+                const int16_t y = static_cast<int16_t>(screen_height - map(db_cdb, 0, kDisplaySpanCdb, 0, spectrum_height));
+                if (y >= spectrum_y && y < screen_height)
+                    display.fill_rectangle({{0, y}, {screen_width, 1}}, grid_color);
+            }
+            if (snr_gate_cdb > 0) {
+                const int16_t gate_y = static_cast<int16_t>(screen_height - map(snr_gate_cdb, 0, kDisplaySpanCdb, 0, spectrum_height));
+                if (gate_y >= spectrum_y && gate_y < screen_height)
+                    display.fill_rectangle({{0, gate_y}, {screen_width, 1}}, Theme::getInstance()->fg_cyan->foreground);
+            }
         }
-        if (last_max_freq != max_freq_hold) {
-            last_max_freq = max_freq_hold;
-            freq_stats.set("MAX: " + to_string_short_freq(max_freq_hold));
-        }
-        plot_marker(marker_pixel_index);
     } else {
         display.draw_pixels({{0, display.scroll(1)}, {screen_width, 1}}, spectrum_row);  // new line at top, one less var, speedier
     }
+
+    plot_marker(marker_pixel_index);
 }
 
 void GlassView::on_hide() {
@@ -229,11 +501,48 @@ void GlassView::on_hide() {
 }
 
 void GlassView::on_show() {
-    display.scroll_set_area(109, screen_height - 1);  // Restart scroll on the correct coordinates
+    if (live_frequency_view == 0) {
+        display.scroll_set_area(spectrum_y, screen_height - 1);  // Restart scroll on the correct coordinates
+    } else {
+        display.scroll_disable();
+    }
+    plot_marker(marker_pixel_index);
     if (!paused) {
-        std::fill(sweep_max.begin(), sweep_max.end(), 0);
+        std::fill(sweep_cdb.begin(), sweep_cdb.end(), spec_an::kNoData);
         sweep.resume();
     }
+}
+
+bool GlassView::on_touch(const TouchEvent event) {
+    if (points == 0)
+        return false;
+
+    if (event.type == TouchEvent::Type::Start && event.point.y() < marker_bar_y)
+        return false;
+
+    if (event.type == TouchEvent::Type::End)
+        return true;
+
+    const int16_t raw_x = std::clamp<int16_t>(event.point.x(), 0, static_cast<int16_t>(points - 1));
+    if (event.type == TouchEvent::Type::Start) {
+        // Snap tap to the strongest local SNR peak within +/-8 px if >= +6 dB.
+        constexpr int16_t kSnapRadius = 8;
+        const int16_t lo = std::max<int16_t>(0, raw_x - kSnapRadius);
+        const int16_t hi = std::min<int16_t>(static_cast<int16_t>(points - 1), raw_x + kSnapRadius);
+        int16_t best_x = raw_x;
+        int16_t best_snr = 599;
+        for (int16_t x = lo; x <= hi; x++) {
+            if (snr_cdb[x] > best_snr) {
+                best_snr = snr_cdb[x];
+                best_x = x;
+            }
+        }
+        const rf::Frequency freq = (best_snr >= 600) ? get_peak_freq(static_cast<uint16_t>(best_x)) : 0;
+        set_marker_pos(static_cast<uint16_t>(best_x), freq);
+    } else if (event.type == TouchEvent::Type::Move) {
+        set_marker_pos(static_cast<uint16_t>(raw_x));
+    }
+    return true;
 }
 
 void GlassView::on_range_changed() {
@@ -255,15 +564,32 @@ void GlassView::on_range_changed() {
 }
 
 void GlassView::plot_marker(uint16_t pos) {
-    uint16_t shift_y = 0;
-    if (live_frequency_view > 0)  // plot one line down when in live view
-    {
-        shift_y = 16;
+    portapack::display.fill_rectangle({0, marker_bar_y, screen_width, marker_bar_height}, Theme::getInstance()->bg_darkest->background);
+
+    // Draw Top-K high-SNR peak ticks along the bottom half of the marker bar.
+    for (uint8_t i = 0; i < peak_count; i++) {
+        const int16_t px = static_cast<int16_t>(peaks[i].x);
+        const Color tick_color = (i == 0)  ? Theme::getInstance()->fg_green->foreground
+                                 : (i < 5) ? Theme::getInstance()->fg_cyan->foreground
+                                           : Theme::getInstance()->fg_yellow->foreground;
+        const Dim tick_h = (i == 0) ? 5 : (i < 5) ? 4
+                                                  : 3;
+        const int16_t half_w = (i < 5) ? 1 : 0;
+        const int16_t x0 = std::max<int16_t>(0, px - half_w);
+        const int16_t x1 = std::min<int16_t>(screen_width - 1, px + half_w);
+        portapack::display.fill_rectangle({x0, static_cast<Coord>(marker_bar_y + marker_bar_height - tick_h), static_cast<Dim>(x1 - x0 + 1), tick_h}, tick_color);
     }
-    portapack::display.fill_rectangle({0, 100 + shift_y, screen_width, 8}, Theme::getInstance()->bg_darkest->background);  // Clear old marker and whole marker rectangle btw
-    portapack::display.fill_rectangle({pos - 2, 100 + shift_y, 5, 3}, Theme::getInstance()->fg_red->foreground);           // Red marker top
-    portapack::display.fill_rectangle({pos - 1, 103 + shift_y, 3, 3}, Theme::getInstance()->fg_red->foreground);           // Red marker middle
-    portapack::display.fill_rectangle({pos, 106 + shift_y, 1, 2}, Theme::getInstance()->fg_red->foreground);               // Red marker bottom
+
+    // Draw red marker triangle on top (clamped to screen bounds to avoid unsigned underflow).
+    const int16_t p = std::clamp<int16_t>(static_cast<int16_t>(pos), 0, screen_width - 1);
+    const Color red = Theme::getInstance()->fg_red->foreground;
+    const int16_t t0 = std::max<int16_t>(0, p - 2);
+    const int16_t t1 = std::min<int16_t>(screen_width - 1, p + 2);
+    const int16_t m0 = std::max<int16_t>(0, p - 1);
+    const int16_t m1 = std::min<int16_t>(screen_width - 1, p + 1);
+    portapack::display.fill_rectangle({t0, marker_bar_y, static_cast<Dim>(t1 - t0 + 1), 3}, red);
+    portapack::display.fill_rectangle({m0, marker_bar_y + 3, static_cast<Dim>(m1 - m0 + 1), 3}, red);
+    portapack::display.fill_rectangle({p, marker_bar_y + 6, 1, 4}, red);
 }
 
 void GlassView::update_min(int32_t v) {
@@ -323,8 +649,10 @@ GlassView::GlassView(
     receiver_model.enable();
 
     points = std::min<uint16_t>(screen_width, spec_an::kPoints);
-    sweep_max.resize(points);
-    line_max.resize(points);
+    sweep_cdb.assign(points, spec_an::kNoData);
+    line_cdb.assign(points, spec_an::kNoData);
+    smooth_cdb.assign(points, spec_an::kNoData);
+    snr_cdb.assign(points, 0);
     spectrum_row.resize(screen_width);
     spectrum_data.resize(screen_width);
     if (!gradient.load_file(default_gradient_file)) {
@@ -337,7 +665,6 @@ GlassView::GlassView(
                   &field_lna,
                   &field_vga,
                   &field_range,
-                  //&steps_config,
                   &scan_type,
                   &view_config,
                   &level_integration,
@@ -347,13 +674,16 @@ GlassView::GlassView(
                   &range_presets,
                   &button_beep_squelch,
                   &field_marker,
+                  &text_marker_snr,
                   &field_trigger,
                   &button_marker_minus,
                   &button_marker_plus,
+                  &button_peak,
                   &button_jump,
                   &button_rst,
                   &button_rssi,
-                  &freq_stats, &button_play});
+                  &freq_stats,
+                  &button_play});
 
     load_presets();  // Load available presets from TXT files (or default).
     preset_index = clip<uint8_t>(preset_index, 0, presets_db.size());
@@ -404,37 +734,30 @@ GlassView::GlassView(
         live_frequency_view = v;
 
         switch (v) {
-            case 0:  // SPEC
+            case 0:  // SPEC (Waterfall)
                 level_integration.hidden(true);
-                freq_stats.hidden(true);
-                button_jump.hidden(true);
-                button_rst.hidden(true);
                 button_rssi.hidden(true);
-                display.scroll_set_area(109, screen_height - 1);  // Restart scroll on the correct coordinates.
+                display.fill_rectangle({{0, spectrum_y}, {screen_width, screen_height - spectrum_y}}, {0, 0, 0});
+                display.scroll_set_area(spectrum_y, screen_height - 1);
                 break;
 
             case 1:  // LEVEL
-                display.fill_rectangle({{0, 108}, {screen_width, 24}}, {0, 0, 0});
                 display.scroll_disable();
+                display.fill_rectangle({{0, spectrum_y}, {screen_width, screen_height - spectrum_y}}, {0, 0, 0});
                 level_integration.hidden(false);
-                freq_stats.hidden(false);
-                button_jump.hidden(false);
-                button_rst.hidden(false);
                 button_rssi.hidden(false);
                 break;
 
             case 2:  // PEAK
             default:
-                display.fill_rectangle({{0, 108}, {screen_width, 24}}, {0, 0, 0});
                 display.scroll_disable();
+                display.fill_rectangle({{0, spectrum_y}, {screen_width, screen_height - spectrum_y}}, {0, 0, 0});
                 level_integration.hidden(false);
-                freq_stats.hidden(false);
-                button_jump.hidden(false);
-                button_rst.hidden(false);
                 button_rssi.hidden(false);
                 break;
         }
 
+        plot_marker(marker_pixel_index);
         set_dirty();
     };
     view_config.set_selected_index(live_frequency_view);
@@ -447,9 +770,11 @@ GlassView::GlassView(
 
     filter_config.on_change = [this](size_t ix, OptionsField::value_t v) {
         reset_live_view();
-        min_color_power = v;
+        snr_gate_cdb = static_cast<int16_t>(v);
         filter_index = ix;
     };
+    if (filter_index >= 5)
+        filter_index = 0;
     filter_config.set_selected_index(filter_index);
 
     range_presets.on_change = [this](size_t ix, OptionsField::value_t v) {
@@ -492,9 +817,13 @@ GlassView::GlassView(
         on_marker_change(1);
     };
 
+    button_peak.on_select = [this](Button&) {
+        select_next_peak();
+    };
+
     button_jump.on_select = [this](Button&) {
-        // Launch Audio with peak frequency.
-        launch_audio(max_freq_hold);
+        // Launch Audio on the selected marker frequency (or top peak if marker unset).
+        launch_audio(marker > 0 ? marker : (peak_count > 0 ? peaks[0].freq : 0));
     };
 
     button_rst.on_select = [this](Button&) {
@@ -502,8 +831,8 @@ GlassView::GlassView(
     };
 
     button_rssi.on_select = [this](Button& button) {
-        show_rssi_guides = !show_rssi_guides;
-        if (show_rssi_guides) {
+        show_snr_guides = !show_snr_guides;
+        if (show_snr_guides) {
             button.set_style(Theme::getInstance()->fg_green);
         } else {
             button.set_style(Theme::getInstance()->bg_darkest);
@@ -521,18 +850,22 @@ GlassView::GlassView(
         } else {
             button_play.set_foreground(Theme::getInstance()->fg_red->foreground);
             button_play.set_background(Theme::getInstance()->fg_red->background);
-            std::fill(sweep_max.begin(), sweep_max.end(), 0);
+            std::fill(sweep_cdb.begin(), sweep_cdb.end(), spec_an::kNoData);
             sweep.resume();
             button_play.set_bitmap(&bitmap_stop);
         }
     };
 
-    display.scroll_set_area(109, screen_height - 1);  // Restart scroll on the correct coordinates
+    if (live_frequency_view == 0) {
+        display.scroll_set_area(spectrum_y, screen_height - 1);
+    }
 
     // trigger: number of FFTs power-averaged per tune is trigger / 8 (at least 1).
     marker_pixel_index = points / 2;
     sweep_enabled = true;
     on_range_changed();  // Force a UI update, starts the sweep.
+
+    beep_squelch = std::clamp<int32_t>(beep_squelch, 3, 45);
 
     button_beep_squelch.on_select = [this](ButtonWithEncoder& button) {
         (void)button;
@@ -542,12 +875,8 @@ GlassView::GlassView(
     };
 
     button_beep_squelch.on_change = [this]() {
-        int new_beep_squelch = beep_squelch + button_beep_squelch.get_encoder_delta();
-        if (new_beep_squelch < -99)
-            new_beep_squelch = -99;
-        if (new_beep_squelch > 20)
-            new_beep_squelch = 20;
-        beep_squelch = new_beep_squelch;
+        int32_t new_beep_squelch = beep_squelch + button_beep_squelch.get_encoder_delta();
+        beep_squelch = std::clamp<int32_t>(new_beep_squelch, 3, 45);
         button_beep_squelch.set_encoder_delta(0);
         update_display_beep();
     };
@@ -617,9 +946,53 @@ void GlassView::populate_presets() {
 }
 
 void GlassView::launch_audio(rf::Frequency center_freq) {
+    if (center_freq == 0)
+        return;
     receiver_model.set_target_frequency(center_freq);
     auto settings = receiver_model.settings();
-    settings.frequency_step = MHZ_DIV;        // Preset a 1 MHz frequency step into RX -> AUDIO
+
+    // Auto-select modulation and default channel step based on common band allocation.
+    if (center_freq < 530'000) {
+        // LW / VLF / NDB
+        settings.mode = ReceiverModel::Mode::AMAudio;
+        settings.frequency_step = (center_freq >= 148'000 && center_freq <= 285'000) ? 9'000 : 1'000;
+    } else if (center_freq < 1'710'000) {
+        // MW AM broadcast
+        settings.mode = ReceiverModel::Mode::AMAudio;
+        settings.frequency_step = 9'000;
+    } else if (center_freq < 30'000'000) {
+        // HF shortwave broadcast / amateur / CB
+        settings.mode = ReceiverModel::Mode::AMAudio;
+        settings.frequency_step = 5'000;
+    } else if (center_freq < 65'000'000) {
+        // VHF low band
+        settings.mode = ReceiverModel::Mode::NarrowbandFMAudio;
+        settings.frequency_step = 12'500;
+    } else if (center_freq <= 108'000'000) {
+        // FM broadcast (OIRT 65-74, JP 76-95, ITU 87-108 MHz)
+        settings.mode = ReceiverModel::Mode::WidebandFMAudio;
+        settings.frequency_step = 100'000;
+    } else if (center_freq < 137'000'000) {
+        // VHF Airband
+        settings.mode = ReceiverModel::Mode::AMAudio;
+        settings.frequency_step = 25'000;
+    } else if (center_freq < 225'000'000) {
+        // VHF NFM (2m ham, walkie-talkie, marine, weather, rail)
+        settings.mode = ReceiverModel::Mode::NarrowbandFMAudio;
+        settings.frequency_step = 12'500;
+    } else if (center_freq < 400'000'000) {
+        // UHF Airband
+        settings.mode = ReceiverModel::Mode::AMAudio;
+        settings.frequency_step = 25'000;
+    } else if (center_freq <= 520'000'000) {
+        // UHF NFM (70cm ham, 409MHz public walkie-talkie, FRS/GMRS/PMR)
+        settings.mode = ReceiverModel::Mode::NarrowbandFMAudio;
+        settings.frequency_step = 12'500;
+    } else {
+        settings.mode = ReceiverModel::Mode::NarrowbandFMAudio;
+        settings.frequency_step = 25'000;
+    }
+
     nav_.replace<AnalogAudioView>(settings);  // Jump into audio view
 }
 
