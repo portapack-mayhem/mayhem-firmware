@@ -130,8 +130,6 @@ class WaterfallWidget : public Widget {
     bool on_touch(const TouchEvent event) override;
 
     void on_channel_spectrum(const ChannelSpectrum& spectrum);
-
-   private:
     void clear();
 };
 
@@ -159,6 +157,7 @@ class WaterfallView : public View {
     void set_parent_rect(const Rect new_parent_rect) override;
     void show_audio_spectrum_view(const bool show);
     void load_gradient();
+    void clear();
     void set_live_tuning(const bool enabled) { frequency_scale.set_live_tuning(enabled); }
 
     /* Draws one line from a spectrum not coming from the baseband FIFO. */
@@ -183,6 +182,7 @@ class WaterfallView : public View {
 
     int sampling_rate{0};
     int32_t cursor_position{0};
+    uint8_t flush_frames_{0};
     ui::Rect waterfall_normal_rect{};
     ui::Rect waterfall_reduced_rect{};
 
