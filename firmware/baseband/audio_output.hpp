@@ -50,6 +50,7 @@ class AudioOutput {
     void apt_write(const buffer_s16_t& audio, std::array<float, 32>& audio_f);
     void write(const buffer_s16_t& audio);
     void write(const buffer_f32_t& audio);
+    void write_stereo(const buffer_s16_t& sum, const buffer_s16_t& diff, const float diff_gain, const float stereo_blend);
 
     void set_stream(std::unique_ptr<StreamInput> new_stream) {
         stream = std::move(new_stream);
@@ -70,6 +71,8 @@ class AudioOutput {
 
     IIRBiquadFilter hpf{};
     IIRBiquadFilter deemph{};
+    IIRBiquadFilter hpf_diff{};
+    IIRBiquadFilter deemph_diff{};
     FMSquelch squelch{};
 
     std::unique_ptr<StreamInput> stream{};

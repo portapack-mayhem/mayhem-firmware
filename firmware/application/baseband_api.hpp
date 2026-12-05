@@ -60,7 +60,7 @@ struct WFMConfig {
     const fir_taps_real<24> decim_0;  // To handle all 3 WFM filters , 200k, 180k and 80K-
     const fir_taps_real<16> decim_1;
 
-    void apply() const;
+    void apply(bool stereo = false) const;
 };
 
 struct WFMAMConfig {
