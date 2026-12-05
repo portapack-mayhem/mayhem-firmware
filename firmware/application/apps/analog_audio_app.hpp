@@ -301,7 +301,8 @@ class AnalogAudioView : public View {
 #endif
 
    private:
-    static constexpr ui::Dim header_height = 3 * 16;
+    static constexpr ui::Dim header_height = 4 * 16;
+    static constexpr size_t kStepButtonCount = 7;
 
     NavigationView& nav_;
     RxRadioState radio_state_{};
@@ -310,10 +311,10 @@ class AnalogAudioView : public View {
     uint8_t zoom_factor_amfm{0};
     uint8_t previous_AM_mode_option{0};
     uint8_t previous_zoom{0};
-    static constexpr int32_t sliding_limit_zoom_x1 = 50000;
-    static constexpr int32_t sliding_limit_zoom_x2 = 30000;
-    static constexpr int32_t sliding_limit_zoom_x3 = 15000;
-    static constexpr int32_t sliding_limit_zoom_x4 = 6250;
+    static constexpr int32_t sliding_limit_zoom_x1 = 70000;
+    static constexpr int32_t sliding_limit_zoom_x2 = 35000;
+    static constexpr int32_t sliding_limit_zoom_x3 = 17500;
+    static constexpr int32_t sliding_limit_zoom_x4 = 8500;
     rf::Frequency sliding_center_frequency{0};
     bool sliding_enabled{false};
 
@@ -406,7 +407,11 @@ class AnalogAudioView : public View {
         4096,
         4};
 
+    std::array<Button, kStepButtonCount> step_buttons{};
+
     spectrum::WaterfallView waterfall{true};
+
+    void update_step_buttons(rf::Frequency step);
 
     void on_baseband_bandwidth_changed(uint32_t bandwidth_hz);
     void on_modulation_changed(ReceiverModel::Mode modulation);
@@ -433,6 +438,7 @@ class AnalogAudioView : public View {
     bool on_frequency_changed(rf::Frequency frequency);
     void set_frequency_absolute(rf::Frequency frequency);
     int32_t sliding_limit() const;
+    int32_t sliding_flip_offset() const;
     void reset_sliding_frequency(ReceiverModel::Mode modulation);
 
     MessageHandlerRegistration message_handler_coded_squelch{

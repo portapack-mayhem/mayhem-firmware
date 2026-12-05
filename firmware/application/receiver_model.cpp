@@ -96,10 +96,13 @@ void ReceiverModel::set_target_frequency(rf::Frequency f) {
 void ReceiverModel::set_target_frequency_with_hidden_offset(
     rf::Frequency f,
     rf::Frequency offset) {
+    const rf::Frequency prev_effective = persistent_memory::target_frequency() + hidden_offset;
     persistent_memory::set_target_frequency(f);
     settings_.frequency_app_override = f;
     hidden_offset = offset;
-    update_tuning_frequency();
+    if (f + offset != prev_effective) {
+        update_tuning_frequency();
+    }
 }
 
 uint32_t ReceiverModel::baseband_bandwidth() const {
