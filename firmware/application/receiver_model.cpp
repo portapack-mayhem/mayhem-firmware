@@ -230,6 +230,15 @@ void ReceiverModel::set_wfm_configuration(uint8_t n) {
     }
 }
 
+bool ReceiverModel::wfm_stereo() const {
+    return wfm_stereo_;
+}
+
+void ReceiverModel::set_wfm_stereo(bool enabled) {
+    wfm_stereo_ = enabled;
+    update_modulation();
+}
+
 uint8_t ReceiverModel::wfmam_configuration() const {
     return settings_.wfmam_config_index;
 }
@@ -337,6 +346,7 @@ void ReceiverModel::initialize() {
     narrowband_capture_enabled_ = false;
 #endif
     hidden_offset = 0;
+    wfm_stereo_ = false;
     application_fs4_direction_ = RxFs4Direction::Down;
     am_spectrum_zoom_ = spectrum_zoom_for_am_config(settings_.am_config_index);
 }
@@ -545,7 +555,7 @@ void ReceiverModel::update_nbfm_configuration() {
 }
 
 void ReceiverModel::update_wfm_configuration() {
-    wfm_configs[wfm_configuration()].apply();
+    wfm_configs[wfm_configuration()].apply(wfm_stereo_);
 }
 
 void ReceiverModel::update_wfmam_configuration() {

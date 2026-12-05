@@ -40,6 +40,8 @@ void AudioOutput::configure(const bool do_proc) {
 void AudioOutput::configure(const iir_biquad_config_t& hpf_config, const iir_biquad_config_t& deemph_config, const float squelch_threshold) {
     hpf.configure(hpf_config);
     deemph.configure(deemph_config);
+    hpf_diff.configure(hpf_config);
+    deemph_diff.configure(deemph_config);
     squelch.set_threshold(squelch_threshold);
 }
 
@@ -91,6 +93,60 @@ void AudioOutput::write(const buffer_f32_t& audio) {
         [this](const buffer_f32_t& buffer) {
             this->on_block(buffer);
         });
+}
+
+void AudioOutput::write_stereo(
+    const buffer_s16_t& sum,
+    const buffer_s16_t& diff,
+    const float diff_gain,
+    const float stereo_blend) {
+    // WFM produces exact 32-sample blocks at 48 kHz matching I2S DMA buffers.
+    std::array<float, 32> sum_f;
+    std::array<float, 32> diff_f;
+    const float diff_scale = ki * diff_gain;
+    const size_t n = (sum.count < 32) ? sum.count : 32;
+    for (size_t i = 0; i < n; i++) {
+        sum_f[i] = sum.p[i] * ki;
+        diff_f[i] = diff.p[i] * diff_scale;
+    }
+
+    const buffer_f32_t sum_buf{sum_f.data(), n, sum.sampling_rate};
+    const buffer_f32_t diff_buf{diff_f.data(), n, diff.sampling_rate};
+
+    if (do_processing) {
+        const auto audio_present_now = squelch.execute(sum_buf);
+
+        hpf.execute_in_place(sum_buf);
+        deemph.execute_in_place(sum_buf);
+        hpf_diff.execute_in_place(diff_buf);
+        deemph_diff.execute_in_place(diff_buf);
+
+        audio_present_history = (audio_present_history << 1) | (audio_present_now ? 1 : 0);
+        audio_present = (audio_present_history != 0);
+
+        if (!audio_present) {
+            for (size_t i = 0; i < n; i++) {
+                sum_f[i] = 0.0f;
+                diff_f[i] = 0.0f;
+            }
+        }
+    } else {
+        audio_present = true;
+    }
+
+    auto audio_buffer = audio::dma::tx_empty_buffer();
+    for (size_t i = 0; i < audio_buffer.count; i++) {
+        const float s = sum_f[i];
+        const float d = diff_f[i] * stereo_blend;
+        audio_buffer.p[i].left = __SSAT(static_cast<int32_t>((s + d) * k), 16);
+        audio_buffer.p[i].right = __SSAT(static_cast<int32_t>((s - d) * k), 16);
+    }
+    if (stream && audio_present) {
+        // audio_buffer.p holds interleaved 16-bit {left, right} stereo PCM frames.
+        stream->write(audio_buffer.p, audio_buffer.count * sizeof(audio_buffer.p[0]));
+    }
+
+    feed_audio_stats(sum_buf);
 }
 
 void AudioOutput::on_block(const buffer_f32_t& audio) {

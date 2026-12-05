@@ -104,14 +104,15 @@ void NBFMConfig::apply(const uint8_t squelch_level) const {
     audio::set_rate(audio::Rate::Hz_24000);
 }
 
-void WFMConfig::apply() const {
+void WFMConfig::apply(bool stereo) const {
     const WFMConfigureMessage message{
         decim_0,             // 	Dynamic array 24 taps : taps_200k_decim_0 , 	taps_180k_wfm_decim_0, taps_80k_wfm_decim_0
         decim_1,             // 	Dynamic array 16 taps : taps_200k_decim_1 or 	taps_180k_wfm_decim_1, taps_80k_wfm_decim_1
         taps_64_lp_156_198,  // Fixed channel audio filter 15khz
         75000,
         audio_48k_hpf_30hz_config,
-        audio_48k_deemph_2122_6_config};
+        audio_48k_deemph_2122_6_config,
+        stereo};
     send_message(&message);
     audio::set_rate(audio::Rate::Hz_48000);
 }

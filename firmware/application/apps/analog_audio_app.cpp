@@ -143,6 +143,7 @@ NBFMOptionsView::NBFMOptionsView(
 /* WFMOptionsView *******************************************************/
 
 WFMOptionsView::WFMOptionsView(
+    AnalogAudioView* view,
     Rect parent_rect,
     const Style* style)
     : View{parent_rect} {
@@ -151,13 +152,41 @@ WFMOptionsView::WFMOptionsView(
     add_children({
         &label_config,
         &options_config,
+        &options_stereo,
+        &text_stereo_status,
+        &text_rds_ps,
     });
+
+    text_rds_ps.set_style(Theme::getInstance()->fg_cyan);
 
     freqman_set_bandwidth_option(WFM_MODULATION, options_config);  // adding the common message from freqman.cpp to the options_config
     options_config.set_by_value(receiver_model.wfm_configuration());
     options_config.on_change = [this](size_t, OptionsField::value_t n) {
         receiver_model.set_wfm_configuration(n);
     };
+
+    options_stereo.set_by_value(view->get_wfm_stereo() ? 1 : 0);
+    options_stereo.on_change = [view](size_t, OptionsField::value_t v) {
+        view->set_wfm_stereo(v != 0);
+    };
+}
+
+void WFMOptionsView::update_stereo_status(bool enabled, bool locked, uint8_t blend_pct) {
+    if (!enabled) {
+        text_stereo_status.set("");
+        return;
+    }
+    if (locked) {
+        text_stereo_status.set_style(Theme::getInstance()->fg_green);
+        text_stereo_status.set("ST " + to_string_dec_uint(blend_pct) + "%");
+    } else {
+        text_stereo_status.set_style(Theme::getInstance()->fg_light);
+        text_stereo_status.set("ST --");
+    }
+}
+
+void WFMOptionsView::update_rds_ps(const std::string& ps) {
+    text_rds_ps.set(ps);
 }
 
 /* WFMAMAptOptionsView *******************************************************/
@@ -335,6 +364,14 @@ AnalogAudioView::AnalogAudioView(
     // Filename Datetime and Frequency
     record_view.set_filename_date_frequency(true);
 
+    text_rds_bar.set_style(Theme::getInstance()->fg_cyan);
+    text_rds_bar.hidden(true);
+    add_child(&text_rds_bar);
+    std::memset(rds_ps, ' ', 8);
+    rds_ps[8] = '\0';
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
+
     field_frequency.on_show_options = [this]() {
         this->on_show_options_frequency();
     };
@@ -381,9 +418,12 @@ AnalogAudioView::AnalogAudioView(
     };
 
     // SPEC with the spectrum analyzer engine: a new centre is a new sweep.
+    // WFM: clear stale RDS text whenever tuning to a new frequency.
     field_frequency.updated = [this](rf::Frequency) {
         if (spec_an_sweep)
             start_spec_sweep();
+        if (rds_active)
+            reset_rds_state();
     };
 
 #ifdef PRALINE
@@ -394,6 +434,7 @@ AnalogAudioView::AnalogAudioView(
 
     // This call starts the correct baseband image to run
     // and sets the radio up as necessary for the given modulation.
+    receiver_model.set_wfm_stereo(wfm_stereo != 0);
     sliding_center_frequency = receiver_model.target_frequency();
     on_modulation_changed(modulation);
 }
@@ -641,18 +682,26 @@ void AnalogAudioView::on_waterfall_frame() {
 }
 
 AnalogAudioView::~AnalogAudioView() {
+    wfm_options_view = nullptr;
     stop_spec_sweep();
     receiver_model.set_hidden_offset(0);
     audio::output::stop();
     receiver_model.disable();
+    receiver_model.set_wfm_stereo(false);
     baseband::shutdown();
 }
 
 void AnalogAudioView::set_parent_rect(Rect new_parent_rect) {
     View::set_parent_rect(new_parent_rect);
+    update_waterfall_layout();
+}
 
-    ui::Rect waterfall_rect{0, header_height, new_parent_rect.width(), new_parent_rect.height() - header_height};
-    waterfall.set_parent_rect(waterfall_rect);
+void AnalogAudioView::update_waterfall_layout() {
+    const auto r = parent_rect();
+    if (r.is_empty())
+        return;
+    const Dim top = header_height + (rds_active ? UI_POS_HEIGHT(1) : 0);
+    waterfall.set_parent_rect({0, top, r.width(), static_cast<Dim>(r.height() - top)});
 }
 
 void AnalogAudioView::focus() {
@@ -665,12 +714,14 @@ void AnalogAudioView::on_baseband_bandwidth_changed(uint32_t bandwidth_hz) {
 
 void AnalogAudioView::on_modulation_changed(ReceiverModel::Mode modulation) {
     waterfall.stop();
+    reset_rds_state();
     update_modulation(modulation);
     on_show_options_modulation();
     waterfall.start();
 }
 
 void AnalogAudioView::remove_options_widget() {
+    wfm_options_view = nullptr;
     if (options_widget) {
         remove_child(options_widget.get());
         options_widget.reset();
@@ -718,6 +769,7 @@ void AnalogAudioView::on_show_options_rf_gain() {
 
 void AnalogAudioView::on_show_options_modulation() {
     std::unique_ptr<Widget> widget;
+    WFMOptionsView* new_wfm_view = nullptr;
 
     const auto modulation = receiver_model.modulation();
     switch (modulation) {
@@ -733,11 +785,15 @@ void AnalogAudioView::on_show_options_modulation() {
             text_ctcss.hidden(false);
             break;
 
-        case ReceiverModel::Mode::WidebandFMAudio:
-            widget = std::make_unique<WFMOptionsView>(options_view_rect, Theme::getInstance()->option_active);
-            waterfall.show_audio_spectrum_view(true);
+        case ReceiverModel::Mode::WidebandFMAudio: {
+            auto wfm_widget = std::make_unique<WFMOptionsView>(this, options_view_rect, Theme::getInstance()->option_active);
+            wfm_widget->update_stereo_status(wfm_stereo != 0, stereo_locked, stereo_blend_pct);
+            new_wfm_view = wfm_widget.get();
+            widget = std::move(wfm_widget);
+            waterfall.show_audio_spectrum_view(wfm_stereo == 0);
             text_ctcss.hidden(true);
             break;
+        }
 
         case ReceiverModel::Mode::WFMAudioAMApt:
             widget = std::make_unique<WFMAMAptOptionsView>(options_view_rect, Theme::getInstance()->option_active);
@@ -763,6 +819,10 @@ void AnalogAudioView::on_show_options_modulation() {
     }
 
     set_options_widget(std::move(widget));
+    wfm_options_view = new_wfm_view;
+    if (wfm_options_view && rds_active) {
+        update_rds_ui();
+    }
     options_modulation.set_style(Theme::getInstance()->option_active);
 }
 
@@ -849,6 +909,8 @@ void AnalogAudioView::update_modulation(ReceiverModel::Mode modulation) {
             break;
     }
     record_view.set_sampling_rate(sampling_rate);
+    record_view.set_channels(
+        (modulation == ReceiverModel::Mode::WidebandFMAudio && wfm_stereo != 0) ? 2 : 1);
 
     if (!is_wideband_spectrum_mode) {
         audio::output::unmute();
@@ -860,6 +922,150 @@ void AnalogAudioView::update_modulation(ReceiverModel::Mode modulation) {
 
 void AnalogAudioView::handle_coded_squelch(uint32_t value) {
     text_ctcss.set(tone_key_string_by_value(value, text_ctcss.parent_rect().width() / 8));
+}
+
+void AnalogAudioView::set_wfm_stereo(bool enabled) {
+    if (record_view.is_active()) {
+        record_view.stop();
+    }
+    wfm_stereo = enabled ? 1 : 0;
+    stereo_locked = false;
+    stereo_blend_pct = 0;
+    receiver_model.set_wfm_stereo(enabled);
+    if (receiver_model.modulation() == ReceiverModel::Mode::WidebandFMAudio) {
+        waterfall.show_audio_spectrum_view(!enabled);
+        record_view.set_channels(enabled ? 2 : 1);
+    }
+    if (wfm_options_view) {
+        wfm_options_view->update_stereo_status(enabled, false, 0);
+    }
+}
+
+void AnalogAudioView::handle_stereo_status(bool locked, uint8_t blend_pct) {
+    stereo_locked = locked;
+    stereo_blend_pct = blend_pct;
+    if (wfm_options_view) {
+        wfm_options_view->update_stereo_status(wfm_stereo != 0, locked, blend_pct);
+    }
+}
+
+void AnalogAudioView::reset_rds_state() {
+    const bool was_active = rds_active;
+    rds_active = false;
+    rds_ps_valid = false;
+    rds_rt_valid = false;
+    rds_pi = 0;
+    rds_last_ab = -1;
+    std::memset(rds_ps, ' ', 8);
+    rds_ps[8] = '\0';
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
+    text_rds_bar.set("");
+    text_rds_bar.hidden(true);
+    if (wfm_options_view) {
+        wfm_options_view->update_rds_ps("");
+    }
+    if (was_active) {
+        update_waterfall_layout();
+    }
+}
+
+void AnalogAudioView::update_rds_ui() {
+    if (!rds_active)
+        return;
+
+    if (wfm_options_view) {
+        if (rds_ps_valid) {
+            wfm_options_view->update_rds_ps(std::string(rds_ps, 8));
+        } else {
+            wfm_options_view->update_rds_ps("PI:" + to_string_hex(rds_pi, 4));
+        }
+    }
+
+    std::string bar;
+    if (rds_rt_valid) {
+        size_t start = 0;
+        while (start < 64 && rds_rt[start] == ' ') start++;
+        size_t end = 64;
+        while (end > start && rds_rt[end - 1] == ' ') end--;
+        if (end > start) {
+            const size_t max_chars = static_cast<size_t>(screen_width / 8);
+            const size_t len = (end - start > max_chars) ? max_chars : (end - start);
+            bar.assign(rds_rt + start, len);
+        }
+    }
+    if (bar.empty()) {
+        bar = "RDS PI:" + to_string_hex(rds_pi, 4);
+        if (rds_ps_valid) {
+            bar += " PS:";
+            bar.append(rds_ps, 8);
+        }
+    }
+    text_rds_bar.set(bar);
+}
+
+void AnalogAudioView::handle_rds_group(const RDSGroupMessage& msg) {
+    if (receiver_model.modulation() != ReceiverModel::Mode::WidebandFMAudio)
+        return;
+
+    int valid_blocks = 4;
+    if (msg.is_debug) {
+        if (msg.debug_1 == 777)
+            valid_blocks = 2;
+        else if (msg.debug_1 == 888)
+            valid_blocks = 3;
+        else
+            return;
+    }
+
+    const bool first_activate = !rds_active;
+    rds_active = true;
+    rds_pi = msg.block_a;
+
+    if (valid_blocks == 4) {
+        const uint8_t group_type = (msg.block_b >> 12) & 0x0F;
+        const uint8_t group_ver = (msg.block_b >> 11) & 0x01;
+
+        if (group_type == 0) {
+            const uint8_t seg = msg.block_b & 0x03;
+            const char c1 = static_cast<char>((msg.block_d >> 8) & 0xFF);
+            const char c2 = static_cast<char>(msg.block_d & 0xFF);
+            if (c1 >= 32 && c1 <= 126) rds_ps[seg * 2] = c1;
+            if (c2 >= 32 && c2 <= 126) rds_ps[seg * 2 + 1] = c2;
+            rds_ps_valid = true;
+        } else if (group_type == 2) {
+            const uint8_t seg = msg.block_b & 0x0F;
+            const int8_t ab = static_cast<int8_t>((msg.block_b >> 4) & 0x01);
+            if (rds_last_ab != -1 && ab != rds_last_ab) {
+                std::memset(rds_rt, ' ', 64);
+            }
+            rds_last_ab = ab;
+
+            if (group_ver == 0 && !msg.is_c_prime) {
+                const char cs[4] = {
+                    static_cast<char>((msg.block_c >> 8) & 0xFF),
+                    static_cast<char>(msg.block_c & 0xFF),
+                    static_cast<char>((msg.block_d >> 8) & 0xFF),
+                    static_cast<char>(msg.block_d & 0xFF)};
+                for (size_t i = 0; i < 4; i++) {
+                    if (cs[i] >= 32 && cs[i] <= 126) rds_rt[seg * 4 + i] = cs[i];
+                }
+                rds_rt_valid = true;
+            } else if (group_ver == 1 && seg < 16) {
+                const char c1 = static_cast<char>((msg.block_d >> 8) & 0xFF);
+                const char c2 = static_cast<char>(msg.block_d & 0xFF);
+                if (c1 >= 32 && c1 <= 126) rds_rt[seg * 2] = c1;
+                if (c2 >= 32 && c2 <= 126) rds_rt[seg * 2 + 1] = c2;
+                rds_rt_valid = true;
+            }
+        }
+    }
+
+    if (first_activate) {
+        text_rds_bar.hidden(false);
+        update_waterfall_layout();
+    }
+    update_rds_ui();
 }
 
 void AnalogAudioView::on_freqchg(int64_t freq) {
