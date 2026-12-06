@@ -102,6 +102,7 @@ void set_spectrum(
     const size_t sampling_rate,
     const size_t trigger);
 void set_audio_ddc_frequency(int32_t frequency);
+void reset_wfm_rds(uint32_t generation);
 void set_time_sink(
     const size_t sampling_rate,
     const size_t trigger);

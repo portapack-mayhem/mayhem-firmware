@@ -155,17 +155,13 @@ void WfmStereoDecoder::process_rds_24k_block(
                         rds_c_prime_ = (syn == kSynCp);
                         rds_sync_ = 3U;
                     } else if (rds_sync_ == 3U && syn == kSynD) {
-                        const RDSGroupMessage msg{rds_ba_, rds_bb_, rds_bc_, dat, rds_c_prime_, false, 0, 0};
+                        const RDSGroupMessage msg{rds_ba_, rds_bb_, rds_bc_, dat, rds_c_prime_, false, 0, rds_generation_};
                         shared_memory.application_queue.push(msg);
                         rds_sync_ = 4U;
                     } else if (rds_sync_ == 4U && syn == kSynA) {
                         rds_ba_ = dat;
                         rds_sync_ = 1U;
                     } else {
-                        if (rds_sync_ == 2U) {
-                            const RDSGroupMessage msg{rds_ba_, rds_bb_, 0, 0, false, true, 777, 0};
-                            shared_memory.application_queue.push(msg);
-                        }
                         rds_sync_ = 0U;
                     }
                 }
@@ -204,6 +200,28 @@ void WidebandFMAudio::execute(const buffer_c8_t& buffer) {
     // Only the processing thread applies frequency-only direction changes.
     if (requested_fs4_direction_.load(std::memory_order_relaxed) != applied_fs4_direction_)
         configure_fs4(decim_0_taps_);
+
+    // Apply staged stereo/RDS resets on the processing thread at a buffer boundary
+    // so live decoder state and filter taps are never mutated mid-execution.
+    if (stereo_reset_pending_.exchange(false, std::memory_order_acq_rel)) {
+        chSysLock();
+        const auto lr_taps = pending_lr_taps_;
+        chSysUnlock();
+        stereo_enabled = requested_stereo_enabled_.load(std::memory_order_relaxed);
+        lr_filter.configure(lr_taps);
+        stereo_decoder.reset();
+        stereo_status_timer = 0;
+        last_stereo_locked = false;
+        const WFMStereoStatusMessage status_msg{false, 0};
+        shared_memory.application_queue.push(status_msg);
+    }
+
+    const uint32_t req_rds_gen = requested_rds_generation_.load(std::memory_order_acquire);
+    if (req_rds_gen != applied_rds_generation_) {
+        applied_rds_generation_ = req_rds_gen;
+        stereo_decoder.set_rds_generation(req_rds_gen);
+        stereo_decoder.reset_rds();
+    }
 
     const auto decim_0_out = decim_0.execute(buffer, dst_buffer);
     const auto channel = decim_1.execute(decim_0_out, dst_buffer);
@@ -382,6 +400,12 @@ void WidebandFMAudio::on_message(const Message* const message) {
             configure_wfmam(*reinterpret_cast<const WFMAMConfigureMessage*>(message));
             break;
 
+        case Message::ID::WFMRdsReset:
+            requested_rds_generation_.store(
+                static_cast<const WFMRdsResetMessage*>(message)->generation,
+                std::memory_order_release);
+            break;
+
         case Message::ID::CaptureConfig:
             capture_config(*reinterpret_cast<const CaptureConfigMessage*>(message));
             break;
@@ -407,8 +431,7 @@ void WidebandFMAudio::configure_wfm(const WFMConfigureMessage& message) {
     size_t decim_1_output_fs = decim_1_input_fs / decim_1.decimation_factor();                 // wfm , decim_1.decimation_factor() = /2 , if applied after the line : decim_1.set<dsp::decimate::FIRC16xR16x16Decim2>().configure(message.decim_1_filter.taps);
     size_t demod_input_fs = decim_1_output_fs;
 
-    stereo_enabled = message.stereo;
-    spectrum_interval_samples = decim_1_output_fs / (stereo_enabled ? 20.0f : spectrum_rate_hz);
+    spectrum_interval_samples = decim_1_output_fs / (message.stereo ? 20.0f : spectrum_rate_hz);
     spectrum_samples = 0;
 
     channel_filter_low_f = message.decim_1_filter.low_frequency_normalized * decim_1_input_fs;
@@ -416,14 +439,14 @@ void WidebandFMAudio::configure_wfm(const WFMConfigureMessage& message) {
     channel_filter_transition = message.decim_1_filter.transition_normalized * decim_1_input_fs;
     demod.configure(demod_input_fs, message.deviation);
     audio_filter.configure(message.audio_filter.taps);
-    lr_filter.configure(message.audio_filter.taps);
-    stereo_decoder.reset();
-    stereo_status_timer = 0;
-    last_stereo_locked = false;
     audio_output.configure(message.audio_hpf_config, message.audio_deemph_config);
 
-    const WFMStereoStatusMessage status_msg{false, 0};
-    shared_memory.application_queue.push(status_msg);
+    // Stage stereo filter/decoder reset for the processing thread at the next buffer boundary.
+    chSysLock();
+    pending_lr_taps_ = message.audio_filter.taps;
+    chSysUnlock();
+    requested_stereo_enabled_.store(message.stereo, std::memory_order_relaxed);
+    stereo_reset_pending_.store(true, std::memory_order_release);
 
     channel_spectrum.set_decimation_factor(1);
 
@@ -446,7 +469,8 @@ void WidebandFMAudio::configure_wfmam(const WFMAMConfigureMessage& message) {
     size_t decim_1_output_fs = decim_1_input_fs / decim_1.decimation_factor();                 // wfmam,  decim_1.decimation_factor() = /8 ,if applied after the line, decim_1.set<dsp::decimate::FIRC16xR16x16Decim2>().configure(message.decim_1_filter.taps);
     size_t demod_input_fs = decim_1_output_fs;
 
-    stereo_enabled = false;
+    requested_stereo_enabled_.store(false, std::memory_order_relaxed);
+    stereo_reset_pending_.store(true, std::memory_order_release);
     spectrum_interval_samples = decim_1_output_fs / spectrum_rate_hz;
     spectrum_samples = 0;
 

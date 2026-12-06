@@ -319,6 +319,7 @@ class WfmStereoDecoder {
         process_rds_24k_block(rds_out_i, rds_out_q, n_blk);
     }
 
+    void set_rds_generation(const uint32_t generation) { rds_generation_ = generation; }
     float blend() const { return blend_; }
     bool locked() const { return locked_; }
     uint8_t blend_pct() const {
@@ -380,6 +381,7 @@ class WfmStereoDecoder {
     uint8_t rds_bcnt_{0};
     uint16_t rds_ba_{0}, rds_bb_{0}, rds_bc_{0};
     bool rds_c_prime_{false};
+    uint32_t rds_generation_{0};
 };
 
 template <typename... Args>
@@ -465,6 +467,11 @@ class WidebandFMAudio : public BasebandProcessor {
     dsp::decimate::FIR64AndDecimateBy2Real audio_filter{};
 
     bool stereo_enabled{false};
+    std::atomic<bool> requested_stereo_enabled_{false};
+    std::atomic<bool> stereo_reset_pending_{false};
+    std::array<int16_t, 64> pending_lr_taps_{};
+    std::atomic<uint32_t> requested_rds_generation_{0};
+    uint32_t applied_rds_generation_{0};
     WfmStereoDecoder stereo_decoder{};
     std::array<int16_t, 128> stereo_work{};
     const buffer_s16_t stereo_work_buffer{

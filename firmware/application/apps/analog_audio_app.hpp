@@ -340,6 +340,7 @@ class AnalogAudioView : public View {
     bool rds_ps_valid{false};
     bool rds_rt_valid{false};
     uint16_t rds_pi{0};
+    uint32_t rds_generation{0};
     int8_t rds_last_ab{-1};
     char rds_ps[9]{};
     char rds_rt[65]{};

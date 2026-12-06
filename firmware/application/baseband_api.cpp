@@ -354,6 +354,11 @@ void set_audio_ddc_frequency(int32_t frequency) {
     send_message(&message);
 }
 
+void reset_wfm_rds(uint32_t generation) {
+    const WFMRdsResetMessage message{generation};
+    send_message(&message);
+}
+
 void set_time_sink(
     const size_t sampling_rate,
     const size_t trigger) {

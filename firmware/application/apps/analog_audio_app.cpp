@@ -418,12 +418,15 @@ AnalogAudioView::AnalogAudioView(
     };
 
     // SPEC with the spectrum analyzer engine: a new centre is a new sweep.
-    // WFM: clear stale RDS text whenever tuning to a new frequency.
+    // WFM: reset M4 RDS decoder and clear stale RDS text whenever tuning to a new frequency.
     field_frequency.updated = [this](rf::Frequency) {
         if (spec_an_sweep)
             start_spec_sweep();
-        if (rds_active)
+        if (receiver_model.modulation() == ReceiverModel::Mode::WidebandFMAudio) {
+            rds_generation++;
+            baseband::reset_wfm_rds(rds_generation);
             reset_rds_state();
+        }
     };
 
 #ifdef PRALINE
@@ -883,6 +886,11 @@ void AnalogAudioView::update_modulation(ReceiverModel::Mode modulation) {
 
     receiver_model.enable();
 
+    if (modulation == ReceiverModel::Mode::WidebandFMAudio) {
+        rds_generation++;
+        baseband::reset_wfm_rds(rds_generation);
+    }
+
     if (sliding_enabled) {
         baseband::set_audio_ddc_frequency(0);
     }
@@ -933,6 +941,9 @@ void AnalogAudioView::set_wfm_stereo(bool enabled) {
     stereo_blend_pct = 0;
     receiver_model.set_wfm_stereo(enabled);
     if (receiver_model.modulation() == ReceiverModel::Mode::WidebandFMAudio) {
+        rds_generation++;
+        baseband::reset_wfm_rds(rds_generation);
+        reset_rds_state();
         waterfall.show_audio_spectrum_view(!enabled);
         record_view.set_channels(enabled ? 2 : 1);
     }
@@ -984,9 +995,16 @@ void AnalogAudioView::update_rds_ui() {
 
     std::string bar;
     if (rds_rt_valid) {
-        size_t start = 0;
-        while (start < 64 && rds_rt[start] == ' ') start++;
+        // IEC 62106: 0x0D ('\r') terminates RadioText messages shorter than 64 chars.
         size_t end = 64;
+        for (size_t i = 0; i < 64; i++) {
+            if (rds_rt[i] == '\r') {
+                end = i;
+                break;
+            }
+        }
+        size_t start = 0;
+        while (start < end && rds_rt[start] == ' ') start++;
         while (end > start && rds_rt[end - 1] == ' ') end--;
         if (end > start) {
             const size_t max_chars = static_cast<size_t>(screen_width / 8);
@@ -1008,56 +1026,56 @@ void AnalogAudioView::handle_rds_group(const RDSGroupMessage& msg) {
     if (receiver_model.modulation() != ReceiverModel::Mode::WidebandFMAudio)
         return;
 
-    int valid_blocks = 4;
-    if (msg.is_debug) {
-        if (msg.debug_1 == 777)
-            valid_blocks = 2;
-        else if (msg.debug_1 == 888)
-            valid_blocks = 3;
-        else
-            return;
-    }
+    // Ignore debug/partial frames and any queued groups from a previous tune/generation.
+    if (msg.is_debug || msg.debug_2 != rds_generation)
+        return;
 
     const bool first_activate = !rds_active;
+    if (rds_active && msg.block_a != rds_pi) {
+        // Programme changed on the same frequency: clear stale PS/RT before assembling.
+        rds_ps_valid = false;
+        rds_rt_valid = false;
+        rds_last_ab = -1;
+        std::memset(rds_ps, ' ', 8);
+        std::memset(rds_rt, ' ', 64);
+    }
     rds_active = true;
     rds_pi = msg.block_a;
 
-    if (valid_blocks == 4) {
-        const uint8_t group_type = (msg.block_b >> 12) & 0x0F;
-        const uint8_t group_ver = (msg.block_b >> 11) & 0x01;
+    const uint8_t group_type = (msg.block_b >> 12) & 0x0F;
+    const uint8_t group_ver = (msg.block_b >> 11) & 0x01;
 
-        if (group_type == 0) {
-            const uint8_t seg = msg.block_b & 0x03;
+    if (group_type == 0) {
+        const uint8_t seg = msg.block_b & 0x03;
+        const char c1 = static_cast<char>((msg.block_d >> 8) & 0xFF);
+        const char c2 = static_cast<char>(msg.block_d & 0xFF);
+        if (c1 >= 32 && c1 <= 126) rds_ps[seg * 2] = c1;
+        if (c2 >= 32 && c2 <= 126) rds_ps[seg * 2 + 1] = c2;
+        rds_ps_valid = true;
+    } else if (group_type == 2) {
+        const uint8_t seg = msg.block_b & 0x0F;
+        const int8_t ab = static_cast<int8_t>((msg.block_b >> 4) & 0x01);
+        if (rds_last_ab != -1 && ab != rds_last_ab) {
+            std::memset(rds_rt, ' ', 64);
+        }
+        rds_last_ab = ab;
+
+        if (group_ver == 0 && !msg.is_c_prime) {
+            const char cs[4] = {
+                static_cast<char>((msg.block_c >> 8) & 0xFF),
+                static_cast<char>(msg.block_c & 0xFF),
+                static_cast<char>((msg.block_d >> 8) & 0xFF),
+                static_cast<char>(msg.block_d & 0xFF)};
+            for (size_t i = 0; i < 4; i++) {
+                if ((cs[i] >= 32 && cs[i] <= 126) || cs[i] == '\r') rds_rt[seg * 4 + i] = cs[i];
+            }
+            rds_rt_valid = true;
+        } else if (group_ver == 1 && seg < 16) {
             const char c1 = static_cast<char>((msg.block_d >> 8) & 0xFF);
             const char c2 = static_cast<char>(msg.block_d & 0xFF);
-            if (c1 >= 32 && c1 <= 126) rds_ps[seg * 2] = c1;
-            if (c2 >= 32 && c2 <= 126) rds_ps[seg * 2 + 1] = c2;
-            rds_ps_valid = true;
-        } else if (group_type == 2) {
-            const uint8_t seg = msg.block_b & 0x0F;
-            const int8_t ab = static_cast<int8_t>((msg.block_b >> 4) & 0x01);
-            if (rds_last_ab != -1 && ab != rds_last_ab) {
-                std::memset(rds_rt, ' ', 64);
-            }
-            rds_last_ab = ab;
-
-            if (group_ver == 0 && !msg.is_c_prime) {
-                const char cs[4] = {
-                    static_cast<char>((msg.block_c >> 8) & 0xFF),
-                    static_cast<char>(msg.block_c & 0xFF),
-                    static_cast<char>((msg.block_d >> 8) & 0xFF),
-                    static_cast<char>(msg.block_d & 0xFF)};
-                for (size_t i = 0; i < 4; i++) {
-                    if (cs[i] >= 32 && cs[i] <= 126) rds_rt[seg * 4 + i] = cs[i];
-                }
-                rds_rt_valid = true;
-            } else if (group_ver == 1 && seg < 16) {
-                const char c1 = static_cast<char>((msg.block_d >> 8) & 0xFF);
-                const char c2 = static_cast<char>(msg.block_d & 0xFF);
-                if (c1 >= 32 && c1 <= 126) rds_rt[seg * 2] = c1;
-                if (c2 >= 32 && c2 <= 126) rds_rt[seg * 2 + 1] = c2;
-                rds_rt_valid = true;
-            }
+            if ((c1 >= 32 && c1 <= 126) || c1 == '\r') rds_rt[seg * 2] = c1;
+            if ((c2 >= 32 && c2 <= 126) || c2 == '\r') rds_rt[seg * 2 + 1] = c2;
+            rds_rt_valid = true;
         }
     }
 

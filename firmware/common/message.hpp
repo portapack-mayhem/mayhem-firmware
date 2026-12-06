@@ -187,6 +187,7 @@ class Message {
         WSPRPacket = 128,
         WSPRRxStatus = 129,
         WFMStereoStatus = 130,
+        WFMRdsReset = 131,
         WSPRRestart = 132,
         MAX
     };
@@ -904,6 +905,17 @@ class WFMStereoStatusMessage : public Message {
 
     const bool locked;
     const uint8_t blend_pct;
+};
+
+class WFMRdsResetMessage : public Message {
+   public:
+    constexpr WFMRdsResetMessage(
+        const uint32_t generation)
+        : Message{ID::WFMRdsReset},
+          generation{generation} {
+    }
+
+    const uint32_t generation;
 };
 
 class WFMAMConfigureMessage : public Message {
