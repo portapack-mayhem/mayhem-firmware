@@ -24,8 +24,8 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-/* -Os will not inline a leaf returning a Cplx; cmul() and pre_rotation() run
- * ~1,900 times a unit. */
+/* -Os will not inline a leaf returning a Cplx; cmul() runs ~1,900 times a
+ * unit. */
 #if defined(__GNUC__) || defined(__clang__)
 #define DAB_AAC_INLINE inline __attribute__((always_inline))
 #else
@@ -834,45 +834,17 @@ DAB_AAC_INLINE Cplx cmul(const Cplx& a, const Cplx& b) {
     return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
 }
 
-#ifndef PRALINE
-/* exp(2*pi*i*(k + 1/8)/n), n = 1920 or 240, without cosf/sinf (~3 KB). In 1/480
- * units the angle is a quadrant index plus one of five remainders, (k >> 2) +
- * (k & 3 + 1/8)/4 or 2k + 1/4, so one complex multiply does it (~2 ulp).
- * `is_short`, not n, so a third transform size cannot take the wrong branch. */
-constexpr Cplx kRotLong[4] = {
-    /* exp(2*pi*i*(r + 1/8)/1920) */
-    {9.999999404e-01f, 4.090615257e-04f},
-    {9.999932051e-01f, 3.681545611e-03f},
-    {9.999758005e-01f, 6.953990087e-03f},
-    {9.999477267e-01f, 1.022636052e-02f},
-};
-constexpr Cplx kRotShort = {9.999946356e-01f, 3.272486618e-03f}; /* exp(2*pi*i/1920) */
-#endif
-
-static_assert(2 * kAacFrameLength == 4 * kFftMax,
-              "the long transform's angles must be quarters of the twiddle grid");
-static_assert(4 * kAacShortLength == kFftMax,
-              "the short transform's angles must be doubles of the twiddle grid");
-static_assert((kAacFrameLength / 2 - 1) / 4 <= kQuadrant, "long index leaves the quadrant");
-static_assert(2 * (kAacShortLength / 2 - 1) <= kQuadrant, "short index leaves the quadrant");
+static_assert(kAacFrameLength == 960 && kAacShortLength == 120, "kRot holds the angles for n = 1920 and 240");
 static_assert((kAacFrameLength / 2) % 2 == 0 && (kAacShortLength / 2) % 2 == 0,
               "n4 must be even, or the paired in-place pre-rotation meets itself");
 
-#ifdef PRALINE
-/* The same angles, exp(2*pi*i*(k + 1/8)/n), walked by a complex multiply a
- * step: k = 0, the step, and k = n/4 - 1, long (n = 1920) then short. The
+/* The IMDCT's rotation, exp(2*pi*i*(k + 1/8)/n), walked by a complex multiply
+ * a step: k = 0, the step, and k = n/4 - 1, long (n = 1920) then short. The
  * float walk drifts < 4.4e-6 over 480 steps, under the Q15 quadrant's 1.5e-5. */
 constexpr Cplx kRot[2][3] = {
     {{9.9999994040e-01f, 4.0906152572e-04f}, {9.9999463558e-01f, 3.2724866178e-03f}, {2.8634269256e-03f, 9.9999588728e-01f}},
     {{9.9999463558e-01f, 3.2724866178e-03f}, {9.9965733290e-01f, 2.6176948100e-02f}, {2.2905442864e-02f, 9.9973762035e-01f}},
 };
-#else
-Cplx pre_rotation(size_t k, bool is_short) {
-    if (is_short)
-        return cmul(twiddle_quadrant(2 * k), kRotShort);
-    return cmul(twiddle_quadrant(k >> 2), kRotLong[k & 3]);
-}
-#endif
 
 void fft_pow2(Cplx* x, size_t n) {
     for (size_t i = 1, j = 0; i < n; i++) {
@@ -1055,11 +1027,9 @@ void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
  * 2*half time array is needed. */
 void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
     const size_t n4 = half / 2;
-#ifdef PRALINE
     const Cplx* const rot = kRot[is_short ? 1 : 0];
     const Cplx step = rot[1], back{step.re, -step.im};
     Cplx wk = rot[0], wj = rot[2];
-#endif
 
     for (size_t k = 0; k < n4 / 2; k++) {
         const size_t j = n4 - 1 - k;
@@ -1067,10 +1037,6 @@ void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
         const float a_re = z[k].re, a_im = z[k].im;
         const float b_re = z[j].re, b_im = z[j].im;
 
-#ifndef PRALINE
-        const Cplx wk = pre_rotation(k, is_short);
-        const Cplx wj = pre_rotation(j, is_short);
-#endif
         const float ck = wk.re, sk = wk.im;
         const float cj = wj.re, sj = wj.im;
 
@@ -1080,26 +1046,17 @@ void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
         z[k].im = a_re * ck + b_im * sk;
         z[j].re = a_im * cj - b_re * sj;
         z[j].im = b_re * cj + a_im * sj;
-#ifdef PRALINE
         wk = cmul(wk, step);
         wj = cmul(wj, back);
-#endif
     }
 
     fft15x2(z, n4, scratch);
 
-#ifdef PRALINE
     Cplx w = rot[0];
-#endif
     for (size_t k = 0; k < n4; k++) {
-#ifdef PRALINE
         const Cplx v = w;
         w = cmul(w, step);
         const float c = v.re, s = v.im;
-#else
-        const Cplx w = pre_rotation(k, is_short);
-        const float c = w.re, s = w.im;
-#endif
         const float re = z[k].re, im = z[k].im;
         z[k].im = im * c + re * s;
         z[k].re = re * c - im * s;
@@ -1136,10 +1093,16 @@ float imdct_second_half(const Cplx* z, size_t half, size_t i) {
     return (j & 1u) ? z[n4 - 1 - m].re : -z[m].im;
 }
 
-#if defined(PRALINE) && defined(__arm__) && defined(__ARM_FP)
+#if defined(__arm__) && defined(__ARM_FP)
 /* VCVT truncates, saturates to int32 and turns NaN (a CRC-valid but hostile
- * unit can drive TNS past float range) into 0; SSAT finishes the clamp. */
-DAB_AAC_INLINE int16_t float_to_pcm16(float v) {
+ * unit can drive TNS past float range) into 0; SSAT finishes the clamp. The
+ * One calls it: its code bank has no room for five inline copies. */
+#ifdef PRALINE
+DAB_AAC_INLINE
+#else
+__attribute__((noinline))
+#endif
+int16_t float_to_pcm16(float v) {
     float t;
     __asm("vcvt.s32.f32 %0, %1" : "=t"(t) : "t"(v));
     int32_t i;
