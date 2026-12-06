@@ -26,12 +26,18 @@
 #include "event_m4.hpp"
 #include "audio_dma.hpp"
 
+#include <array>
 #include <cstdint>
+
+namespace {
+// Four 64-frame stereo DMA blocks; static lifetime in M4 SRAM.
+alignas(4) std::array<audio::sample_t, 4 * AUDIO_OUTPUT_BUFFER_SIZE> audio_tx_dma_ring{};
+}  // namespace
 
 void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
     if (!configured) return;
 
-    buffer_s16_t audio_buffer{audio_data, AUDIO_OUTPUT_BUFFER_SIZE, sampling_rate};
+    buffer_s16_t audio_buffer{audio_data, AUDIO_OUTPUT_BUFFER_SIZE, 48000};
     int16_t audio_sample_s16;
 
     // Zero-order hold (poop)
@@ -40,9 +46,11 @@ void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
         if (resample_acc >= 0x10000) {
             resample_acc -= 0x10000;
             if (stream) {
-                audio_sample = 0;
-                stream->read(&audio_sample, bytes_per_sample);  // assumes little endian when reading 1 byte
-                samples_read++;
+                uint32_t next_sample = 0;
+                if (stream->read(&next_sample, bytes_per_sample) == bytes_per_sample) {
+                    audio_sample = next_sample;
+                    samples_read++;
+                }
             }
         }
 
@@ -54,12 +62,14 @@ void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
             sample = audio_sample_s16 / 256;
         }
 
-        // Output to speaker too
-        if (!tone_key_enabled) {
-            uint32_t imod32 = i & (AUDIO_OUTPUT_BUFFER_SIZE - 1);
-            audio_data[imod32] = audio_sample_s16;
-            if (imod32 == (AUDIO_OUTPUT_BUFFER_SIZE - 1))
+        // Output to speaker too (decimate 1.536 MHz baseband to 48 kHz audio: 1536000 / 32 = 48000)
+        // One 2048-sample baseband buffer produces exactly 64 audio samples (1 DMA transfer).
+        if (!tone_key_enabled && ((i & 31) == 0)) {
+            audio_data[audio_sample_index++] = audio_sample_s16;
+            if (audio_sample_index == AUDIO_OUTPUT_BUFFER_SIZE) {
+                audio_sample_index = 0;
                 audio_output.write_unprocessed(audio_buffer);
+            }
         }
 
         sample = tone_gen.process(sample);
@@ -117,10 +127,12 @@ void AudioTXProcessor::audio_config(const AudioTXConfigMessage& message) {
     progress_interval_samples = message.divider;
     resample_acc = 0;
     bytes_per_sample = message.bits_per_sample / 8;
+    audio_sample = (bytes_per_sample == 1) ? 0x80 : 0;
     audio_output.configure(false);
 
     tone_key_enabled = (message.tone_key_delta != 0);
-    audio::dma::shrink_tx_buffer(!tone_key_enabled);
+    audio_sample_index = 0;
+    audio::dma::shrink_tx_buffer(false);
 }
 
 void AudioTXProcessor::replay_config(const ReplayConfigMessage& message) {
@@ -140,7 +152,7 @@ void AudioTXProcessor::sample_rate_config(const SampleRateConfigMessage& message
 }
 
 int main() {
-    audio::dma::init_audio_out();
+    audio::dma::init_audio_out(audio_tx_dma_ring.data(), AUDIO_OUTPUT_BUFFER_SIZE);
 
     EventDispatcher event_dispatcher{std::make_unique<AudioTXProcessor>()};
     event_dispatcher.run();

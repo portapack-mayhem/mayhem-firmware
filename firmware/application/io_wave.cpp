@@ -24,6 +24,8 @@
 #include "io_wave.hpp"
 #include "utility.hpp"
 
+#include <algorithm>
+
 bool WAVFileReader::open(const std::filesystem::path& path) {
     size_t i = 0;
     char ch;
@@ -110,6 +112,14 @@ bool WAVFileReader::open(const std::filesystem::path& path) {
     } else {
         return false;
     }
+}
+
+File::Result<File::Size> WAVFileReader::read(void* buffer, File::Size bytes) {
+    const auto position = file_.tell();
+    const uint64_t end = uint64_t(data_start) + data_size_;
+    if (position < data_start || position >= end)
+        return {File::Size{0}};
+    return FileReader::read(buffer, std::min(bytes, end - position));
 }
 
 void WAVFileReader::rewind() {
