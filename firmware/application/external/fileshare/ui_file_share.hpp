@@ -22,7 +22,9 @@ class FileShareView : public View {
     void focus() override { button_send.focus(); }
 
    private:
-    enum class Mode : uint8_t { Idle, Sending, Receiving };
+    enum class Mode : uint8_t { Idle,
+                                Sending,
+                                Receiving };
 
     NavigationView& nav_;
     RxRadioState radio_state_{433920000, 1750000, 3072000};

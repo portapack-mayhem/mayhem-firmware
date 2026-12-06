@@ -85,18 +85,24 @@ FileShareView::FileShareView(NavigationView& nav)
     receiver_model.enable();
 
     button_send.on_select = [this](Button&) {
-        if (mode_ == Mode::Idle) choose_file();
-        else stop();
+        if (mode_ == Mode::Idle)
+            choose_file();
+        else
+            stop();
     };
     button_receive.on_select = [this](Button&) {
-        if (mode_ == Mode::Receiving) stop();
-        else if (mode_ == Mode::Idle) start_receive();
+        if (mode_ == Mode::Receiving)
+            stop();
+        else if (mode_ == Mode::Idle)
+            start_receive();
     };
 }
 
 FileShareView::~FileShareView() {
-    if (transmitting_) transmitter_model.disable();
-    else receiver_model.disable();
+    if (transmitting_)
+        transmitter_model.disable();
+    else
+        receiver_model.disable();
     baseband::shutdown();
 }
 
@@ -264,8 +270,10 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
     window_count_ = (uint8_t)std::min<uint32_t>(WINDOW_BLOCKS, block_count_);
     last_activity_ = chTimeNow();
     set_status("Receiving " + std::string(name));
-    if (block_count_) request_current_window(false);
-    else finish_receive();
+    if (block_count_)
+        request_current_window(false);
+    else
+        finish_receive();
 }
 
 void FileShareView::handle_data(const uint8_t* payload, uint8_t id) {
@@ -312,7 +320,10 @@ void FileShareView::request_current_window(bool missing_only) {
     }
     uint32_t first = window_count_;
     for (uint32_t i = 0; i < window_count_; ++i) {
-        if (!(window_mask_ & (1u << i))) { first = i; break; }
+        if (!(window_mask_ & (1u << i))) {
+            first = i;
+            break;
+        }
     }
     if (first == window_count_) return;
     uint32_t after = first + 1;
@@ -340,8 +351,10 @@ void FileShareView::finish_receive() {
 void FileShareView::on_packet(const SubGhzChatPacketMessage& message) {
     if (!proto::valid(message.data, message.length)) return;
     const uint8_t* packet = message.data;
-    if (packet[2] == proto::ANNOUNCE) handle_announce(packet + 3, packet[1]);
-    else if (packet[2] == proto::DATA) handle_data(packet + 3, packet[1]);
+    if (packet[2] == proto::ANNOUNCE)
+        handle_announce(packet + 3, packet[1]);
+    else if (packet[2] == proto::DATA)
+        handle_data(packet + 3, packet[1]);
     else if (packet[2] == proto::REQUEST && mode_ == Mode::Sending && packet[1] == tx_id_) {
         uint32_t start = proto::get_u32(packet + 3);
         uint32_t end = proto::get_u32(packet + 7);
