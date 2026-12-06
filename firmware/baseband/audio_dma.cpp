@@ -166,7 +166,7 @@ static void tx_refill_free_transfers(const tx_refill_t refill) {
     const size_t newest = tx_newest_free(next_index, transfers_mask);
     for (size_t i = tx_refill_count(next_index, tx_last_refilled, transfers_mask); i > 0; i--) {
         const size_t index = (newest + transfers_per_buffer + 1 - i) & transfers_mask;
-        refill(reinterpret_cast<sample_t*>(lli_tx_loop[index].srcaddr), transfer_samples);
+        refill(reinterpret_cast<sample_t*>(lli_tx_loop[index].srcaddr), tx_transfer_samples);
     }
     tx_last_refilled = newest;
 }
