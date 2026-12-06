@@ -71,19 +71,21 @@ constexpr AMConfigureMessage::Zoom_waterfall zoom_spectrum_factor(
 }
 
 struct QuickStepDef {
-    const char* label;
-    rf::Frequency step_hz;
+    const char* label_a;
+    rf::Frequency step_a;
+    const char* label_b;
+    rf::Frequency step_b;
     uint16_t width_240;
 };
 
 constexpr QuickStepDef kQuickSteps[] = {
-    {"1k", 1'000, 30},
-    {"5k", 5'000, 30},
-    {"9k", 9'000, 30},
-    {"12.5", 12'500, 42},
-    {"25k", 25'000, 34},
-    {"100k", 100'000, 42},
-    {"1M", 1'000'000, 32},
+    {"1k", 1'000, "0.1k", 100, 36},
+    {"5k", 5'000, nullptr, 0, 24},
+    {"9k", 9'000, "10k", 10'000, 30},
+    {"12.5", 12'500, "6.25", 6'250, 38},
+    {"25k", 25'000, "8.33", 8'333, 38},
+    {"100k", 100'000, "50k", 50'000, 38},
+    {"1M", 1'000'000, "500k", 500'000, 36},
 };
 
 }  // namespace
@@ -351,16 +353,25 @@ AnalogAudioView::AnalogAudioView(
     // Filename Datetime and Frequency
     record_view.set_filename_date_frequency(true);
 
-    // Flat quick-step bar on row 3 for one-tap step selection.
+    // Flat quick-step bar on row 3; tapping an already-active button toggles its secondary step.
     Coord step_x = 0;
     for (size_t i = 0; i < kStepButtonCount; i++) {
         const Dim bw = (i + 1 == kStepButtonCount)
                            ? static_cast<Dim>(screen_width - step_x)
                            : static_cast<Dim>((static_cast<uint32_t>(kQuickSteps[i].width_240) * screen_width) / 240);
         step_buttons[i].set_parent_rect({step_x, UI_POS_Y(3), bw, UI_POS_HEIGHT(1)});
-        step_buttons[i].set_text(kQuickSteps[i].label);
+        step_buttons[i].set_text(kQuickSteps[i].label_a);
         step_buttons[i].on_select = [this, i](Button&) {
-            this->on_frequency_step_changed(kQuickSteps[i].step_hz);
+            const auto& def = kQuickSteps[i];
+            const uint8_t bit = static_cast<uint8_t>(1U << i);
+            const bool is_alt = (step_alt_mask & bit) != 0 && def.step_b != 0;
+            const rf::Frequency shown_step = is_alt ? def.step_b : def.step_a;
+            rf::Frequency next_step = shown_step;
+            if (receiver_model.frequency_step() == shown_step && def.step_b != 0) {
+                step_alt_mask ^= bit;
+                next_step = is_alt ? def.step_a : def.step_b;
+            }
+            this->on_frequency_step_changed(next_step);
             this->field_frequency.focus();
         };
         add_child(&step_buttons[i]);
@@ -806,8 +817,19 @@ void AnalogAudioView::on_show_options_modulation() {
 
 void AnalogAudioView::update_step_buttons(rf::Frequency step) {
     for (size_t i = 0; i < kStepButtonCount; i++) {
-        const bool active = (kQuickSteps[i].step_hz == step);
-        step_buttons[i].set_style(active ? Theme::getInstance()->fg_green : Theme::getInstance()->fg_light);
+        const auto& def = kQuickSteps[i];
+        const uint8_t bit = static_cast<uint8_t>(1U << i);
+        if (def.step_b != 0) {
+            if (step == def.step_b) {
+                step_alt_mask |= bit;
+            } else if (step == def.step_a) {
+                step_alt_mask &= static_cast<uint8_t>(~bit);
+            }
+        }
+        const bool is_alt = (step_alt_mask & bit) != 0 && def.step_b != 0;
+        const rf::Frequency shown_step = is_alt ? def.step_b : def.step_a;
+        step_buttons[i].set_text(is_alt ? def.label_b : def.label_a);
+        step_buttons[i].set_style(shown_step == step ? Theme::getInstance()->fg_green : Theme::getInstance()->fg_light);
     }
 }
 

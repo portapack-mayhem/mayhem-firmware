@@ -408,6 +408,7 @@ class AnalogAudioView : public View {
         4};
 
     std::array<Button, kStepButtonCount> step_buttons{};
+    uint8_t step_alt_mask{0};
 
     spectrum::WaterfallView waterfall{true};
 
