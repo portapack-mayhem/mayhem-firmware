@@ -70,6 +70,24 @@ constexpr AMConfigureMessage::Zoom_waterfall zoom_spectrum_factor(
     }
 }
 
+struct QuickStepDef {
+    const char* label_a;
+    rf::Frequency step_a;
+    const char* label_b;
+    rf::Frequency step_b;
+    uint16_t width_240;
+};
+
+constexpr QuickStepDef kQuickSteps[] = {
+    {"1k", 1'000, "0.1k", 100, 36},
+    {"5k", 5'000, nullptr, 0, 24},
+    {"9k", 9'000, "10k", 10'000, 30},
+    {"12.5", 12'500, "6.25", 6'250, 38},
+    {"25k", 25'000, "8.33", 8'333, 38},
+    {"100k", 100'000, "50k", 50'000, 38},
+    {"1M", 1'000'000, "500k", 500'000, 36},
+};
+
 }  // namespace
 
 /* AMOptionsView *********************************************************/
@@ -335,6 +353,34 @@ AnalogAudioView::AnalogAudioView(
     // Filename Datetime and Frequency
     record_view.set_filename_date_frequency(true);
 
+    // Flat quick-step bar on row 3; tapping an already-active button toggles its secondary step.
+    Coord step_x = 0;
+    for (size_t i = 0; i < kStepButtonCount; i++) {
+        const Dim bw = (i + 1 == kStepButtonCount)
+                           ? static_cast<Dim>(screen_width - step_x)
+                           : static_cast<Dim>((static_cast<uint32_t>(kQuickSteps[i].width_240) * screen_width) / 240);
+        step_buttons[i].set_parent_rect({step_x, UI_POS_Y(3), bw, UI_POS_HEIGHT(1)});
+        step_buttons[i].set_text(kQuickSteps[i].label_a);
+        step_buttons[i].on_select = [this, i](Button&) {
+            const auto& def = kQuickSteps[i];
+            const uint8_t bit = static_cast<uint8_t>(1U << i);
+            const bool is_alt = (step_alt_mask & bit) != 0 && def.step_b != 0;
+            const rf::Frequency shown_step = is_alt ? def.step_b : def.step_a;
+            rf::Frequency next_step = shown_step;
+            if (receiver_model.frequency_step() == shown_step && def.step_b != 0) {
+                step_alt_mask ^= bit;
+                next_step = is_alt ? def.step_a : def.step_b;
+            }
+            this->on_frequency_step_changed(next_step);
+            this->field_frequency.focus();
+        };
+        add_child(&step_buttons[i]);
+        step_x += bw;
+    }
+
+    field_frequency.set_snap_to_step(true);
+    update_step_buttons(receiver_model.frequency_step());
+
     field_frequency.on_show_options = [this]() {
         this->on_show_options_frequency();
     };
@@ -372,8 +418,7 @@ AnalogAudioView::AnalogAudioView(
     };
 
     waterfall.on_select = [this](int32_t offset) {
-        field_frequency.set_value(
-            field_frequency.value() + offset * receiver_model.frequency_step());
+        field_frequency.on_encoder(offset);
     };
     waterfall.set_live_tuning(true);
     waterfall.on_frame_sync = [this]() {
@@ -456,6 +501,13 @@ uint8_t AnalogAudioView::get_previous_zoom_option() {
 
 void AnalogAudioView::set_previous_zoom_option(uint8_t zoom) {
     previous_zoom = zoom;
+    if (sliding_enabled) {
+        const int64_t offset = field_frequency.value() - sliding_center_frequency;
+        const int32_t limit = sliding_limit();
+        if (offset > limit || offset < -limit) {
+            set_frequency_absolute(field_frequency.value());
+        }
+    }
 }
 
 uint8_t AnalogAudioView::get_spec_iq_phase_calibration_value() {  // define accessor functions inside AnalogAudioView to read iq_phase_calibration_value
@@ -694,12 +746,9 @@ void AnalogAudioView::set_options_widget(std::unique_ptr<Widget> new_widget) {
 }
 
 void AnalogAudioView::on_show_options_frequency() {
-    auto widget = std::make_unique<FrequencyOptionsView>(options_view_rect, Theme::getInstance()->option_active);
+    // Step is provided by the flat quick-step bar on row 3; hide the duplicate dropdown here.
+    auto widget = std::make_unique<FrequencyOptionsView>(options_view_rect, Theme::getInstance()->option_active, false);
 
-    widget->set_step(receiver_model.frequency_step());
-    widget->on_change_step = [this](rf::Frequency f) {
-        this->on_frequency_step_changed(f);
-    };
     widget->set_reference_ppm_correction(persistent_memory::correction_ppb() / 1000);
     widget->on_change_reference_ppm_correction = [this](int32_t v) {
         this->on_reference_ppm_correction_changed(v);
@@ -766,9 +815,28 @@ void AnalogAudioView::on_show_options_modulation() {
     options_modulation.set_style(Theme::getInstance()->option_active);
 }
 
+void AnalogAudioView::update_step_buttons(rf::Frequency step) {
+    for (size_t i = 0; i < kStepButtonCount; i++) {
+        const auto& def = kQuickSteps[i];
+        const uint8_t bit = static_cast<uint8_t>(1U << i);
+        if (def.step_b != 0) {
+            if (step == def.step_b) {
+                step_alt_mask |= bit;
+            } else if (step == def.step_a) {
+                step_alt_mask &= static_cast<uint8_t>(~bit);
+            }
+        }
+        const bool is_alt = (step_alt_mask & bit) != 0 && def.step_b != 0;
+        const rf::Frequency shown_step = is_alt ? def.step_b : def.step_a;
+        step_buttons[i].set_text(is_alt ? def.label_b : def.label_a);
+        step_buttons[i].set_style(shown_step == step ? Theme::getInstance()->fg_green : Theme::getInstance()->fg_light);
+    }
+}
+
 void AnalogAudioView::on_frequency_step_changed(rf::Frequency f) {
     receiver_model.set_frequency_step(f);
     field_frequency.set_step(f);
+    update_step_buttons(f);
 }
 
 void AnalogAudioView::on_reference_ppm_correction_changed(int32_t v) {
@@ -872,7 +940,10 @@ void AnalogAudioView::set_frequency_absolute(rf::Frequency frequency) {
         return;
     }
 
+    const bool window_changed = (sliding_center_frequency != frequency);
     sliding_center_frequency = frequency;
+    if (window_changed)
+        waterfall.clear();
 
     /* set_value() does not call on_change when the displayed frequency is
      * already equal, so reset the hardware and DDC explicitly in that case. */
@@ -900,13 +971,17 @@ int32_t AnalogAudioView::sliding_limit() const {
     }
 }
 
+int32_t AnalogAudioView::sliding_flip_offset() const {
+    return (sliding_limit() * 5) / 7;
+}
+
 void AnalogAudioView::reset_sliding_frequency(ReceiverModel::Mode modulation) {
     sliding_enabled =
         modulation == ReceiverModel::Mode::AMAudio ||
         modulation == ReceiverModel::Mode::NarrowbandFMAudio;
     sliding_center_frequency = receiver_model.target_frequency();
 
-    /* AMFM keeps its existing Wefax offset; sliding applies to AM and NFM. */
+    /* AMFM keeps its existing Wefax offset; paged DDC window applies to AM and NFM. */
     receiver_model.set_hidden_offset(
         modulation == ReceiverModel::Mode::AMAudioFMApt ? -2200 : 0);
 }
@@ -915,15 +990,31 @@ bool AnalogAudioView::on_frequency_changed(rf::Frequency frequency) {
     if (!sliding_enabled)
         return false;
 
-    const auto limit = sliding_limit();
+    const int32_t limit = sliding_limit();
     int64_t offset = frequency - sliding_center_frequency;
-    if (offset > limit) {
-        sliding_center_frequency = frequency - limit;
-        offset = limit;
-    } else if (offset < -limit) {
-        sliding_center_frequency = frequency + limit;
-        offset = -limit;
+    bool page_flipped = false;
+
+    if (offset > limit || offset < -limit) {
+        page_flipped = true;
+        if (offset > 2 * limit || offset < -2 * limit) {
+            // Large jump (e.g. 1 MHz step): re-center cleanly on the new frequency.
+            sliding_center_frequency = frequency;
+            offset = 0;
+        } else if (offset > limit) {
+            // Flip to the next whole band page on the right with boundary hysteresis.
+            const int32_t target_offset = -sliding_flip_offset();
+            sliding_center_frequency = frequency - target_offset;
+            offset = target_offset;
+        } else {
+            // Flip to the next whole band page on the left with boundary hysteresis.
+            const int32_t target_offset = sliding_flip_offset();
+            sliding_center_frequency = frequency - target_offset;
+            offset = target_offset;
+        }
     }
+
+    if (page_flipped)
+        waterfall.clear();
 
     /* Store the displayed frequency and retune the hardware centre atomically. */
     receiver_model.set_target_frequency_with_hidden_offset(
