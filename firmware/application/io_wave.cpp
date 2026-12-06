@@ -160,8 +160,10 @@ uint16_t WAVFileReader::bits_per_sample() {
 Optional<File::Error> WAVFileWriter::create(
     const std::filesystem::path& filename,
     size_t sampling_rate_set,
-    const std::string& title_set) {
+    const std::string& title_set,
+    uint16_t num_channels_set) {
     sampling_rate = sampling_rate_set;
+    num_channels = num_channels_set;
     title = title_set;
     const auto create_error = FileWriter::create(filename);
     if (create_error.is_valid()) {
@@ -172,7 +174,7 @@ Optional<File::Error> WAVFileWriter::create(
 }
 
 Optional<File::Error> WAVFileWriter::update_header() {
-    header_t header{sampling_rate, (uint32_t)bytes_written_ - sizeof(header_t), info_chunk_size};
+    header_t header{sampling_rate, (uint32_t)bytes_written_ - sizeof(header_t), info_chunk_size, num_channels};
 
     const auto seek_0_result = file_.seek(0);
     if (seek_0_result.is_error()) {
