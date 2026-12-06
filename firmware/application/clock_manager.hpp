@@ -71,6 +71,8 @@ class ClockManager {
     void set_sampling_frequency(const uint32_t frequency);
 #ifdef PRALINE
     // Select digital streaming timing independently of the analog RF direction.
+    // If tx_timing is true, configure digital TX timing
+    // without enabling analog RF transmission.
     void set_sampling_frequency(const uint32_t frequency, const bool tx_timing);
 #endif
 
