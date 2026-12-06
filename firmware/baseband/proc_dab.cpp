@@ -27,6 +27,53 @@
 
 #include <cstring>
 
+#if defined(PRALINE) && defined(__arm__)
+/* newlib-nano's memcpy and memset copy a byte a step: the window copies in
+ * execute_fast(), SBR's row clears and AAC's spectrum clears are most of their
+ * 5% of the M4. These move a word a step (the M4 takes unaligned LDR/STR) and,
+ * like newlib's, touch no stack: RSSIThread runs on a 128-byte working area
+ * and calls memcpy for every message (a version that pushed four registers
+ * overran it). */
+__asm__(
+    "    .syntax unified\n"
+    "    .thumb\n"
+    "    .section .text.memcpy,\"ax\",%progbits\n"
+    "    .global memcpy\n"
+    "    .thumb_func\n"
+    "memcpy:\n"
+    "    mov     r12, r0\n"
+    "1:  subs    r2, r2, #4\n"
+    "    blo     2f\n"
+    "    ldr     r3, [r1], #4\n"
+    "    str     r3, [r12], #4\n"
+    "    b       1b\n"
+    "2:  adds    r2, r2, #4\n"
+    "    beq     4f\n"
+    "3:  ldrb    r3, [r1], #1\n"
+    "    strb    r3, [r12], #1\n"
+    "    subs    r2, r2, #1\n"
+    "    bne     3b\n"
+    "4:  bx      lr\n"
+    "    .global memset\n"
+    "    .thumb_func\n"
+    "memset:\n"
+    "    mov     r12, r0\n"
+    "    uxtb    r1, r1\n"
+    "    orr     r1, r1, r1, lsl #8\n"
+    "    orr     r1, r1, r1, lsl #16\n"
+    "1:  subs    r2, r2, #4\n"
+    "    blo     2f\n"
+    "    str     r1, [r12], #4\n"
+    "    b       1b\n"
+    "2:  adds    r2, r2, #4\n"
+    "    beq     4f\n"
+    "3:  strb    r1, [r12], #1\n"
+    "    subs    r2, r2, #1\n"
+    "    bne     3b\n"
+    "4:  bx      lr\n"
+    "    .text\n");
+#endif
+
 namespace {
 
 inline uint32_t sample_power(int32_t i, int32_t q) {
@@ -116,6 +163,9 @@ DabProcessor::DabProcessor()
       viterbi_(dab::ZeroedTag{}),
       deinterleaver_(dab::ZeroedTag{}),
       aac_lc_(dab::ZeroedTag{}),
+#ifdef PRALINE
+      sbr_(dab::ZeroedTag{}),
+#endif
       audio_ring_(dab::ZeroedTag{}),
       superframe_(dab::ZeroedTag{}),
       msc_schedule_(dab::ZeroedTag{}) {
@@ -192,11 +242,23 @@ void DabProcessor::on_message(const Message* const message) {
         return;
 
     const auto* config = static_cast<const DabConfigureMessage*>(message);
+#ifdef PRALINE
+    /* The view's SBR switch rides in protection_level's top bits: 0x80 SBR
+     * off, 0x40 the switch alone changed (the subchannel keeps running; the
+     * next header follows it). */
+    sbr_disabled_ = (config->protection_level & 0x80u) != 0;
+    if ((config->protection_level & 0x40u) != 0)
+        return;
+#endif
     pending_config_valid_ = false;
     barrier();
     pending_config_.start_cu = config->start_cu;
     pending_config_.size_cu = config->size_cu;
+#ifdef PRALINE
+    pending_config_.protection_level = config->protection_level & 0x3Fu;
+#else
     pending_config_.protection_level = config->protection_level;
+#endif
     pending_config_.protection_option_b = config->protection_option_b;
     pending_config_.is_dab_plus = config->is_dab_plus;
     pending_config_.carrier_hz = config->carrier_hz;
@@ -910,6 +972,10 @@ bool DabProcessor::worker_step() {
     } else if (msc_pending_) {
         msc_pending_ = false;
         start_msc_codeword();
+#ifdef PRALINE
+    } else if (sbr_pending_) {
+        finish_sbr();
+#endif
     } else if (!advance_audio_decode()) {
         worked = false;
     }
@@ -973,6 +1039,12 @@ void DabProcessor::configure_job(const PendingConfig& config) {
     audio_tier_ = 0;
     aac_lc_.reset();
     aac_lc_configured_ = false;
+#ifdef PRALINE
+    /* Until the new service's header says otherwise: the status must not
+     * carry the last one's SBR. */
+    sbr_pending_ = false;
+    sbr_active_ = false;
+#endif
 
     if (config.size_cu == 0)
         return;
@@ -1405,9 +1477,18 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
         const auto& h = superframe_.header();
         const uint32_t core_rate = h.core_sample_rate();
         const uint8_t channels = h.aac_channel_mode ? 2 : 1;
+#ifdef PRALINE
+        const uint32_t first = uint32_t(msc_start_cu_) * 64u / 3072u;
+        const uint32_t last = (uint32_t(msc_start_cu_ + msc_size_cu_) * 64u - 1u) / 3072u;
+        const bool want_sbr = !sbr_disabled_ && h.sbr_flag && core_rate == 24000 && last - first + 1u <= 3u;
+#endif
         /* The service may change its stream parameters, or the first header
          * may have been a firecode false positive: follow the header. */
-        if (aac_lc_configured_ && (core_rate != aac_core_rate_ || channels != aac_channels_)) {
+        if (aac_lc_configured_ && (core_rate != aac_core_rate_ || channels != aac_channels_
+#ifdef PRALINE
+                                   || want_sbr != sbr_active_
+#endif
+                                   )) {
             aac_lc_.reset();
             aac_lc_configured_ = false;
         }
@@ -1421,9 +1502,18 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 reinterpret_cast<float*>(fft_.data()),
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
             /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
-             * core (32 kHz services with SBR), two for a 24 kHz one. */
+             * core (32 kHz services with SBR), two for a 24 kHz one, one for
+             * SBR's own output. */
+#ifdef PRALINE
+            sbr_active_ = want_sbr;
+            sbr_.reset();
+            sbr_pending_ = false;
+            if (aac_lc_configured_)
+                audio_ring_.set_factor(sbr_active_ ? 1 : (core_rate == 16000 ? 3 : 2));
+#else
             if (aac_lc_configured_)
                 audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
+#endif
         }
     }
 
@@ -1442,7 +1532,12 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
  * referenced in place in the assembler's buffer, valid until the next
  * superframe parses 120 ms later. False when there is nothing to do. */
 bool DabProcessor::advance_audio_decode() {
-    if (pending_unit_next_ >= pending_unit_count_ || audio_ring_.free_slots() == 0)
+#ifdef PRALINE
+    const size_t slots = sbr_active_ ? 2 : 1;
+#else
+    const size_t slots = 1;
+#endif
+    if (pending_unit_next_ >= pending_unit_count_ || audio_ring_.free_slots() < slots)
         return false;
 
     const auto& unit = superframe_.audio_units()[pending_unit_next_++];
@@ -1456,6 +1551,10 @@ bool DabProcessor::advance_audio_decode() {
     return true;
 }
 
+/* With SBR (Pro) the core goes into the second of two free slots; a later
+ * worker step (finish_sbr) reads all of it and writes 1,920 samples at 48 kHz
+ * across both. The priming unit runs through SBR too, so its filter state and
+ * delta coding follow the stream from the first unit, but is not played. */
 bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
     if (audio_tier_ == 0)
         return false;
@@ -1465,7 +1564,15 @@ bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
 
     /* Straight into the free slot. No expansion here: the interrupt makes the
      * 48 kHz samples as it hands them to the codec. */
-    int16_t* const slot = audio_ring_.writable();
+    int16_t* first = nullptr;
+    int16_t* slot = nullptr;
+#ifdef PRALINE
+    if (sbr_active_) {
+        if (!audio_ring_.writable_pair(first, slot))
+            return false;
+    } else
+#endif
+        slot = audio_ring_.writable();
     if (slot == nullptr)
         return false;
     bool parsed_r = false;
@@ -1474,6 +1581,19 @@ bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
         return false;
 #ifdef PRALINE
     emit_aac_pad(frame, length);
+    if (first != nullptr) {
+        size_t bit, end;
+        bool crc, cpe;
+        if (aac_lc_.sbr_payload(bit, end, crc, cpe))
+            sbr_.parse(frame, length, bit, end, crc, cpe);
+        else
+            sbr_.skip_frame();
+        sbr_first_ = first;
+        sbr_slot_ = slot;
+        sbr_play_ = nr == dab::AudioRing::kCore;
+        sbr_pending_ = true;
+        return true;
+    }
 #endif
     if (nr != dab::AudioRing::kCore)
         return true; /* the first unit only primes the overlap */
@@ -1482,6 +1602,16 @@ bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
 }
 
 #ifdef PRALINE
+void DabProcessor::finish_sbr() {
+    sbr_pending_ = false;
+    static_assert(sizeof(fft_) >= dab::SbrDecoder::kScratchFloats * sizeof(float), "SBR borrows fft_");
+    sbr_.process(sbr_slot_, sbr_first_, sbr_slot_, reinterpret_cast<float*>(fft_.data()));
+    if (!sbr_play_)
+        return;
+    audio_ring_.commit();
+    audio_ring_.commit();
+}
+
 /* DAB+ carries the PAD in the audio unit's data_stream_element, laid out as
  * classic DAB lays it at the end of a frame but not necessarily byte aligned,
  * so the last kPadRegion bytes are realigned before emit_pad() takes them. */
@@ -1528,6 +1658,11 @@ void DabProcessor::publish_status(bool locked) {
         msc_state = static_cast<uint16_t>(1u | (msc_is_dab_plus_ ? 2u : 0u) |
                                           ((msc_size_cu_ & 0x7Fu) << 4) |
                                           (((msc_start_cu_ / 32u) & 0x1Fu) << 11));
+#ifdef PRALINE
+    /* Bit 2: SBR running on this service (the view marks it "S+"). */
+    if (sbr_active_)
+        msc_state |= 4u;
+#endif
     const uint32_t dry = audio_ring_.dry_transfers();
     const uint32_t fresh = dry - audio_ring_dry_last_;
     audio_ring_dry_last_ = dry;

@@ -927,6 +927,9 @@ set(MODE_CPPSRC
 	${COMMON}/dab/dab_plus.cpp
 	${COMMON}/dab/dab_aac.cpp
 )
+if(BOARD STREQUAL "PRALINE")
+	list(APPEND MODE_CPPSRC ${COMMON}/dab/dab_sbr.cpp)
+endif()
 DeclareTargets(PDAB dab_rx)
 
 set(MODE_FLAGS "-O3")

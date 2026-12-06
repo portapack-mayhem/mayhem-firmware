@@ -46,6 +46,9 @@
 #include "dab/dab_ofdm.hpp"
 #include "dab/dab_aac.hpp"
 #include "dab/dab_plus.hpp"
+#ifdef PRALINE
+#include "dab/dab_sbr.hpp"
+#endif
 
 #include <ch.h>
 
@@ -485,19 +488,32 @@ class DabProcessor : public BasebandProcessor {
     dab::FrequencyCorrector corrector_;
     dab::ViterbiDecoder viterbi_;
     dab::TimeDeinterleaver deinterleaver_;
-    /* Produces the 24 kHz core, played at 48 kHz with each sample twice:
-     * nothing above 12 kHz until SBR exists. */
+    /* Produces the 24 kHz core; the ring interpolates it to 48 kHz. */
     dab::AacLcDecoder aac_lc_;
     bool aac_lc_configured_;
     uint32_t aac_core_rate_;
     uint8_t aac_channels_;
-    alignas(4) std::array<int16_t, 2 * dab::kAacFrameLength> aac_pcm_;
-    /* aac_pcm_ as two 24 kHz core slots, drained by the audio DMA interrupt. */
+#ifdef PRALINE
+    /* SBR on a 24 kHz core of a subchannel spanning at most three symbols
+     * (on air: 0% lost on all of them at 30 dB, DAB-IMPL 6.147). Emits 48 kHz
+     * into two ring slots. */
+    dab::SbrDecoder sbr_;
+    bool sbr_active_;
+    /* A unit whose core is in the ring pair, its SBR the worker's next audio
+     * step: transforms and the trellis run in between (fft_ is free again). */
+    bool sbr_pending_{false};
+    /* The view's SBR switch, off: the core alone at 24 kHz. */
+    volatile bool sbr_disabled_{false};
+    bool sbr_play_{false};
+    int16_t* sbr_first_{nullptr};
+    int16_t* sbr_slot_{nullptr};
+    void finish_sbr();
+#endif
+    alignas(4) std::array<int16_t, dab::AudioRing::kStorage> aac_pcm_;
+    /* aac_pcm_ as 960-sample slots, drained by the audio DMA interrupt. */
     dab::AudioRing audio_ring_;
     uint32_t audio_ring_dry_last_;
-    static_assert(dab::AudioRing::kCore == dab::kAacFrameLength &&
-                      dab::AudioRing::kStorage == 2 * dab::kAacFrameLength,
-                  "the ring lives in aac_pcm_");
+    static_assert(dab::AudioRing::kCore == dab::kAacFrameLength, "a ring slot holds one AAC frame");
     dab::SuperframeAssembler superframe_;
 
     /* The subchannel as the worker decodes it; size_cu 0 means the FIC only. */

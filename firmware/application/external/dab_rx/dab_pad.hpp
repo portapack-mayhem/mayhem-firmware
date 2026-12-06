@@ -83,18 +83,13 @@ class DlsAssembler {
  * app type 5; app 0 or four end the list), then the subfields. App types 2/3
  * are DLS, 12/13 MOT; the even one starts a data group, the odd continues it. */
 
-/* Announces the next data group's length; MOT needs it, DLS has its own. */
-constexpr uint8_t kXpadAppLengthIndicator = 1;
 constexpr uint8_t kXpadAppDlsStart = 2;
 constexpr uint8_t kXpadAppDlsContinue = 3;
 constexpr uint8_t kXpadAppMotStart = 12;
 constexpr uint8_t kXpadAppMotContinue = 13;
 
-/* A DLS group is at most 20 bytes (2 prefix, 16 characters, 2 CRC). MOT
- * slideshow segments are 512 bytes on air, a group up to 528; room here for
- * 1 KB segments. */
+/* A DLS group is at most 20 bytes (2 prefix, 16 characters, 2 CRC). */
 constexpr size_t kMaxDlsGroupBytes = 24;
-constexpr size_t kMaxMotGroupBytes = 1056;
 
 size_t xpad_subfield_length(uint8_t length_index);
 
@@ -103,9 +98,6 @@ struct XpadSink {
 
     /* CRC-checked DLS segment, prefix and CRC included. */
     virtual void on_dls_group(const uint8_t* /*data*/, size_t /*length*/) {}
-
-    /* A MOT data group, CRC included and not yet checked. */
-    virtual void on_mot_group(const uint8_t* /*data*/, size_t /*length*/) {}
 };
 
 class XpadParser {
@@ -122,30 +114,19 @@ class XpadParser {
     bool push_pad(const uint8_t* pad, size_t length, XpadSink& sink);
 
    private:
-    /* One application's data group in assembly. Stations interleave DLS and
-     * MOT subfields, so each has its own: one shared group cut every MOT group
-     * at the next DLS start. */
-    struct Group {
-        uint8_t* bytes;
-        size_t capacity;
-        size_t length;
-        size_t announced;
-        bool open;
-    };
+    void flush(XpadSink& sink);
+    size_t expected_length() const;
+    void append(const uint8_t* data, size_t length);
 
-    Group& group_for(uint8_t app_type);
-    void flush(Group& group, XpadSink& sink);
-    size_t expected_length(const Group& group) const;
-    void append(Group& group, const uint8_t* data, size_t length);
-
+    /* The DLS data group in assembly. MOT subfields (stations interleave them)
+     * are not assembled: they only end a DLS continuation, so their bytes
+     * never splice into the group. */
     uint8_t dls_bytes_[kMaxDlsGroupBytes]{};
-    uint8_t mot_bytes_[kMaxMotGroupBytes]{};
-    Group dls_{dls_bytes_, kMaxDlsGroupBytes, 0, 0, false};
-    Group mot_{mot_bytes_, kMaxMotGroupBytes, 0, 0, false};
-    /* The group the last subfield went to: a frame without contents
+    size_t dls_length_{0};
+    bool dls_open_{false};
+    /* The last subfield went to the DLS group: a frame without contents
      * indicators continues it. */
-    Group* last_{nullptr};
-    size_t pending_length_{0};
+    bool last_dls_{false};
 
     /* A continuation frame's share, sized by the last indicator; the rest of
      * the caller's window is audio and must not be appended. */

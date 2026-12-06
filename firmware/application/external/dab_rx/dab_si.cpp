@@ -187,116 +187,7 @@ size_t to_display(const uint8_t* in, size_t length, uint8_t charset, char* out, 
 
 /* ---- Channel blocks ---- */
 
-#ifdef PRALINE
-namespace {
-
-/* Ascending frequency, so a sweep walks the table in order. */
-constexpr Block band_iii[] = {
-    {"5A", 174928000},
-    {"5B", 176640000},
-    {"5C", 178352000},
-    {"5D", 180064000},
-    {"6A", 181936000},
-    {"6B", 183648000},
-    {"6C", 185360000},
-    {"6D", 187072000},
-    {"7A", 188928000},
-    {"7B", 190640000},
-    {"7C", 192352000},
-    {"7D", 194064000},
-    {"8A", 195936000},
-    {"8B", 197648000},
-    {"8C", 199360000},
-    {"8D", 201072000},
-    {"9A", 202928000},
-    {"9B", 204640000},
-    {"9C", 206352000},
-    {"9D", 208064000},
-    {"10A", 209936000},
-    {"10N", 210096000},
-    {"10B", 211648000},
-    {"10C", 213360000},
-    {"10D", 215072000},
-    {"11A", 216928000},
-    {"11N", 217088000},
-    {"11B", 218640000},
-    {"11C", 220352000},
-    {"11D", 222064000},
-    {"12A", 223936000},
-    {"12N", 224096000},
-    {"12B", 225648000},
-    {"12C", 227360000},
-    {"12D", 229072000},
-    {"13A", 230784000},
-    {"13B", 232496000},
-    {"13C", 234208000},
-    {"13D", 235776000},
-    {"13E", 237488000},
-    {"13F", 239200000},
-};
-
-constexpr Block l_band[] = {
-    {"LA", 1452960000},
-    {"LB", 1454672000},
-    {"LC", 1456384000},
-    {"LD", 1458096000},
-    {"LE", 1459808000},
-    {"LF", 1461520000},
-    {"LG", 1463232000},
-    {"LH", 1464944000},
-    {"LI", 1466656000},
-    {"LJ", 1468368000},
-    {"LK", 1470080000},
-    {"LL", 1471792000},
-    {"LM", 1473504000},
-    {"LN", 1475216000},
-    {"LO", 1476928000},
-    {"LP", 1478640000},
-    {"LQ", 1480352000},
-    {"LR", 1482064000},
-    {"LS", 1483776000},
-    {"LT", 1485488000},
-    {"LU", 1487200000},
-    {"LV", 1488912000},
-    {"LW", 1490624000},
-};
-
-const Block* find_in(const Block* table, size_t count, const char* name) {
-    for (size_t i = 0; i < count; ++i) {
-        if (std::strcmp(table[i].name, name) == 0)
-            return &table[i];
-    }
-    return nullptr;
-}
-
-}  // namespace
-
-/* Named objects, not a returned {pointer, count}: GCC builds such a constant in
- * .rodata.cst8, which the external app's linker region does not collect, so
- * its pointer would stay at the link address while the app moves. */
-const BlockTable& band_iii_blocks() {
-    static constexpr BlockTable table{band_iii, sizeof(band_iii) / sizeof(band_iii[0])};
-    return table;
-}
-
-const BlockTable& l_band_blocks() {
-    static constexpr BlockTable table{l_band, sizeof(l_band) / sizeof(l_band[0])};
-    return table;
-}
-
-const Block* find_block(const char* name) {
-    if (name == nullptr || name[0] == '\0')
-        return nullptr;
-
-    const auto biii = band_iii_blocks();
-    if (const auto* found = find_in(biii.items, biii.count, name))
-        return found;
-
-    const auto lb = l_band_blocks();
-    return find_in(lb.items, lb.count, name);
-}
-#else
-uint32_t band_iii_block(size_t index, char name[4]) {
+uint32_t block_at(size_t index, char name[4]) {
     static constexpr uint8_t kDelta16k[kBandIiiCount] = {
         0, 107, 107, 107, 117, 107, 107, 107, 116, 107, 107, 107, 117, 107, 107, 107,
         116, 107, 107, 107, 117, 10, 97, 107, 107, 116, 10, 97, 107, 107, 117, 10,
@@ -307,6 +198,18 @@ uint32_t band_iii_block(size_t index, char name[4]) {
         57, 58, 59, 64, 65, 66, 67, 68, 69};
     static constexpr char kSub[] = "ABCDEFN";
 
+#ifdef PRALINE
+    /* L-Band: LA at 1452.960 MHz, 1.712 MHz apart. */
+    if (index >= kBandIiiCount && index < kBlockCount) {
+        const size_t i = index - kBandIiiCount;
+        if (name != nullptr) {
+            name[0] = 'L';
+            name[1] = static_cast<char>('A' + i);
+            name[2] = '\0';
+        }
+        return 1452960000u + uint32_t(i) * 1712000u;
+    }
+#endif
     if (index >= kBandIiiCount)
         return 0;
 
@@ -326,7 +229,6 @@ uint32_t band_iii_block(size_t index, char name[4]) {
         khz16 += kDelta16k[i];
     return khz16 * 16000u;
 }
-#endif
 
 /* ---- FIG parsing ---- */
 

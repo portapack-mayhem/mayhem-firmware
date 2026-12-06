@@ -80,6 +80,16 @@ class AacLcDecoder {
 #ifdef PRALINE
     size_t dse_bit() const { return dse_bit_; }
     size_t dse_bytes() const { return dse_bytes_; }
+
+    /* Last unit's SBR payload (fill element, extension type 13 or 14): `bit`
+     * just past the type, `end` the element's end. False: none. */
+    bool sbr_payload(size_t& bit, size_t& end, bool& crc, bool& cpe) const {
+        bit = sbr_bit_;
+        end = sbr_end_;
+        crc = sbr_crc_;
+        cpe = sbr_cpe_;
+        return sbr_end_ != 0;
+    }
 #else
     size_t dse_bit() const { return 0; }
     size_t dse_bytes() const { return 0; }
@@ -102,6 +112,10 @@ class AacLcDecoder {
 #ifdef PRALINE
     size_t dse_bit_;
     uint16_t dse_bytes_;
+    size_t sbr_bit_;
+    size_t sbr_end_;
+    bool sbr_crc_;
+    bool sbr_cpe_;
 
     /* One channel's individual_channel_stream, before dequantisation. Compacted
      * to <= 512 bytes so a CPE's second Ics fits in scratch_'s 128-float tail. */

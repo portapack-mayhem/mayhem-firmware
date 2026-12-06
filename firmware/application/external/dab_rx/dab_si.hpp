@@ -54,31 +54,17 @@ size_t to_display(const uint8_t* in, size_t length, uint8_t charset, char* out, 
 
 /* DAB channel raster for Band III and L-Band, per ETSI EN 300 401 Annex A. */
 
-#ifdef PRALINE
-struct Block {
-    const char* name;
-    uint32_t frequency_hz;
-};
-
-struct BlockTable {
-    const Block* items;
-    size_t count;
-};
-
-/* 174-240 MHz, 41 blocks including the national 10N/11N/12N. */
-const BlockTable& band_iii_blocks();
-
-/* 1452-1492 MHz, LA through LW. */
-const BlockTable& l_band_blocks();
-
-/* Both bands. nullptr for an unknown or null name (cache input is unvalidated). */
-const Block* find_block(const char* name);
-#else
-/* Compact Band III lookup (82 B tables, 41 blocks 5A..13F). Writes the
- * NUL-terminated block name into `name` (if non-null) and returns Hz. */
+/* Band III, 5A..13F with the national 10N/11N/12N (41 blocks), then on the
+ * Pro L-Band, LA..LW (23). */
 constexpr size_t kBandIiiCount = 41;
-uint32_t band_iii_block(size_t index, char name[4]);
+#ifdef PRALINE
+constexpr size_t kBlockCount = kBandIiiCount + 23;
+#else
+constexpr size_t kBlockCount = kBandIiiCount;
 #endif
+/* Writes the NUL-terminated block name into `name` (if non-null) and returns
+ * its centre in Hz; 0 past the end. */
+uint32_t block_at(size_t index, char name[4]);
 
 /* ---- FIG parsing ---- */
 
@@ -209,6 +195,8 @@ struct DabService {
     /* Subchannel known only from FIG 0/8 (no ASCTy, no P/S flag); a later
      * FIG 0/2 descriptor replaces it. */
     bool component_from_fig08{false};
+    /* Heard decoding with SBR: the audio superframes say so, not the FIC. */
+    bool sbr{false};
 
     /* FIG 0/8 SCIdS of the component taken; the lowest wins. */
     uint8_t scids{0xFF};
@@ -234,6 +222,14 @@ class EnsembleDatabase : public FigSink {
     size_t service_count() const { return service_count_; }
 
     const DabService* find_service(uint32_t sid) const;
+
+    /* `start32` is the status's subchannel (start CU / 32): right after a
+     * pick the status still describes the last service. */
+    void mark_sbr(uint32_t sid, uint8_t start32) {
+        const DabService* s = find_service(sid);
+        if (s && s->start_cu / 32 == start32)
+            const_cast<DabService*>(s)->sbr = true;
+    }
 
     const char* ensemble_label() const { return ensemble_label_; }
     uint16_t ensemble_id() const { return ensemble_id_; }

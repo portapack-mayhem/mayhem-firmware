@@ -114,6 +114,14 @@ static inline uint32_t dsp_qasx(uint32_t a, uint32_t b) {
     return dsp_lane_pack(dsp_lane_sat(int32_t(dsp_lane_lo(a)) - dsp_lane_hi(b)),
                          dsp_lane_sat(int32_t(dsp_lane_hi(a)) + dsp_lane_lo(b)));
 }
+
+/* acc + (a * b's low / high halfword) >> 16 */
+static inline int32_t dsp_smlawb(int32_t a, uint32_t b, int32_t acc) {
+    return acc + static_cast<int32_t>((static_cast<int64_t>(a) * dsp_lane_lo(b)) >> 16);
+}
+static inline int32_t dsp_smlawt(int32_t a, uint32_t b, int32_t acc) {
+    return acc + static_cast<int32_t>((static_cast<int64_t>(a) * dsp_lane_hi(b)) >> 16);
+}
 #elif defined(__ARM_FEATURE_SIMD32)
 #define DAB_SIMD_OP(type, insn)                                \
     static inline type dsp_##insn(uint32_t a, uint32_t b) {    \
@@ -137,6 +145,18 @@ DAB_SIMD_OP(uint32_t, qasx)
 static inline uint32_t dsp_pack_lsl1(uint32_t lo_shifted, uint32_t hi_raw) {
     uint32_t r;
     __asm("pkhbt %0, %1, %2, lsl #1" : "=r"(r) : "r"(lo_shifted), "r"(hi_raw));
+    return r;
+}
+
+/* acc + (a * b's low / high halfword) >> 16 */
+static inline int32_t dsp_smlawb(int32_t a, uint32_t b, int32_t acc) {
+    int32_t r;
+    __asm("smlawb %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
+    return r;
+}
+static inline int32_t dsp_smlawt(int32_t a, uint32_t b, int32_t acc) {
+    int32_t r;
+    __asm("smlawt %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
     return r;
 }
 #endif

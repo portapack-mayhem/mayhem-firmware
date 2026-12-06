@@ -244,7 +244,9 @@ uint8_t audio_units_for(uint8_t dac_rate, uint8_t sbr_flag);
 /* DAB+ audio hand-over: the codec pulls. The audio DMA's transfer-complete ISR
  * calls render() per free transfer, so the decoder's bursts need only keep two
  * 24 kHz slots (80 ms) from running dry. Single producer (thread), single
- * consumer (ISR), one core: a compiler barrier orders samples before commit. */
+ * consumer (ISR), one core: a compiler barrier orders samples before commit.
+ * On the Pro a slot may also hold 960 samples already at 48 kHz (factor 1):
+ * an SBR unit fills two, so the ring keeps four. */
 
 class AudioRing {
     static void barrier() { __asm__ volatile("" ::: "memory"); }
@@ -257,7 +259,11 @@ class AudioRing {
 #pragma GCC diagnostic pop
 
     static constexpr size_t kCore = 960; /* one AAC frame: 40 ms at 24 kHz, 60 ms at 16 kHz */
+#ifdef PRALINE
+    static constexpr size_t kSlots = 4;
+#else
     static constexpr size_t kSlots = 2;
+#endif
     static constexpr size_t kStorage = kCore * kSlots;
 
     /* Gain ramp in core samples (2.7 ms): a hole fades out from the last
@@ -267,10 +273,14 @@ class AudioRing {
 
     void attach(int16_t* storage) { storage_ = storage; }
 
-    /* Output samples per core sample: 2 for a 24 kHz core, 3 for 16 kHz. Set
-     * by the thread when the decoder is configured; the ISR picks it up at the
-     * next core sample. */
+    /* Output samples per core sample: 2 for a 24 kHz core, 3 for 16 kHz, 1
+     * (Pro) for SBR output. Set by the thread when the decoder is configured;
+     * the ISR picks it up at the next core sample. */
+#ifdef PRALINE
+    void set_factor(uint8_t factor) { factor_ = factor; }
+#else
     void set_factor(uint8_t factor) { factor_ = (factor == 3) ? 3 : 2; }
+#endif
 
     /* Baseband thread side. */
 
@@ -282,6 +292,17 @@ class AudioRing {
             return nullptr;
         return storage_ + (written_ % kSlots) * kCore;
     }
+
+#ifdef PRALINE
+    /* Two consecutive free slots (not adjacent in memory), for one SBR unit. */
+    bool writable_pair(int16_t*& a, int16_t*& b) const {
+        if (queued() + 2 > kSlots)
+            return false;
+        a = storage_ + (written_ % kSlots) * kCore;
+        b = storage_ + ((written_ + 1) % kSlots) * kCore;
+        return true;
+    }
+#endif
 
     /* The slot writable() returned must now hold kCore samples. */
     void commit() {
@@ -301,7 +322,9 @@ class AudioRing {
      * must match the per-sample step below. */
     void render(uint32_t* out, size_t n) {
 #ifdef PRALINE
-        if (factor_ == 3 || phase_ != 0) {
+        /* render3() also plays factor 1: its phase stays 0 unless the factor
+         * is 3. Zero (never set) renders as 2. */
+        if ((factor_ & 1) || phase_ != 0) {
             render3(out, n);
             return;
         }
@@ -507,7 +530,7 @@ class AudioRing {
     volatile uint32_t read_;    /* frames consumed, ISR-owned */
     volatile uint32_t dry_transfers_;
 
-    volatile uint8_t factor_; /* 2 or 3; zero renders as 2 */
+    volatile uint8_t factor_; /* 1 (Pro), 2 or 3; zero renders as 2 */
 
     /* ISR-only state. */
     uint8_t phase_;
