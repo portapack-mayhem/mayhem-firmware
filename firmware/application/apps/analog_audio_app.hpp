@@ -443,6 +443,7 @@ class AnalogAudioView : public View {
         4};
 
     std::array<Button, kStepButtonCount> step_buttons{};
+    uint8_t step_alt_mask{0};
 
     Text text_rds_bar{
         {UI_POS_X(0), header_height, UI_POS_MAXWIDTH, UI_POS_HEIGHT(1)},
