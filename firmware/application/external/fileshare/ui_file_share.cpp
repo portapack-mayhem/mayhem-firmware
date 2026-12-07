@@ -394,10 +394,6 @@ void FileShareView::process_hash_chunk() {
     if (!result) {
         hash_file_.close();
         hash_active_ = false;
-        if (hashing_receive_) {
-            delete_file(incoming_path_);
-            incoming_path_ = {};
-        }
         stop();
         set_status("File hash failed");
         return;
