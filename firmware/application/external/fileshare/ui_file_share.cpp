@@ -112,11 +112,12 @@ bool FileShareView::start_hash(const fs::path& path, bool receiving) {
 bool FileShareView::prepare_send(const fs::path& path) {
     send_file_.close();
     if (send_file_.open(path)) {
+        stop();
         set_status("Cannot open file");
         return false;
     }
     if (send_file_.size() > UINT32_MAX || path.filename().string().size() > MAX_NAME) {
-        send_file_.close();
+        stop();
         set_status("File too large/name");
         return false;
     }
@@ -129,7 +130,7 @@ bool FileShareView::prepare_send(const fs::path& path) {
     send_name_ = path.filename().string();
     text_filename.set("File name: " + send_name_);
     if (!start_hash(path, false)) {
-        send_file_.close();
+        stop();
         set_status("Cannot hash file");
         return false;
     }
@@ -145,12 +146,20 @@ bool FileShareView::prepare_send(const fs::path& path) {
 }
 
 void FileShareView::start_receive() {
+    incoming_file_.close();
+    hash_file_.close();
+    incoming_path_ = {};
+    final_path_ = {};
+    hash_active_ = false;
+    hashing_receive_ = false;
     mode_ = Mode::Receiving;
     receive_session_ = false;
+    tx_id_ = 0;
     file_size_ = 0;
     block_count_ = 0;
     received_blocks_ = 0;
     window_start_ = 0;
+    window_count_ = 0;
     window_mask_ = 0;
     progressbar.set_max(1);
     progressbar.set_value(0);
@@ -165,16 +174,30 @@ void FileShareView::stop() {
     mode_ = Mode::Idle;
     data_stream_ = false;
     tx_pending_ = false;
+    tx_packet_is_data_ = false;
     const bool was_transmitting = transmitting_;
     incoming_file_.close();
     hash_file_.close();
+    if (!incoming_path_.empty()) delete_file(incoming_path_);
     hash_active_ = false;
+    hashing_receive_ = false;
     incoming_path_ = {};
     final_path_ = {};
+    window_start_ = 0;
     window_count_ = 0;
     window_mask_ = 0;
+    received_blocks_ = 0;
+    file_size_ = 0;
+    block_count_ = 0;
+    sent_progress_ = 0;
+    send_block_ = 0;
+    send_last_block_ = 0;
     receive_session_ = false;
     send_file_.close();
+    send_path_ = {};
+    send_name_.clear();
+    tx_id_ = 0;
+    memset(expected_hash_, 0, sizeof(expected_hash_));
     if (was_transmitting)
         start_rx();
     else
@@ -199,7 +222,7 @@ void FileShareView::queue_announce() {
 void FileShareView::queue_request(uint32_t first_block, uint32_t after_last_block) {
     if (first_block >= after_last_block) return;
     proto::begin(radio_packet_, tx_id_, proto::REQUEST);
-    const uint32_t start = (uint32_t)((uint64_t)first_block * proto::DATA_SIZE);
+    const uint32_t start = (uint32_t)std::min<uint64_t>((uint64_t)first_block * proto::DATA_SIZE, file_size_);
     const uint32_t end = (uint32_t)std::min<uint64_t>((uint64_t)after_last_block * proto::DATA_SIZE, file_size_);
     proto::put_u32(radio_packet_.data() + 3, start);
     proto::put_u32(radio_packet_.data() + 7, end);
@@ -238,6 +261,9 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
     tx_id_ = id;
     receive_session_ = true;
     file_size_ = announced_size;
+    // Zero-byte files are valid and use the empty-file digest path below.
+    // Block offsets are calculated in 64 bits before narrowing to the protocol's
+    // 32-bit byte offsets, including the final partial block.
     block_count_ = file_size_ / proto::DATA_SIZE + (file_size_ % proto::DATA_SIZE != 0);
     received_blocks_ = 0;
     progressbar.set_max(block_count_ ? block_count_ : 1);
@@ -255,8 +281,16 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
     final_path_ = inbox_dir / ascii_path(unique.c_str());
     incoming_path_ = inbox_dir / ascii_path((unique + ".PART").c_str());
     if (fs::file_exists(final_path_) || incoming_file_.create(incoming_path_)) {
-        set_status("Cannot create inbox file");
+        incoming_file_.close();
         incoming_path_ = {};
+        final_path_ = {};
+        file_size_ = 0;
+        block_count_ = 0;
+        received_blocks_ = 0;
+        window_start_ = 0;
+        window_count_ = 0;
+        window_mask_ = 0;
+        set_status("Cannot create inbox file");
         receive_session_ = false;
         return;
     }
@@ -276,6 +310,7 @@ void FileShareView::handle_data(const uint8_t* payload, uint8_t id) {
     const uint32_t block = proto::get_u32(payload);
     if (block >= block_count_ || block < window_start_ || block >= window_start_ + window_count_) return;
     const uint64_t offset = (uint64_t)block * proto::DATA_SIZE;
+    if (offset >= file_size_) return;
     const uint32_t n = std::min<uint32_t>(proto::DATA_SIZE, file_size_ - (uint32_t)offset);
     if (!incoming_file_.seek(offset)) return;
     auto written = incoming_file_.write(payload + 4, n);
@@ -329,8 +364,7 @@ void FileShareView::request_current_window(bool missing_only) {
 void FileShareView::finish_receive() {
     incoming_file_.close();
     if (!start_hash(incoming_path_, true)) {
-        delete_file(incoming_path_);
-        incoming_path_ = {};
+        stop();
         set_status("Cannot verify received file");
         return;
     }
@@ -346,13 +380,8 @@ void FileShareView::process_hash_chunk() {
         if (hashing_receive_) {
             delete_file(incoming_path_);
             incoming_path_ = {};
-            window_count_ = 0;
-            window_mask_ = 0;
         }
-        mode_ = Mode::Idle;
-        receive_session_ = false;
-        button_send.set_text("Send file");
-        button_receive.set_text("Receive");
+        stop();
         set_status("File hash failed");
         return;
     }
@@ -367,25 +396,21 @@ void FileShareView::process_hash_chunk() {
     hash_.finish(actual);
     if (hashing_receive_) {
         if (memcmp(actual, expected_hash_, sizeof(actual))) {
-            delete_file(incoming_path_);
-            incoming_path_ = {};
-            window_count_ = 0;
-            window_mask_ = 0;
-            receive_session_ = false;
+            stop();
             set_status("Transfer failed: MD5 mismatch");
             return;
         }
         if (!rename_file(incoming_path_, final_path_).ok()) {
-            incoming_path_ = {};
-            window_count_ = 0;
-            window_mask_ = 0;
-            receive_session_ = false;
+            stop();
             set_status("Verified; rename failed");
             return;
         }
         incoming_path_ = {};
+        final_path_ = {};
+        window_start_ = 0;
         window_count_ = 0;
         window_mask_ = 0;
+        received_blocks_ = 0;
         receive_session_ = false;
         set_status("Received and verified");
         return;
