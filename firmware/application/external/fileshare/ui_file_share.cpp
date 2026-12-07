@@ -167,7 +167,7 @@ void FileShareView::start_receive() {
     last_activity_ = chTimeNow();
     button_send.set_text("Send file");
     button_receive.set_text("Stop RX");
-    set_status("Listening for Flipper Share");
+    set_status("Listening for announce");
 }
 
 void FileShareView::stop() {
@@ -251,6 +251,9 @@ bool FileShareView::queue_data(uint32_t block) {
 }
 
 void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
+    if (has_completed_announce_ && id == completed_tx_id_ &&
+        memcmp(payload, completed_announce_.data(), completed_announce_.size()) == 0)
+        return;
     if (mode_ != Mode::Receiving || receive_session_) return;
     char name[MAX_NAME + 1]{};
     const uint32_t announced_size = proto::get_u32(payload + MAX_NAME);
@@ -259,12 +262,20 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
         return;
     }
     tx_id_ = id;
+    memcpy(pending_announce_.data(), payload, pending_announce_.size());
     receive_session_ = true;
     file_size_ = announced_size;
+    // The wire size is uint32_t, so UINT32_MAX is the largest representable and
+    // supported file size. Compute the rounded block count without 32-bit overflow.
     // Zero-byte files are valid and use the empty-file digest path below.
-    // Block offsets are calculated in 64 bits before narrowing to the protocol's
-    // 32-bit byte offsets, including the final partial block.
-    block_count_ = file_size_ / proto::DATA_SIZE + (file_size_ % proto::DATA_SIZE != 0);
+    const uint64_t announced_blocks = ((uint64_t)file_size_ + proto::DATA_SIZE - 1) / proto::DATA_SIZE;
+    if (announced_blocks > UINT32_MAX) {
+        receive_session_ = false;
+        file_size_ = 0;
+        set_status("Rejected file size");
+        return;
+    }
+    block_count_ = (uint32_t)announced_blocks;
     received_blocks_ = 0;
     progressbar.set_max(block_count_ ? block_count_ : 1);
     progressbar.set_value(0);
@@ -308,7 +319,8 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
 void FileShareView::handle_data(const uint8_t* payload, uint8_t id) {
     if (mode_ != Mode::Receiving || id != tx_id_ || incoming_path_.empty()) return;
     const uint32_t block = proto::get_u32(payload);
-    if (block >= block_count_ || block < window_start_ || block >= window_start_ + window_count_) return;
+    const uint64_t window_end = (uint64_t)window_start_ + window_count_;
+    if (block >= block_count_ || block < window_start_ || (uint64_t)block >= window_end) return;
     const uint64_t offset = (uint64_t)block * proto::DATA_SIZE;
     if (offset >= file_size_) return;
     const uint32_t n = std::min<uint32_t>(proto::DATA_SIZE, file_size_ - (uint32_t)offset);
@@ -331,11 +343,12 @@ void FileShareView::handle_data(const uint8_t* payload, uint8_t id) {
     set_status("Received " + to_string_dec_uint(block + 1) + "/" + to_string_dec_uint(block_count_));
     const uint16_t complete = window_count_ == 16 ? 0xFFFFu : (uint16_t)((1u << window_count_) - 1u);
     if (window_mask_ == complete) {
-        window_start_ += window_count_;
-        if (window_start_ >= block_count_) {
+        const uint64_t next_window_start = (uint64_t)window_start_ + window_count_;
+        if (next_window_start >= block_count_) {
             finish_receive();
             return;
         }
+        window_start_ = (uint32_t)next_window_start;
         window_count_ = (uint8_t)std::min<uint32_t>(WINDOW_BLOCKS, block_count_ - window_start_);
         window_mask_ = 0;
         request_current_window(false);
@@ -344,8 +357,10 @@ void FileShareView::handle_data(const uint8_t* payload, uint8_t id) {
 
 void FileShareView::request_current_window(bool missing_only) {
     if (!window_count_) return;
+    const uint32_t window_end = (uint32_t)std::min<uint64_t>(
+        (uint64_t)window_start_ + window_count_, block_count_);
     if (!missing_only) {
-        queue_request(window_start_, window_start_ + window_count_);
+        queue_request(window_start_, window_end);
         return;
     }
     uint32_t first = window_count_;
@@ -358,7 +373,9 @@ void FileShareView::request_current_window(bool missing_only) {
     if (first == window_count_) return;
     uint32_t after = first + 1;
     while (after < window_count_ && !(window_mask_ & (1u << after))) ++after;
-    queue_request(window_start_ + first, window_start_ + after);
+    const uint32_t first_block = (uint32_t)std::min<uint64_t>((uint64_t)window_start_ + first, window_end);
+    const uint32_t after_block = (uint32_t)std::min<uint64_t>((uint64_t)window_start_ + after, window_end);
+    queue_request(first_block, after_block);
 }
 
 void FileShareView::finish_receive() {
@@ -405,6 +422,9 @@ void FileShareView::process_hash_chunk() {
             set_status("Verified; rename failed");
             return;
         }
+        completed_tx_id_ = tx_id_;
+        completed_announce_ = pending_announce_;
+        has_completed_announce_ = true;
         incoming_path_ = {};
         final_path_ = {};
         window_start_ = 0;
@@ -417,7 +437,7 @@ void FileShareView::process_hash_chunk() {
     }
     memcpy(expected_hash_, actual, sizeof(actual));
     mode_ = Mode::Sending;
-    set_status("Sending announce; waiting for Flipper");
+    set_status("Sending announce; waiting for response");
 }
 
 void FileShareView::on_packet(const SubGhzChatPacketMessage& message) {
@@ -428,12 +448,14 @@ void FileShareView::on_packet(const SubGhzChatPacketMessage& message) {
     else if (packet[2] == proto::DATA)
         handle_data(packet + 3, packet[1]);
     else if (packet[2] == proto::REQUEST && mode_ == Mode::Sending && packet[1] == tx_id_) {
-        uint32_t start = proto::get_u32(packet + 3);
-        uint32_t end = proto::get_u32(packet + 7);
-        if (end > file_size_) end = file_size_;
-        if (start < end) {
+        const uint32_t start = proto::get_u32(packet + 3);
+        const uint32_t end = proto::get_u32(packet + 7);
+        // Receivers may request through the end of the last full block. Clamp
+        // that rounded endpoint to the exact file size before selecting blocks.
+        const uint32_t clamped_end = std::min(end, file_size_);
+        if (start < end && start < clamped_end) {
             send_block_ = start / proto::DATA_SIZE;
-            send_last_block_ = (end - 1) / proto::DATA_SIZE;
+            send_last_block_ = (clamped_end - 1) / proto::DATA_SIZE;
             data_stream_ = true;
             data_ready_at_ = chTimeNow() + DATA_GAP_MS;
             set_status("Sending blocks");

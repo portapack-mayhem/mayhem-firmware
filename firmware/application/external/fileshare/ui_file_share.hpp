@@ -37,7 +37,9 @@ class FileShareView : public View {
     bool tx_packet_is_data_{false};
     bool data_stream_{false};
     bool receive_session_{false};
+    bool has_completed_announce_{false};
     uint8_t tx_id_{0};
+    uint8_t completed_tx_id_{0};
     systime_t last_activity_{0};
     systime_t last_announce_{0};
     systime_t data_ready_at_{0};
@@ -62,6 +64,8 @@ class FileShareView : public View {
     bool hashing_receive_{false};
     bool hash_active_{false};
     std::array<uint8_t, 60> radio_packet_{};
+    std::array<uint8_t, 56> pending_announce_{};
+    std::array<uint8_t, 56> completed_announce_{};
     std::array<uint8_t, 512> tx_bits_{};
     uint8_t expected_hash_[16]{};
 
