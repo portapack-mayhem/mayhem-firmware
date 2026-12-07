@@ -31,21 +31,6 @@ constexpr uint32_t WINDOW_BLOCKS = 16;
 constexpr uint32_t MAX_NAME = 36;
 constexpr uint32_t SHARE_FREQUENCY = 433920000;
 
-bool read_file_md5(File& file, uint8_t out[16]) {
-    Md5 md5;
-    md5.reset();
-    uint8_t buffer[256];
-    while (true) {
-        auto result = file.read(buffer, sizeof(buffer));
-        if (!result) return false;
-        const auto count = result.value();
-        if (!count) break;
-        md5.update(buffer, count);
-    }
-    md5.finish(out);
-    return true;
-}
-
 bool safe_name(const uint8_t* bytes, char* output) {
     size_t n = 0;
     while (n < MAX_NAME && bytes[n]) {
@@ -115,10 +100,13 @@ void FileShareView::choose_file() {
     picker->on_changed = [this](fs::path path) { prepare_send(path); };
 }
 
-bool FileShareView::hash_file(const fs::path& path, uint8_t digest[16]) {
-    File file;
-    if (file.open(path)) return false;
-    return read_file_md5(file, digest);
+bool FileShareView::start_hash(const fs::path& path, bool receiving) {
+    hash_file_.close();
+    if (hash_file_.open(path)) return false;
+    hash_.reset();
+    hashing_receive_ = receiving;
+    hash_active_ = true;
+    return true;
 }
 
 bool FileShareView::prepare_send(const fs::path& path) {
@@ -140,19 +128,19 @@ bool FileShareView::prepare_send(const fs::path& path) {
     text_progress.set("TX: 0%");
     send_name_ = path.filename().string();
     text_filename.set("File name: " + send_name_);
-    if (!hash_file(path, expected_hash_)) {
+    if (!start_hash(path, false)) {
         send_file_.close();
         set_status("Cannot hash file");
         return false;
     }
     send_path_ = path;
     tx_id_ = (uint8_t)(chTimeNow() ^ (chTimeNow() >> 8));
-    mode_ = Mode::Sending;
+    mode_ = Mode::HashingSend;
     last_announce_ = 0;
     data_stream_ = false;
     button_send.set_text("Stop send");
     button_receive.set_text("Receive");
-    set_status("Sending announce; waiting for Flipper");
+    set_status("Hashing file");
     return true;
 }
 
@@ -179,6 +167,12 @@ void FileShareView::stop() {
     tx_pending_ = false;
     const bool was_transmitting = transmitting_;
     incoming_file_.close();
+    hash_file_.close();
+    hash_active_ = false;
+    incoming_path_ = {};
+    final_path_ = {};
+    window_count_ = 0;
+    window_mask_ = 0;
     receive_session_ = false;
     send_file_.close();
     if (was_transmitting)
@@ -205,9 +199,8 @@ void FileShareView::queue_announce() {
 void FileShareView::queue_request(uint32_t first_block, uint32_t after_last_block) {
     if (first_block >= after_last_block) return;
     proto::begin(radio_packet_, tx_id_, proto::REQUEST);
-    const uint32_t start = first_block * proto::DATA_SIZE;
-    uint32_t end = after_last_block * proto::DATA_SIZE;
-    if (end > file_size_) end = file_size_;
+    const uint32_t start = (uint32_t)((uint64_t)first_block * proto::DATA_SIZE);
+    const uint32_t end = (uint32_t)std::min<uint64_t>((uint64_t)after_last_block * proto::DATA_SIZE, file_size_);
     proto::put_u32(radio_packet_.data() + 3, start);
     proto::put_u32(radio_packet_.data() + 7, end);
     proto::finish(radio_packet_);
@@ -256,7 +249,9 @@ void FileShareView::handle_announce(const uint8_t* payload, uint8_t id) {
     ensure_directory(inbox_dir);
 
     // Include the transfer ID to avoid overwriting an existing file.
-    std::string unique = std::string(name) + "_" + to_string_hex(id, 2);
+    std::string unique{name};
+    const auto extension = unique.find_last_of('.');
+    unique.insert(extension == std::string::npos ? unique.size() : extension, "_" + to_string_hex(id, 2));
     final_path_ = inbox_dir / ascii_path(unique.c_str());
     incoming_path_ = inbox_dir / ascii_path((unique + ".PART").c_str());
     if (fs::file_exists(final_path_) || incoming_file_.create(incoming_path_)) {
@@ -333,19 +328,71 @@ void FileShareView::request_current_window(bool missing_only) {
 
 void FileShareView::finish_receive() {
     incoming_file_.close();
-    uint8_t actual[16];
-    if (!hash_file(incoming_path_, actual) || memcmp(actual, expected_hash_, sizeof(actual))) {
+    if (!start_hash(incoming_path_, true)) {
         delete_file(incoming_path_);
         incoming_path_ = {};
-        set_status("Transfer failed: MD5 mismatch");
+        set_status("Cannot verify received file");
         return;
     }
-    if (!rename_file(incoming_path_, final_path_).ok()) {
-        set_status("Verified; rename failed");
+    set_status("Verifying received file");
+}
+
+void FileShareView::process_hash_chunk() {
+    uint8_t buffer[256];
+    auto result = hash_file_.read(buffer, sizeof(buffer));
+    if (!result) {
+        hash_file_.close();
+        hash_active_ = false;
+        if (hashing_receive_) {
+            delete_file(incoming_path_);
+            incoming_path_ = {};
+            window_count_ = 0;
+            window_mask_ = 0;
+        }
+        mode_ = Mode::Idle;
+        receive_session_ = false;
+        button_send.set_text("Send file");
+        button_receive.set_text("Receive");
+        set_status("File hash failed");
         return;
     }
-    incoming_path_ = {};
-    set_status("Received and verified");
+    const auto count = result.value();
+    if (count) {
+        hash_.update(buffer, count);
+        return;
+    }
+    hash_file_.close();
+    hash_active_ = false;
+    uint8_t actual[16];
+    hash_.finish(actual);
+    if (hashing_receive_) {
+        if (memcmp(actual, expected_hash_, sizeof(actual))) {
+            delete_file(incoming_path_);
+            incoming_path_ = {};
+            window_count_ = 0;
+            window_mask_ = 0;
+            receive_session_ = false;
+            set_status("Transfer failed: MD5 mismatch");
+            return;
+        }
+        if (!rename_file(incoming_path_, final_path_).ok()) {
+            incoming_path_ = {};
+            window_count_ = 0;
+            window_mask_ = 0;
+            receive_session_ = false;
+            set_status("Verified; rename failed");
+            return;
+        }
+        incoming_path_ = {};
+        window_count_ = 0;
+        window_mask_ = 0;
+        receive_session_ = false;
+        set_status("Received and verified");
+        return;
+    }
+    memcpy(expected_hash_, actual, sizeof(actual));
+    mode_ = Mode::Sending;
+    set_status("Sending announce; waiting for Flipper");
 }
 
 void FileShareView::on_packet(const SubGhzChatPacketMessage& message) {
@@ -370,6 +417,8 @@ void FileShareView::on_packet(const SubGhzChatPacketMessage& message) {
 }
 
 void FileShareView::on_frame_sync() {
+    if (hash_active_)
+        process_hash_chunk();
     if (mode_ == Mode::Sending && !transmitting_ && !data_stream_ &&
         chTimeNow() - last_announce_ >= ANNOUNCE_MS)
         queue_announce();

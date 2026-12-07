@@ -8,6 +8,7 @@
 #include "radio_state.hpp"
 #include "message.hpp"
 #include "file.hpp"
+#include "md5.hpp"
 
 #include <array>
 #include <string>
@@ -23,6 +24,7 @@ class FileShareView : public View {
 
    private:
     enum class Mode : uint8_t { Idle,
+                                HashingSend,
                                 Sending,
                                 Receiving };
 
@@ -55,6 +57,10 @@ class FileShareView : public View {
     std::filesystem::path final_path_{};
     File send_file_{};
     File incoming_file_{};
+    File hash_file_{};
+    Md5 hash_{};
+    bool hashing_receive_{false};
+    bool hash_active_{false};
     std::array<uint8_t, 60> radio_packet_{};
     std::array<uint8_t, 512> tx_bits_{};
     uint8_t expected_hash_[16]{};
@@ -75,7 +81,8 @@ class FileShareView : public View {
 
     void choose_file();
     bool prepare_send(const std::filesystem::path& path);
-    bool hash_file(const std::filesystem::path& path, uint8_t digest[16]);
+    bool start_hash(const std::filesystem::path& path, bool receiving);
+    void process_hash_chunk();
     void start_receive();
     void stop();
     void on_packet(const SubGhzChatPacketMessage& message);
