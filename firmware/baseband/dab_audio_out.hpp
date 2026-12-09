@@ -22,8 +22,9 @@
 /* The DAB image's audio output: the codec pulls. The transfer-complete
  * interrupt asks the refill callback for every TX transfer freed since the
  * last one, oldest first, so each is written once and in order whatever the
- * decoder is doing (DAB-IMPL 6.93). The image owns the DMA storage and the
- * channel's handler; audio_dma.cpp only sets the ring up. */
+ * decoder is doing (DAB-IMPL 6.93). The image owns the TX channel whole:
+ * storage, transfers and handler; audio_dma.cpp only for its types and
+ * disable(). */
 
 #ifndef __DAB_AUDIO_OUT_H__
 #define __DAB_AUDIO_OUT_H__

@@ -22,6 +22,7 @@
 #include "dab_audio_out.hpp"
 
 #include "gpdma.hpp"
+#include "hal.h"
 #include "portapack_dma.hpp"
 
 #include <array>
@@ -31,27 +32,57 @@ namespace dab::audio_out {
 
 namespace {
 
-/* init_audio_out()'s contract: four transfers of 32 or 64 frames, in order. */
 constexpr size_t kTransfers = 4;
 constexpr size_t kMask = kTransfers - 1;
 constexpr size_t kFrames = 32;
 
-alignas(4) std::array<audio::sample_t, kTransfers * kFrames> storage;
+/* What audio_dma.cpp's init_audio_out(storage, 32) programs, set up here so
+ * the image links neither its handlers nor the beep: memory to the I2S0 TX
+ * FIFO (DMA request 0xa), word wide, bursts of 32, an interrupt a transfer. */
+constexpr uint32_t kTxRequest = 0xa;
+constexpr gpdma::channel::Control kControl{
+    .transfersize = gpdma::buffer_words(kFrames * sizeof(audio::sample_t), 4),
+    .sbsize = 4,
+    .dbsize = 4,
+    .swidth = 2,
+    .dwidth = 2,
+    .s = 0,
+    .d = 1,
+    .si = 1,
+    .di = 0,
+    .prot1 = 0,
+    .prot2 = 0,
+    .prot3 = 0,
+    .i = 1,
+};
+constexpr gpdma::channel::Config kConfig{
+    .e = 0,
+    .srcperipheral = kTxRequest,
+    .destperipheral = kTxRequest,
+    .flowcntrl = gpdma::FlowControl::MemoryToPeripheral_DMAControl,
+    .ie = 1,
+    .itc = 1,
+    .l = 0,
+    .a = 0,
+    .h = 0,
+};
 
-constexpr auto& tx_channel = gpdma::channels[portapack::i2s0_tx_gpdma_channel_number];
+alignas(4) std::array<audio::sample_t, kTransfers * kFrames> storage;
+std::array<gpdma::channel::LLI, kTransfers> lli;
+
+/* Its own object, not a reference into gpdma::channels: that table would be
+ * copied into this translation unit's .rodata. */
+constexpr gpdma::channel::Channel tx_channel{portapack::i2s0_tx_gpdma_channel_number};
 
 volatile refill_t refill_fn = nullptr;
 size_t last_refilled = 0;
 
 /* The transfer the DMA loads next, from its LLI register. */
 size_t next_index() {
-    const auto lli = reinterpret_cast<uintptr_t>(tx_channel.next_lli()) & ~uintptr_t{3};
-    const uint32_t src = reinterpret_cast<const gpdma::channel::LLI*>(lli)->srcaddr;
-    return ((src - reinterpret_cast<uint32_t>(storage.data())) / (kFrames * sizeof(audio::sample_t))) & kMask;
+    const auto next = reinterpret_cast<uintptr_t>(tx_channel.next_lli()) & ~uintptr_t{3};
+    return ((next - reinterpret_cast<uintptr_t>(lli.data())) / sizeof(gpdma::channel::LLI)) & kMask;
 }
 
-/* Replaces audio_dma.cpp's handler, which only feeds tx_empty_buffer() and
- * the beep; this image uses neither. */
 void tx_complete() {
     const refill_t refill = refill_fn;
     if (refill == nullptr)
@@ -63,15 +94,19 @@ void tx_complete() {
     last_refilled = newest;
 }
 
-void tx_error() {
-    audio::dma::disable();
-}
-
 }  // namespace
 
 void init() {
-    audio::dma::init_audio_out(storage.data(), kFrames);
-    tx_channel.set_handlers(tx_complete, tx_error);
+    /* disable(), as audio_dma.cpp's own error handler: the shutdown links it. */
+    tx_channel.set_handlers(tx_complete, audio::dma::disable);
+    for (size_t i = 0; i < kTransfers; i++) {
+        lli[i].srcaddr = reinterpret_cast<uint32_t>(&storage[i * kFrames]);
+        lli[i].destaddr = reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO);
+        lli[i].lli = gpdma::channel::LLIPointer{.lm = 0, .r = 0, .lli = reinterpret_cast<uint32_t>(&lli[(i + 1) & kMask])};
+        lli[i].control = kControl;
+    }
+    tx_channel.configure(lli[0], kConfig);
+    tx_channel.enable();
 }
 
 void set_refill(refill_t refill) {
