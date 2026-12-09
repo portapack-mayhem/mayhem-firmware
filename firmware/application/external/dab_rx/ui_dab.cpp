@@ -24,8 +24,10 @@
 
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "lpc43xx_cpp.hpp"
 #include "portapack.hpp"
 #include "portapack_persistent_memory.hpp"
+#include "portapack_shared_memory.hpp"
 #include "string_format.hpp"
 
 #include <cstring>
@@ -72,11 +74,31 @@ __attribute__((noinline)) void set_text(Text& t, const char* s) {
     t.set(s);
 }
 
+/* The image, and the one message this app sends it. baseband::send_message()
+ * is private to the firmware, so this is the same hand-over: post, raise the
+ * M0 -> M4 event, wait for the M4 to take it, panic if it never does. */
+constexpr portapack::spi_flash::image_tag_t kImageTagDab{'P', 'D', 'A', 'B'};
+
+void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_level, bool option_b, bool dab_plus, uint32_t carrier_hz = 0) {
+    const DabConfigureMessage message{start_cu, size_cu, protection_level, option_b, dab_plus, carrier_hz};
+    shared_memory.baseband_message = &message;
+    lpc43xx::creg::m0apptxevent::assert_event();
+#ifdef PRALINE
+    auto count = 200'000'000u;
+#else
+    auto count = UINT32_MAX;
+#endif
+    while (shared_memory.baseband_message && --count)
+        ;
+    if (count == 0)
+        chDbgPanic("DAB Msg Timeout");
+}
+
 }  // namespace
 
 DabView::DabView(NavigationView& nav)
     : nav_{nav} {
-    baseband::run_image(portapack::spi_flash::image_tag_dab);
+    baseband::run_image(kImageTagDab);
 
     /* Unset, the codec keeps the previous app's rate. 48 kHz is the 24 kHz
      * AAC core doubled by dab::AudioRing. Set before start(), which unmutes. */
@@ -262,7 +284,7 @@ void DabView::stop_audio() {
     dls_.reset();
 #endif
     set_message("");
-    baseband::set_dab_subchannel(0, 0, 0, false, false);
+    set_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::select_service(size_t index) {
@@ -361,7 +383,7 @@ void DabView::engage_target() {
     set_message("");
 #endif
     silent_frames_ = 0;
-    baseband::set_dab_subchannel(target_.start_cu, target_.size_cu, target_.level,
+    set_subchannel(target_.start_cu, target_.size_cu, target_.level,
                                  target_.option_b, target_.dab_plus,
                                  static_cast<uint32_t>(receiver_model.target_frequency()));
 }
@@ -374,7 +396,7 @@ void DabView::release_target() {
     dls_.reset();
 #endif
     set_message("signal lost, retrying");
-    baseband::set_dab_subchannel(0, 0, 0, false, false);
+    set_subchannel(0, 0, 0, false, false);
 }
 
 void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {

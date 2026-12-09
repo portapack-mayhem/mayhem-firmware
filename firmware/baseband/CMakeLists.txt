@@ -921,6 +921,7 @@ endif()
 
 set(MODE_CPPSRC
 	proc_dab.cpp
+	dab_audio_out.cpp
 	${COMMON}/dab/dab_common.cpp
 	${COMMON}/dab/dab_ofdm.cpp
 	${COMMON}/dab/dab_fec.cpp

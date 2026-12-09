@@ -169,17 +169,6 @@ void set_sstvrx_data(const uint8_t code, const uint8_t modulation) {
     send_message(&message);
 }
 
-void set_dab_subchannel(const uint16_t start_cu, const uint16_t size_cu, const uint8_t protection_level, const bool protection_option_b, const bool is_dab_plus, const uint32_t carrier_hz) {
-    const DabConfigureMessage message{
-        start_cu,
-        size_cu,
-        protection_level,
-        protection_option_b,
-        is_dab_plus,
-        carrier_hz};
-    send_message(&message);
-}
-
 void set_sstvrx_phase_slant(const int16_t phase, const int16_t slant) {
     const SSTVRXPhaseSlantMessage message{
         phase,

@@ -21,7 +21,7 @@
 
 #include "proc_dab.hpp"
 
-#include "audio_dma.hpp"
+#include "dab_audio_out.hpp"
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 
@@ -173,7 +173,7 @@ DabProcessor::DabProcessor()
     superframe_.reset();
     audio_ring_.attach(aac_pcm_.data());
     audio_ring_isr = &audio_ring_;
-    audio::dma::set_tx_refill(audio_ring_refill);
+    dab::audio_out::set_refill(audio_ring_refill);
     chBSemInit(&worker_sem_, TRUE);
     /* Below the event thread too: on_message() must not wait for decoding. */
     worker_thread_ = chThdCreateStatic(dab_worker_wa, sizeof(dab_worker_wa), NORMALPRIO - 10, dab_worker_main, this);
@@ -185,7 +185,7 @@ DabProcessor::DabProcessor()
 #pragma GCC diagnostic pop
 
 DabProcessor::~DabProcessor() {
-    audio::dma::set_tx_refill(nullptr);
+    dab::audio_out::set_refill(nullptr);
     audio_ring_isr = nullptr;
     worker_stop_ = true;
     chBSemSignal(&worker_sem_);
@@ -1682,7 +1682,7 @@ static_assert(sizeof(DabProcessor) <= PORTAPACK_M4_RAM_SIZE - 31360,
               "DabProcessor no longer fits in the M4 bank alongside statics and stacks");
 
 int main() {
-    audio::dma::init_audio_out();
+    dab::audio_out::init();
 
     EventDispatcher event_dispatcher{std::make_unique<DabProcessor>()};
     event_dispatcher.run();

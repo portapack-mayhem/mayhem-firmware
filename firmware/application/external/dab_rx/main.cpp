@@ -77,7 +77,7 @@ __attribute__((section(".external_app.app_dab_rx.application_information"), used
     /*.menu_location = */ app_location_t::RX,
     /*.desired_menu_position = */ -1,
 
-    /*.m4_app_tag = portapack::spi_flash::image_tag_dab */ {'P', 'D', 'A', 'B'},
+    /*.m4_app_tag = kImageTagDab in ui_dab.cpp */ {'P', 'D', 'A', 'B'},
     /*.m4_app_offset = */ 0x00000000,  // will be filled at compile time
 };
 }
