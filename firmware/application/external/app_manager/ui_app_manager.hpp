@@ -34,6 +34,7 @@ class AppManagerView : public View {
    private:
     NavigationView& nav_;
     std::string autostart_app{""};
+    std::vector<uint8_t> app_status_list;
     SettingsStore nav_setting{
         "nav"sv,
         {{"autostart_app"sv, &autostart_app}}};

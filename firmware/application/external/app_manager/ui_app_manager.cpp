@@ -59,23 +59,22 @@ AppManagerView::AppManagerView(NavigationView& nav)
         }
 
         std::string info;
-        auto app_name = get_app_info(menu_view.highlighted_index(), true);
-        auto app_id = get_app_info(menu_view.highlighted_index(), false);
+        const auto app_status = app_status_list[menu_view.highlighted_index()];
+        const bool app_is_hidden = (app_status & 0x01) != 0;
+        const bool app_has_id = (app_status & 0x04) != 0;
 
-        if (!app_name.empty()) {
+        if ((app_status & 0x02) != 0) {
             info += "Hidden:";
-
-            if (is_blacklisted(app_name)) {
+            if (app_is_hidden) {
                 info += "Yes ";
             } else {
                 info += "No ";
             }
         }
 
-        if (!app_id.empty()) {
+        if (app_has_id) {
             info += "Autostart:";
-
-            if (is_autostart_app(app_id)) {
+            if ((app_status & 0x08) != 0) {
                 info += "Yes";
             } else {
                 info += "No";
@@ -87,8 +86,8 @@ AppManagerView::AppManagerView(NavigationView& nav)
         }
 
         text_app_info.set(info);
-        button_hide_unhide.set_focusable(!app_name.empty());
-        button_set_cancel_autostart.set_focusable(!app_id.empty());
+        button_hide_unhide.set_focusable((app_status & 0x02) != 0);
+        button_set_cancel_autostart.set_focusable(app_has_id);
     };
 
     button_hide_unhide.on_select = [this](Button&) {
@@ -117,9 +116,10 @@ AppManagerView::AppManagerView(NavigationView& nav)
 void AppManagerView::refresh_list() {
     auto previous_cursor_index = menu_view.highlighted_index();
     app_list_index = 0;
+    app_status_list.clear();
+    std::vector<std::string> blacklist;
+    get_blacklist(blacklist);
     menu_view.clear();
-
-    size_t index = 0;
 
     auto padding = [](const std::string& str) {
         return str.length() < 25 ? std::string(25 - str.length(), ' ') + '' : "";
@@ -129,6 +129,13 @@ void AppManagerView::refresh_list() {
     for (auto& app : NavigationView::appList) {
         app_list_index++;
 
+        const std::string app_name = app.displayName != nullptr ? app.displayName : "";
+        const bool has_id = app.id != nullptr && app.id[0] != '\0';
+        app_status_list.push_back((std::find(blacklist.begin(), blacklist.end(), app_name) != blacklist.end() ? 0x01 : 0) |
+                                  (app_name.empty() ? 0 : 0x02) |
+                                  (has_id ? 0x04 : 0) |
+                                  (has_id && is_autostart_app(app.id) ? 0x08 : 0));
+
         menu_view.add_item({app.displayName + std::string((app.id != nullptr && is_autostart_app(app.id)) ? padding(app.displayName) : ""),
                             app.iconColor,
                             app.icon,
@@ -137,8 +144,15 @@ void AppManagerView::refresh_list() {
                             }});
     }
 
-    ExternalItemsMenuLoader::load_all_external_items_callback([this, &index, &padding](ui::AppInfoConsole& app) {
+    ExternalItemsMenuLoader::load_all_external_items_callback([this, &blacklist, &padding](ui::AppInfoConsole& app) {
         app_list_index++;
+
+        const std::string app_name = app.appFriendlyName != nullptr ? app.appFriendlyName : "";
+        const bool has_id = app.appCallName != nullptr && app.appCallName[0] != '\0';
+        app_status_list.push_back((std::find(blacklist.begin(), blacklist.end(), app_name) != blacklist.end() ? 0x01 : 0) |
+                                  (app_name.empty() ? 0 : 0x02) |
+                                  (has_id ? 0x04 : 0) |
+                                  (has_id && is_autostart_app(app.appCallName) ? 0x08 : 0));
 
         menu_view.add_item({app.appFriendlyName + std::string((app.appCallName != nullptr && is_autostart_app(app.appCallName)) ? padding(app.appFriendlyName) : ""),
                             ui::Color::light_grey(),
