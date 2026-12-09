@@ -502,8 +502,6 @@ class DabProcessor : public BasebandProcessor {
     /* A unit whose core is in the ring pair, its SBR the worker's next audio
      * step: transforms and the trellis run in between (fft_ is free again). */
     bool sbr_pending_{false};
-    /* The view's SBR switch, off: the core alone at 24 kHz. */
-    volatile bool sbr_disabled_{false};
     bool sbr_play_{false};
     int16_t* sbr_first_{nullptr};
     int16_t* sbr_slot_{nullptr};

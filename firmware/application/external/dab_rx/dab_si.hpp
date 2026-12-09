@@ -195,8 +195,6 @@ struct DabService {
     /* Subchannel known only from FIG 0/8 (no ASCTy, no P/S flag); a later
      * FIG 0/2 descriptor replaces it. */
     bool component_from_fig08{false};
-    /* Heard decoding with SBR: the audio superframes say so, not the FIC. */
-    bool sbr{false};
 
     /* FIG 0/8 SCIdS of the component taken; the lowest wins. */
     uint8_t scids{0xFF};
@@ -222,14 +220,6 @@ class EnsembleDatabase : public FigSink {
     size_t service_count() const { return service_count_; }
 
     const DabService* find_service(uint32_t sid) const;
-
-    /* `start32` is the status's subchannel (start CU / 32): right after a
-     * pick the status still describes the last service. */
-    void mark_sbr(uint32_t sid, uint8_t start32) {
-        const DabService* s = find_service(sid);
-        if (s && s->start_cu / 32 == start32)
-            const_cast<DabService*>(s)->sbr = true;
-    }
 
     const char* ensemble_label() const { return ensemble_label_; }
     uint16_t ensemble_id() const { return ensemble_id_; }

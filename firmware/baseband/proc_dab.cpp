@@ -242,23 +242,11 @@ void DabProcessor::on_message(const Message* const message) {
         return;
 
     const auto* config = static_cast<const DabConfigureMessage*>(message);
-#ifdef PRALINE
-    /* The view's SBR switch rides in protection_level's top bits: 0x80 SBR
-     * off, 0x40 the switch alone changed (the subchannel keeps running; the
-     * next header follows it). */
-    sbr_disabled_ = (config->protection_level & 0x80u) != 0;
-    if ((config->protection_level & 0x40u) != 0)
-        return;
-#endif
     pending_config_valid_ = false;
     barrier();
     pending_config_.start_cu = config->start_cu;
     pending_config_.size_cu = config->size_cu;
-#ifdef PRALINE
-    pending_config_.protection_level = config->protection_level & 0x3Fu;
-#else
     pending_config_.protection_level = config->protection_level;
-#endif
     pending_config_.protection_option_b = config->protection_option_b;
     pending_config_.is_dab_plus = config->is_dab_plus;
     pending_config_.carrier_hz = config->carrier_hz;
@@ -1480,7 +1468,7 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
 #ifdef PRALINE
         const uint32_t first = uint32_t(msc_start_cu_) * 64u / 3072u;
         const uint32_t last = (uint32_t(msc_start_cu_ + msc_size_cu_) * 64u - 1u) / 3072u;
-        const bool want_sbr = !sbr_disabled_ && h.sbr_flag && core_rate == 24000 && last - first + 1u <= 3u;
+        const bool want_sbr = h.sbr_flag && core_rate == 24000 && last - first + 1u <= 3u;
 #endif
         /* The service may change its stream parameters, or the first header
          * may have been a firecode false positive: follow the header. */
@@ -1658,11 +1646,6 @@ void DabProcessor::publish_status(bool locked) {
         msc_state = static_cast<uint16_t>(1u | (msc_is_dab_plus_ ? 2u : 0u) |
                                           ((msc_size_cu_ & 0x7Fu) << 4) |
                                           (((msc_start_cu_ / 32u) & 0x1Fu) << 11));
-#ifdef PRALINE
-    /* Bit 2: SBR running on this service (the view marks it "S+"). */
-    if (sbr_active_)
-        msc_state |= 4u;
-#endif
     const uint32_t dry = audio_ring_.dry_transfers();
     const uint32_t fresh = dry - audio_ring_dry_last_;
     audio_ring_dry_last_ = dry;

@@ -97,18 +97,6 @@ DabView::DabView(NavigationView& nav)
                   &field_service,
                   &text_dls,
                   &text_quality});
-#ifdef PRALINE
-    add_child(&check_sbr);
-    check_sbr.set_value(sbr_enabled_);
-    check_sbr.on_select = [this](Checkbox&, bool v) {
-        sbr_enabled_ = v;
-        if (engage_.engaged())
-            baseband::set_dab_subchannel(target_.start_cu, target_.size_cu,
-                                         static_cast<uint8_t>(target_.level | 0x40u | (v ? 0u : 0x80u)),
-                                         target_.option_b, target_.dab_plus,
-                                         static_cast<uint32_t>(receiver_model.target_frequency()));
-    };
-#endif
 
     for (size_t row = 0; row < kServiceRows; row++) {
         service_rows_[row].set_parent_rect({UI_POS_X(0), UI_POS_Y(5 + static_cast<int>(row)), UI_POS_WIDTH_REMAINING(0), 16});
@@ -373,12 +361,7 @@ void DabView::engage_target() {
     set_message("");
 #endif
     silent_frames_ = 0;
-#ifdef PRALINE
-    const uint8_t level = static_cast<uint8_t>(target_.level | (sbr_enabled_ ? 0u : 0x80u));
-#else
-    const uint8_t level = target_.level;
-#endif
-    baseband::set_dab_subchannel(target_.start_cu, target_.size_cu, level,
+    baseband::set_dab_subchannel(target_.start_cu, target_.size_cu, target_.level,
                                  target_.option_b, target_.dab_plus,
                                  static_cast<uint32_t>(receiver_model.target_frequency()));
 }
@@ -525,8 +508,6 @@ uint8_t power_db(uint32_t ratio) {
 }  // namespace
 
 void DabView::account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry) {
-    /* SBR is not a new station: the loss window must not restart. */
-    msc_state &= static_cast<uint16_t>(~kMscSbr);
     locked_ = locked;
     /* The null carries no signal, so reference over null power is (S+N)/N.
      * Smoothed over ~16 frames: a frame whose null was missed reads ~7. */
@@ -583,8 +564,6 @@ void DabView::on_status(const DabStatusMessage& m) {
     manage_engagement(locked, m.constellation_r4);
     retry_if_silent(m.msc_state, m.units_decoded);
 #ifdef PRALINE
-    if ((m.msc_state & kMscSbr) && m.units_decoded)
-        database_.mark_sbr(selected_sid_, static_cast<uint8_t>((m.msc_state >> 11) & 0x1F));
     account_quality(locked, m.null_dip_ratio, m.msc_state, m.audio_dry);
 #else
     locked_ = locked;
@@ -695,16 +674,11 @@ void DabView::refresh() {
     *qp = '\0';
     set_text(text_quality, qbuf);
 
-    /* Marker for the picked station, name, then "+" for DAB+ ("S+" once heard
-     * with SBR, "X" if this image cannot play it) and the bit rate
-     * right-aligned at the edge:
-     *   ">Station name           S+  96k" */
+    /* Marker for the picked station, name, then the bit rate right-aligned
+     * at the edge ("X" if this image cannot play it, "-" before its subchannel):
+     *   ">Station name              96k" */
     const size_t columns = static_cast<size_t>(service_rows_[0].parent_rect().width()) / 8;
-#ifdef PRALINE
-    constexpr size_t kTail = 7;
-#else
-    constexpr size_t kTail = 6;
-#endif
+    constexpr size_t kTail = 5;
     const size_t name_width = columns > kTail ? columns - kTail : 0;
     /* Rows are the audio services only; `focus` is a database index and
      * `focus_row` its position among them. */
@@ -765,24 +739,15 @@ void DabView::refresh() {
                 line[pos++] = ' ';
             char* p = line + pos;
 
-            if (service.has_subchannel()) {
-                const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
-#ifdef PRALINE
-                p = put_str(p, (!fits_image(service) || mp2) ? " X "
-                               : service.is_dab_plus         ? (service.sbr ? "S+ " : " + ")
-                                                             : "   ");
-#else
-                p = put_str(p, (!fits_image(service) || mp2) ? "X " : service.is_dab_plus ? "+ "
-                                                                                          : "  ");
-#endif
+            const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
+            if (!service.has_subchannel()) {
+                p = put_str(p, "    -");
+            } else if (mp2 || !fits_image(service)) {
+                p = put_str(p, "    X");
+            } else {
+                *p++ = ' ';
                 p = put_uint(p, service.bitrate / 1000, 3);
                 *p++ = 'k';
-            } else {
-#ifdef PRALINE
-                p = put_str(p, "      -");
-#else
-                p = put_str(p, "     -");
-#endif
             }
             *p = '\0';
             out = line;

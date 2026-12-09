@@ -122,10 +122,6 @@ class DabView : public View {
     std::string block_name_{"11C"};
     /* The last station engaged, started again once a tuned block lists it. */
     uint32_t station_sid_{0};
-#ifdef PRALINE
-    /* SBR on (the default) or the 24 kHz core alone. */
-    bool sbr_enabled_{true};
-#endif
 
     app_settings::SettingsManager settings_{
         "rx_dab",
@@ -133,9 +129,6 @@ class DabView : public View {
         {
             {"block"sv, &block_name_},
             {"station"sv, &station_sid_},
-#ifdef PRALINE
-            {"sbr"sv, &sbr_enabled_},
-#endif
         }};
 
     dab::FigParser parser_{};
@@ -153,8 +146,6 @@ class DabView : public View {
      * (the deinterleaver fill is not a loss) or after 15 s regardless. */
 #ifdef PRALINE
     void account_quality(bool locked, uint16_t null_dip_ratio, uint16_t msc_state, uint8_t dry);
-    /* msc_state bit 2: SBR running; the station is marked "S+" in the list. */
-    static constexpr uint16_t kMscSbr = 1u << 2;
     static constexpr size_t kLostBuckets = 11;
     static constexpr uint16_t kLostBucketFrames = 10;
     static constexpr uint32_t kTransfersPerFrame = 144;
@@ -272,18 +263,9 @@ class DabView : public View {
         19,
         {}};
 
-#ifdef PRALINE
-    /* Narrowed so its redraw leaves the SBR switch alone. The small checkbox
-     * draws its label 2 px past the box: 16 + 2 + 3 * 8 = 42 px. */
-    Text text_quality{
-        {UI_POS_X(4), UI_POS_Y(3), UI_POS_WIDTH_REMAINING(10), 16},
-        "-"};
-    Checkbox check_sbr{{UI_POS_X_RIGHT(6), UI_POS_Y(3)}, 3, "SBR", true};
-#else
     Text text_quality{
         {UI_POS_X(4), UI_POS_Y(3), UI_POS_WIDTH_REMAINING(4), 16},
         "-"};
-#endif
 
     /* Station text (DLS) and status messages; see render_message(). */
     Text text_dls{
