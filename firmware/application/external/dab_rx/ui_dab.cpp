@@ -79,8 +79,8 @@ __attribute__((noinline)) void set_text(Text& t, const char* s) {
  * M0 -> M4 event, wait for the M4 to take it, panic if it never does. */
 constexpr portapack::spi_flash::image_tag_t kImageTagDab{'P', 'D', 'A', 'B'};
 
-void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_level, bool option_b, bool dab_plus, uint32_t carrier_hz = 0) {
-    const DabConfigureMessage message{start_cu, size_cu, protection_level, option_b, dab_plus, carrier_hz};
+void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_level, bool option_b, bool dab_plus, uint32_t carrier_hz, bool restart = false) {
+    const DabConfigureMessage message{start_cu, size_cu, protection_level, option_b, dab_plus, carrier_hz, restart};
     shared_memory.baseband_message = &message;
     lpc43xx::creg::m0apptxevent::assert_event();
 #ifdef PRALINE
@@ -153,7 +153,7 @@ DabView::DabView(NavigationView& nav)
         database_.clear();
         parser_.reset_counters();
         search_frames_ = 0;
-        stop_audio();
+        stop_audio(true);
         pending_sid_ = 0;
         refresh();
     };
@@ -215,13 +215,14 @@ void DabView::tune_block(size_t table_index) {
     parser_.reset_counters();
     fib_error_rate_ = dab::kFibsPerFrame;
     search_frames_ = 0;
-    stop_audio();
-    pending_sid_ = station_sid_;
 
     receiver_model.set_target_frequency(freq_hz);
     tuning_block_ = true;
     field_frequency.set_value(freq_hz);
     tuning_block_ = false;
+    /* After the retune, so the hunt starts on the new block's samples. */
+    stop_audio(true);
+    pending_sid_ = station_sid_;
 
     refresh();
 }
@@ -264,18 +265,16 @@ bool DabView::fits_image(const dab::DabService& service) {
     return bits != 0 && bits <= dab::kMaxPayloadBitsPerCif;
 }
 
-/* A row that cannot play. The station already picked stays picked: every
- * release makes the baseband re-acquire (DAB_REACQ bit 2), so scrolling past
- * a "-" row would throw a working lock away. */
+/* A row that cannot play. The station already picked stays picked:
+ * scrolling past a "-" row must not stop it. */
 void DabView::refuse(const char* why) {
     if (!engage_.wanted())
         stop_audio();
     set_message(why);
 }
 
-void DabView::stop_audio() {
-    /* Back to FIC only. The baseband restarts acquisition, so half-assembled
-     * PAD is meaningless. */
+void DabView::stop_audio(bool restart) {
+    /* Back to FIC only; half-assembled PAD is meaningless. */
     audio_selected_ = false;
     engage_.drop();
     selected_sid_ = 0;
@@ -284,7 +283,7 @@ void DabView::stop_audio() {
     dls_.reset();
 #endif
     set_message("");
-    set_subchannel(0, 0, 0, false, false);
+    set_subchannel(0, 0, 0, false, false, static_cast<uint32_t>(receiver_model.target_frequency()), restart);
 }
 
 void DabView::select_service(size_t index) {
@@ -389,14 +388,14 @@ void DabView::engage_target() {
 }
 
 void DabView::release_target() {
-    /* A dead constellation does not recover by itself. Releasing restarts
-     * acquisition (DAB_REACQ bit 2); the pick is engaged again on lock. */
+    /* A dead constellation does not recover by itself: re-acquire. The pick
+     * is engaged again on lock. */
 #ifdef PRALINE
     xpad_.reset();
     dls_.reset();
 #endif
     set_message("signal lost, retrying");
-    set_subchannel(0, 0, 0, false, false);
+    set_subchannel(0, 0, 0, false, false, static_cast<uint32_t>(receiver_model.target_frequency()), true);
 }
 
 void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {

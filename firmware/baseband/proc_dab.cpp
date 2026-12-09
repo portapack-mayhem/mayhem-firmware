@@ -249,6 +249,7 @@ void DabProcessor::on_message(const Message* const message) {
     pending_config_.protection_level = config->protection_level;
     pending_config_.protection_option_b = config->protection_option_b;
     pending_config_.is_dab_plus = config->is_dab_plus;
+    pending_config_.restart = config->restart;
     pending_config_.carrier_hz = config->carrier_hz;
     barrier();
     pending_config_valid_ = true;
@@ -279,7 +280,6 @@ void DabProcessor::apply_configure(const PendingConfig& config) {
     if (config.carrier_hz != 0)
         drift_per_hz_ = static_cast<float>(kSamplesPerFrame) / static_cast<float>(config.carrier_hz);
 
-    const bool was_on = msc_on_;
     msc_on_ = false;
     msc_wanted_ = dab::FrameSymbolMask{};
     if (config.size_cu > 0) {
@@ -300,11 +300,11 @@ void DabProcessor::apply_configure(const PendingConfig& config) {
         (config.is_dab_plus ? (1u << 24) : 0u);
     push_job(job);
 
-    /* A selection does not restart acquisition: the grid is unrelated, and
-     * re-acquiring costs a couple of hundred frames. A release does: ui_dab
-     * sends one only once the lock is gone, and the dead grid would free-run
-     * until the periodic re-hunt. */
-    if (was_on && config.size_cu == 0)
+    /* Only on request: after a retune, and once the lock is gone, when the
+     * dead grid would free-run until the periodic re-hunt. A selection or a
+     * reconfiguration keeps the grid: re-acquiring costs a couple of hundred
+     * frames. */
+    if (config.restart)
         restart_acquisition();
 }
 
@@ -332,6 +332,10 @@ void DabProcessor::restart_acquisition(bool rehunt) {
     freq_acc_im_ = 0;
     freq_acc_n_ = 0;
     prs_frame_ = 0;
+    /* A new grid gets its own grace and its own one-shot PRS correction,
+     * whichever path asked for it. */
+    frames_since_hunt_ = 0;
+    prs_timing_shots_ = 0;
     /* A correlation still on its way belongs to the old grid. */
     ++grid_epoch_;
     /* Not frames_since_fib_: keep-lock wants it below kFramesBeforeRehunt, so
@@ -925,9 +929,6 @@ void DabProcessor::end_of_frame() {
         return;
     }
 
-    frames_since_hunt_ = 0;
-    /* The new grid gets its own one-shot correction. */
-    prs_timing_shots_ = 0;
     restart_acquisition(true);
 }
 

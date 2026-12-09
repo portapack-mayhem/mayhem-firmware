@@ -87,6 +87,7 @@ class DabProcessor : public BasebandProcessor {
         uint8_t protection_level;
         bool protection_option_b;
         bool is_dab_plus;
+        bool restart;
         uint32_t carrier_hz;
     };
 

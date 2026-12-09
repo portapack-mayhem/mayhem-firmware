@@ -44,13 +44,15 @@ struct DabConfigureMessage : public Message {
         uint8_t protection_level,
         bool protection_option_b,
         bool is_dab_plus,
-        uint32_t carrier_hz)
+        uint32_t carrier_hz,
+        bool restart = false)
         : Message(Message::ID::DabConfigure),
           start_cu(start_cu),
           size_cu(size_cu),
           protection_level(protection_level),
           protection_option_b(protection_option_b),
           is_dab_plus(is_dab_plus),
+          restart(restart),
           carrier_hz(carrier_hz) {
     }
 
@@ -59,6 +61,8 @@ struct DabConfigureMessage : public Message {
     uint8_t protection_level;
     bool protection_option_b;
     bool is_dab_plus;
+    /* Re-acquire from a null hunt: the block was retuned or the lock is lost. */
+    bool restart;
     /* Block centre, 0 if unknown. One crystal clocks tuner and sampler, so the
      * measured carrier offset as a fraction of this is the sample clock's. */
     uint32_t carrier_hz;

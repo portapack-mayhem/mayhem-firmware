@@ -88,7 +88,7 @@ class DabView : public View {
 #endif
     void refresh_service_options();
     void select_service(size_t index);
-    void stop_audio();
+    void stop_audio(bool restart = false);
     void refuse(const char* why);
     static bool fits_image(const dab::DabService& service);
     static bool is_data_service(const dab::DabService& service);
