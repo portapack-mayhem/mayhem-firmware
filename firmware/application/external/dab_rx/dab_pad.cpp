@@ -168,15 +168,13 @@ void XpadParser::append(const uint8_t* data, size_t length) {
     if (!dls_open_)
         return;
 
-    if (length > kMaxDlsGroupBytes - dls_length_) {
-        /* Abandon rather than emit a truncated group. */
-        dls_open_ = false;
-        dls_length_ = 0;
-        return;
-    }
-
-    std::memcpy(&dls_bytes_[dls_length_], data, length);
-    dls_length_ += length;
+    /* Subfields come in fixed sizes up to 48 bytes and a group is at most
+     * 20: past the group's end the rest is padding. A group that never
+     * reaches its declared length within the buffer fails its CRC. */
+    const size_t room = kMaxDlsGroupBytes - dls_length_;
+    const size_t take = length < room ? length : room;
+    std::memcpy(&dls_bytes_[dls_length_], data, take);
+    dls_length_ += take;
 }
 
 /* Two-byte prefix, (prefix & 0x0F) + 1 characters, two-byte CRC. 0: unknown. */
