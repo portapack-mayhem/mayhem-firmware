@@ -177,11 +177,21 @@ void XpadParser::append(const uint8_t* data, size_t length) {
     dls_length_ += take;
 }
 
-/* Two-byte prefix, (prefix & 0x0F) + 1 characters, two-byte CRC. 0: unknown. */
+/* Two-byte prefix, a field, two-byte CRC (EN 300 401 7.4.5.2). A segment's
+ * field is (prefix & 0x0F) + 1 characters; with the command flag that nibble
+ * is the command: remove-label has no field, DL Plus gives its length in the
+ * second byte. 0: unknown. */
 size_t XpadParser::expected_length() const {
     if (dls_length_ < 1)
         return 0;
-    return 4 + static_cast<size_t>(dls_bytes_[0] & 0x0F) + 1;
+    const uint8_t b0 = dls_bytes_[0];
+    if ((b0 & 0x10) == 0)
+        return 4 + static_cast<size_t>(b0 & 0x0F) + 1;
+    if ((b0 & 0x0F) == 1)
+        return 4;
+    if ((b0 & 0x0F) == 2 && dls_length_ >= 2)
+        return 4 + static_cast<size_t>(dls_bytes_[1] & 0x0F) + 1;
+    return 0;
 }
 
 void XpadParser::flush(XpadSink& sink) {
