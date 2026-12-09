@@ -125,8 +125,9 @@ struct DabStatusMessage : public Message {
     uint8_t fib_errors;         // failed FIBs out of the 12 in this frame
     uint16_t constellation_r4;  // FIC DQPSK tightness, thousandths: noise ~20, good 600+
     uint16_t null_dip_ratio;    // reference power over null power, (S+N)/N
-    /* Bit 0 a subchannel runs, bit 1 DAB+, bits 4-10 its size in CU, bits
-     * 11-15 its start / 32: a change means a new station. */
+    /* Bit 0 a subchannel runs, bit 1 DAB+, bit 2 its audio is a format the
+     * decoder cannot play, bits 4-10 its size in CU, bits 11-15 its start /
+     * 32: a change means a new station. */
     uint16_t msc_state;
     uint8_t units_decoded;  // audio units decoded since the last report
     uint8_t audio_dry;      // audio DMA transfers concealed since the last report

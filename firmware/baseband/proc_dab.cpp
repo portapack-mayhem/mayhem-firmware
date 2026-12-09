@@ -1028,6 +1028,7 @@ void DabProcessor::configure_job(const PendingConfig& config) {
     audio_tier_ = 0;
     aac_lc_.reset();
     aac_lc_configured_ = false;
+    audio_unsupported_ = false;
 #ifdef PRALINE
     /* Until the new service's header says otherwise: the status must not
      * carry the last one's SBR. */
@@ -1504,6 +1505,7 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
 #endif
         }
+        audio_unsupported_ = !aac_lc_configured_;
     }
 
     /* Decoded one per free playout slot by advance_audio_decode(). Units still
@@ -1644,7 +1646,7 @@ void DabProcessor::emit_pad(const uint8_t* frame, size_t length) {
 void DabProcessor::publish_status(bool locked) {
     uint16_t msc_state = 0;
     if (msc_enabled_)
-        msc_state = static_cast<uint16_t>(1u | (msc_is_dab_plus_ ? 2u : 0u) |
+        msc_state = static_cast<uint16_t>(1u | (msc_is_dab_plus_ ? 2u : 0u) | (audio_unsupported_ ? 4u : 0u) |
                                           ((msc_size_cu_ & 0x7Fu) << 4) |
                                           (((msc_start_cu_ / 32u) & 0x1Fu) << 11));
     const uint32_t dry = audio_ring_.dry_transfers();

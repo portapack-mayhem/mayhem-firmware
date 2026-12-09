@@ -170,6 +170,8 @@ class DabView : public View {
      * FIC is fine; only a reconfigure clears it. A healthy start decodes its
      * first unit within ~40 reports. */
     static constexpr uint8_t kSilentRetryFrames = 48;
+    /* msc_state bit 2: the stream's audio format is one the decoder lacks. */
+    static constexpr uint16_t kMscUnsupported = 1u << 2;
     uint8_t silent_frames_{0};
 
     /* Reports since the block was tuned, for the empty list's status line. */

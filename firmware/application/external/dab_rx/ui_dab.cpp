@@ -419,6 +419,18 @@ void DabView::retry_if_silent(uint16_t msc_state, uint8_t units_decoded) {
     if (++silent_frames_ < kSilentRetryFrames)
         return;
 
+    /* Silent because the decoder cannot play it: say so instead of retrying. */
+    if (msc_state & kMscUnsupported) {
+        station_sid_ = 0;
+        stop_audio();
+#ifdef PRALINE
+        set_message("audio format not supported");
+#else
+        set_message("unsupported");
+#endif
+        return;
+    }
+
     engage_target();
     /* Restart the warm-up and the loss window with it. */
     lost_state_ = 0;
