@@ -128,6 +128,8 @@ class DabProcessor : public BasebandProcessor {
     volatile uint32_t jobs_head_;  // written by execute()
     volatile uint32_t jobs_tail_;  // written by the worker
     bool push_job(const Job& job);
+    /* Room for `n` more jobs; the worker only ever frees more. */
+    bool job_room(size_t n) const { return jobs_head_ - jobs_tail_ + n <= kJobs; }
 
     /* Transform windows awaiting the worker, which then demaps into them. A
      * slot is execute()'s while its count is zero and the worker's until the
@@ -160,12 +162,17 @@ class DabProcessor : public BasebandProcessor {
     void on_symbol_complete();
     void end_of_frame();
     void set_fft_boost();
-    void apply_configure(const PendingConfig& config);
+    /* False, changing nothing, while the worker is too far behind to take
+     * its jobs: a dropped Configure would leave the pick dead. */
+    bool apply_configure(const PendingConfig& config);
     /* `rehunt`: the grid failed, as against a release. */
     void restart_acquisition(bool rehunt = false);
 
     PendingConfig pending_config_;
     volatile bool pending_config_valid_;
+    /* execute()'s copy, held until apply_configure() takes it. */
+    PendingConfig owed_config_;
+    bool config_owed_;
 
     static constexpr size_t baseband_fs = dab::kSampleRate;
 

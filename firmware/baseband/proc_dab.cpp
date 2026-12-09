@@ -196,9 +196,11 @@ DabProcessor::~DabProcessor() {
 void DabProcessor::execute(const buffer_c8_t& buffer) {
     if (pending_config_valid_) {
         pending_config_valid_ = false;
-        const PendingConfig config = pending_config_;
-        apply_configure(config);
+        owed_config_ = pending_config_;
+        config_owed_ = true;
     }
+    if (config_owed_ && apply_configure(owed_config_))
+        config_owed_ = false;
 
     execute_fast(buffer);
 
@@ -276,7 +278,11 @@ dab::MscSchedule schedule_for(uint16_t size_cu, uint8_t level, bool option_b) {
 }
 }  // namespace
 
-void DabProcessor::apply_configure(const PendingConfig& config) {
+bool DabProcessor::apply_configure(const PendingConfig& config) {
+    /* The Configure job, and the Reset of a restart. */
+    if (!job_room(config.restart ? 2 : 1))
+        return false;
+
     if (config.carrier_hz != 0)
         drift_per_hz_ = static_cast<float>(kSamplesPerFrame) / static_cast<float>(config.carrier_hz);
 
@@ -306,6 +312,7 @@ void DabProcessor::apply_configure(const PendingConfig& config) {
      * frames. */
     if (config.restart)
         restart_acquisition();
+    return true;
 }
 
 void DabProcessor::restart_acquisition(bool rehunt) {
@@ -907,8 +914,10 @@ void DabProcessor::end_of_frame() {
      * can see. */
     const bool grid_prs_dead = prs_low_sweeps_ >= kPrsHuntSweeps;
 
-    if (!grid_never_decoded && !grid_prs_dead &&
-        (frames_since_hunt_ < kFramesBeforeRehunt || keep_lock)) {
+    /* A re-hunt whose Reset the worker cannot take yet waits a frame. */
+    if ((!grid_never_decoded && !grid_prs_dead &&
+         (frames_since_hunt_ < kFramesBeforeRehunt || keep_lock)) ||
+        !job_room(1)) {
         if (frames_since_hunt_ < kFramesBeforeRehunt)
             ++frames_since_hunt_;
         state_ = State::Sync;
