@@ -59,6 +59,7 @@ namespace fs = std::filesystem;
 #include "i2cdev_max17055.hpp"
 
 #include "file_reader.hpp"
+#include "i18n.hpp"
 
 extern ui::SystemView* system_view_ptr;
 
@@ -1149,6 +1150,45 @@ void SetThemeView::focus() {
     options.focus();
 }
 
+/* SetLanguageView ************************************/
+
+SetLanguageView::SetLanguageView(NavigationView& nav) {
+    add_children({&labels,
+                  &button_save,
+                  &button_cancel,
+                  &options});
+
+    OptionsField::options_t list{{"English", 0}};
+    pack_files.push_back({});
+    size_t selected_index = 0;
+    scan_root_files(i18n_dir, u"*.ppl", [this, &list, &selected_index](const std::filesystem::path& path) {
+        const auto name = i18n::pack_display_name(i18n_dir / path);
+        if (name.empty())
+            return;
+        if (path.string() == i18n::selected_pack())
+            selected_index = pack_files.size();
+        list.push_back({name, (int32_t)pack_files.size()});
+        pack_files.push_back(path.string());
+    });
+    options.set_options(std::move(list));
+    options.set_selected_index(selected_index);
+
+    button_save.on_select = [&nav, this](Button&) {
+        const auto index = options.selected_index_value();
+        if (index >= 0 && (size_t)index < pack_files.size() && pack_files[index] != i18n::selected_pack())
+            i18n::select_pack(pack_files[index]);
+        nav.pop();
+    };
+
+    button_cancel.on_select = [&nav](Button&) {
+        nav.pop();
+    };
+}
+
+void SetLanguageView::focus() {
+    options.focus();
+}
+
 /* SetBatteryView ************************************/
 
 SetBatteryView::SetBatteryView(NavigationView& nav) {
@@ -1294,6 +1334,7 @@ void SettingsMenuView::on_populate() {
         {"Display", ui::Color::dark_cyan(), &bitmap_icon_brightness, [this]() { nav_.push<SetDisplayView>(); }},
         {"Menu Color", ui::Color::dark_cyan(), &bitmap_icon_brightness, [this]() { nav_.push<SetMenuColorView>(); }},
         {"Theme", ui::Color::dark_cyan(), &bitmap_icon_setup, [this]() { nav_.push<SetThemeView>(); }},
+        {"Language", ui::Color::dark_cyan(), &bitmap_icon_setup, [this]() { nav_.push<SetLanguageView>(); }},
         {"Splash settings", ui::Color::dark_cyan(), &bitmap_icon_file_image, [this]() { nav_.push<SetSplash>(); }},
     });
 

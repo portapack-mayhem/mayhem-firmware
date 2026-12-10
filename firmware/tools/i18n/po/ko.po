@@ -1,0 +1,3560 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ko\n"
+
+msgid "Additional"
+msgstr "추가"
+
+msgid "ZOOM x1"
+msgstr "확대 x1"
+
+msgid "ZOOM x2"
+msgstr "확대 x2"
+
+msgid "ZOOM x3"
+msgstr "확대 x3"
+
+msgid "ZOOM x4"
+msgstr "확대 x4"
+
+msgid "Of"
+msgstr "끔"
+
+msgid "On"
+msgstr "켬"
+
+msgid "Audio RX"
+msgstr "오디오RX"
+
+msgid "Auto"
+msgstr "자동"
+
+msgid "Packets Left:"
+msgstr "남은 패킷:"
+
+msgid "Hits"
+msgstr "건수"
+
+msgid "UNKNOWN"
+msgstr "모름"
+
+msgid "File read error."
+msgstr "파일 읽기 오류."
+
+msgid "List filename is empty !"
+msgstr "목록 파일명 비어있음!"
+
+msgid "Entry filename is empty !"
+msgstr "항목 파일명 비어있음!"
+
+msgid "Couldn't save list !"
+msgstr "목록 저장 실패!"
+
+msgid "Couldn't save entry !"
+msgstr "항목 저장 실패!"
+
+msgid "Mac Address:"
+msgstr "MAC 주소:"
+
+msgid "PDU Type:"
+msgstr "PDU 유형:"
+
+msgid "Vendor:"
+msgstr "제조사:"
+
+msgid "Type"
+msgstr "유형"
+
+msgid "Value"
+msgstr "값"
+
+msgid "Send"
+msgstr "전송"
+
+msgid "Done"
+msgstr "완료"
+
+msgid "Save"
+msgstr "저장"
+
+msgid "Sort:"
+msgstr "정렬:"
+
+msgid "Time"
+msgstr "시간"
+
+msgid "Name"
+msgstr "이름"
+
+msgid "Info"
+msgstr "정보"
+
+msgid "Filter:"
+msgstr "필터:"
+
+msgid "Data"
+msgstr "자료"
+
+msgid "Vendor"
+msgstr "제조사"
+
+msgid "Channel"
+msgstr "채널"
+
+msgid "Unique"
+msgstr "고유"
+
+msgid "Duplicate"
+msgstr "중복"
+
+msgid "Find"
+msgstr "찾기"
+
+msgid "Found:"
+msgstr "찾음:"
+
+msgid "Clear"
+msgstr "지움"
+
+msgid "Export CSV"
+msgstr "CSV 출력"
+
+msgid "List:"
+msgstr "목록:"
+
+msgid "Open file"
+msgstr "파일 열기"
+
+msgid "Loop"
+msgstr "반복"
+
+msgid "Speed:"
+msgstr "속도:"
+
+msgid "Marked Data:"
+msgstr "표시 자료:"
+
+msgid "Ascend"
+msgstr "상승"
+
+msgid "Descend"
+msgstr "하강"
+
+msgid "Random"
+msgstr "랜덤"
+
+msgid "Packet Index:"
+msgstr "패킷 번호:"
+
+msgid "Repeat Count:"
+msgstr "반복 횟수:"
+
+msgid "Packet Data:"
+msgstr "패킷 자료:"
+
+msgid "Clear Marked"
+msgstr "표시 지움"
+
+msgid "Save Packet"
+msgstr "패킷 저장"
+
+msgid "Switch to Rx"
+msgstr "RX로 전환"
+
+msgid "Trim"
+msgstr "자름"
+
+msgid "Rate:"
+msgstr "속도:"
+
+msgid "Format:"
+msgstr "형식:"
+
+msgid "Filter Last"
+msgstr "마지막 필터"
+
+msgid "Ignore Last"
+msgstr "마지막 무시"
+
+msgid "Keep Last"
+msgstr "최근 유지"
+
+msgid "Filter Mode:"
+msgstr "필터 모드:"
+
+msgid "Filter Addr:"
+msgstr "필터 주소:"
+
+msgid "Enable Log"
+msgstr "기록 사용"
+
+msgid "Log Raw Data"
+msgstr "원본 기록"
+
+msgid "Use Small Font"
+msgstr "작은 글꼴 사용"
+
+msgid "Hide Bad Data"
+msgstr "불량자료 숨김"
+
+msgid "Hide Addr Only"
+msgstr "주소만 숨김"
+
+msgid "Detect Numeric"
+msgstr "숫자 감지"
+
+msgid "Drop"
+msgstr "버림"
+
+msgid "Keep"
+msgstr "유지"
+
+msgid "Config"
+msgstr "설정"
+
+msgid "About"
+msgstr "정보"
+
+msgid "Voltage"
+msgstr "전압"
+
+msgid "Needs config."
+msgstr "설정 필요."
+
+msgid "Charging"
+msgstr "충전중"
+
+msgid "Full"
+msgstr "가득"
+
+msgid "Holding"
+msgstr "유지중"
+
+msgid "Discharging"
+msgstr "방전중"
+
+msgid "Back"
+msgstr "뒤로"
+
+msgid "Battery"
+msgstr "배터리"
+
+msgid "Percent:"
+msgstr "퍼센트:"
+
+msgid "Voltage:"
+msgstr "전압:"
+
+msgid "Method:"
+msgstr "방식:"
+
+msgid "Capacity:"
+msgstr "용량:"
+
+msgid "Current:"
+msgstr "전류:"
+
+msgid "Charge:"
+msgstr "충전:"
+
+msgid "Change settings:"
+msgstr "설정 변경:"
+
+msgid "Modem setup"
+msgstr "모뎀 설정"
+
+msgid "Performance"
+msgstr "성능"
+
+msgid "M0 core:"
+msgstr "M0 코어:"
+
+msgid "M0 heap:"
+msgstr "M0 힙:"
+
+msgid "M0 frags:"
+msgstr "M0 조각:"
+
+msgid "M0 stack:"
+msgstr "M0 스택:"
+
+msgid "M0 cpu %:"
+msgstr "M0 CPU%:"
+
+msgid "M4 heap:"
+msgstr "M4 힙:"
+
+msgid "M4 stack:"
+msgstr "M4 스택:"
+
+msgid "M4 cpu %:"
+msgstr "M4 CPU%:"
+
+msgid "M4 miss:"
+msgstr "M4 미스:"
+
+msgid "Uptime:"
+msgstr "가동:"
+
+msgid "Radio Settings"
+msgstr "라디오 설정"
+
+msgid "Ready"
+msgstr "준비"
+
+msgid "Length:"
+msgstr "길이:"
+
+msgid "Bit length:"
+msgstr "비트 길이:"
+
+msgid "Type:"
+msgstr "유형:"
+
+msgid "Repeat:"
+msgstr "반복:"
+
+msgid "Step:"
+msgstr "단계:"
+
+msgid "Symbols:"
+msgstr "기호:"
+
+msgid "Waveform:"
+msgstr "파형:"
+
+msgid " (Settings)"
+msgstr " (설정)"
+
+msgid " (Home)"
+msgstr " (홈)"
+
+msgid " (Games)"
+msgstr " (게임)"
+
+msgid "No module connected"
+msgstr "모듈 연결 안됨"
+
+msgid "Module found"
+msgstr "모듈 찾음"
+
+msgid "Module: "
+msgstr "모듈: "
+
+msgid "Version: "
+msgstr "버전: "
+
+msgid "No# Apps: "
+msgstr "앱 수: "
+
+msgid "App "
+msgstr "앱 "
+
+msgid " (Utilities)"
+msgstr " (유틸리티)"
+
+msgid "Ext Module"
+msgstr "외부 모듈"
+
+msgid "Partner File"
+msgstr "파트너 파일"
+
+msgid "NO SD CARD!"
+msgstr "SD카드없음!"
+
+msgid "EMPTY SD CARD!"
+msgstr "SD카드 비었음!"
+
+msgid "Install"
+msgstr "설치"
+
+msgid "Rename"
+msgstr "변경"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Delete "
+msgstr "삭제 "
+
+msgid "Clean"
+msgstr "청소"
+
+msgid "Paste Failed"
+msgstr "붙이기 실패"
+
+msgid "Too many files!"
+msgstr "파일 너무 많음!"
+
+msgid "Go page "
+msgstr "페이지 "
+
+msgid "Created "
+msgstr "생성됨 "
+
+msgid "Modified "
+msgstr "수정됨 "
+
+msgid "Can't cut that."
+msgstr "자를 수 없음."
+
+msgid "Copy"
+msgstr "복사"
+
+msgid "Can't copy that."
+msgstr "복사할 수 없음."
+
+msgid "Paste"
+msgstr "붙임"
+
+msgid "Can't rename that."
+msgstr "이름변경 불가."
+
+msgid "Not a capture file."
+msgstr "녹화 파일이 아님."
+
+msgid "Can't load more.."
+msgstr "더 이상 없음.."
+
+msgid "Path:"
+msgstr "경로:"
+
+msgid "Exit"
+msgstr "종료"
+
+msgid "Filename:"
+msgstr "파일명:"
+
+msgid "Edit Path"
+msgstr "경로 편집"
+
+msgid "Edit Name"
+msgstr "이름 편집"
+
+msgid "Cancel"
+msgstr "취소"
+
+msgid "Warning!"
+msgstr "경고!"
+
+msgid "Unpacking TAR file..."
+msgstr "TAR 파일 푸는 중..."
+
+msgid "This will take 15-45 sec."
+msgstr "15-45초 정도 걸립니다."
+
+msgid "Device will then restart."
+msgstr "기기가 재시작됩니다."
+
+msgid "Select firmware to flash:"
+msgstr "플래시할 펌웨어 선택:"
+
+msgid "File access error"
+msgstr "파일 접근 오류"
+
+msgid "Entry "
+msgstr "항목 "
+
+msgid "Valid"
+msgstr "유효"
+
+msgid "Description:"
+msgstr "설명:"
+
+msgid "Load freq"
+msgstr "불러오기"
+
+msgid "Edit"
+msgstr "편집"
+
+msgid "Description"
+msgstr "설명"
+
+msgid "Edit Frequency Entry"
+msgstr "주파수 항목 편집"
+
+msgid "Entry Type :"
+msgstr "항목 유형 :"
+
+msgid "Frequency A:"
+msgstr "주파수 A:"
+
+msgid "Frequency B:"
+msgstr "주파수 B:"
+
+msgid "Modulation :"
+msgstr "변조 :"
+
+msgid "Bandwidth  :"
+msgstr "대역폭 :"
+
+msgid "Step       :"
+msgstr "단계 :"
+
+msgid "Tone Freq  :"
+msgstr "톤 주파수 :"
+
+msgid "Single"
+msgstr "단일"
+
+msgid "Range"
+msgstr "범위"
+
+msgid "Repeater"
+msgstr "중계기"
+
+msgid "Save freq"
+msgstr "저장"
+
+msgid "Open a file first."
+msgstr "파일을 여세요."
+
+msgid "Invalid trimming range."
+msgstr "자르기 범위가 잘못됨."
+
+msgid "Trimming failed."
+msgstr "자르기 실패."
+
+msgid "Capture File:"
+msgstr "녹화 파일:"
+
+msgid "Start  :"
+msgstr "시작 :"
+
+msgid "End    :"
+msgstr "끝 :"
+
+msgid "Samples:"
+msgstr "샘플:"
+
+msgid "Cutoff :"
+msgstr "차단 :"
+
+msgid "Amplify:"
+msgstr "증폭:"
+
+msgid "Open File..."
+msgstr "파일 열기..."
+
+msgid "Reading Capture..."
+msgstr "녹화 읽는 중..."
+
+msgid "Trimming Capture..."
+msgstr "녹화 자르는 중..."
+
+msgid "Manual"
+msgstr "수동"
+
+msgid "OFF "
+msgstr "끔 "
+
+msgid "MID "
+msgstr "중 "
+
+msgid "HIGH"
+msgstr "높음"
+
+msgid "Mode:"
+msgstr "모드:"
+
+msgid "TONE KEY:"
+msgstr "톤키:"
+
+msgid "Boost"
+msgstr "증폭"
+
+msgid "VOX enable"
+msgstr "VOX 사용"
+
+msgid "Roger beep"
+msgstr "응답음"
+
+msgid "RX audio"
+msgstr "RX 소리"
+
+msgid "Microphone"
+msgstr "마이크"
+
+msgid "Baudrate:"
+msgstr "속도:"
+
+msgid "Modem preset:"
+msgstr "모뎀 프리셋:"
+
+msgid "Serial format:"
+msgstr "시리얼 형식:"
+
+msgid "Save?"
+msgstr "저장?"
+
+msgid "Save changes?"
+msgstr "변경 저장?"
+
+msgid "Save Error"
+msgstr "저장 오류"
+
+msgid "Can't open file to send."
+msgstr "보낼 파일을 열 수 없음."
+
+msgid "Open playlist or add capture."
+msgstr "재생목록 열기나 캡처 추가"
+
+msgid "Replay read failed."
+msgstr "재생 읽기 실패."
+
+msgid "date & time"
+msgstr "날짜 시간"
+
+msgid "Radiotext"
+msgstr "방송문자"
+
+msgid "Text"
+msgstr "문자"
+
+msgid "Program type:"
+msgstr "방송 종류:"
+
+msgid "Program ID:"
+msgstr "방송 ID:"
+
+msgid "News"
+msgstr "뉴스"
+
+msgid "Affairs"
+msgstr "시사"
+
+msgid "Educate"
+msgstr "교육"
+
+msgid "Culture"
+msgstr "문화"
+
+msgid "Science"
+msgstr "과학"
+
+msgid "Varied"
+msgstr "다양"
+
+msgid "Pop"
+msgstr "팝"
+
+msgid "Rock"
+msgstr "록"
+
+msgid "Classics"
+msgstr "고전음악"
+
+msgid "Other"
+msgstr "기타"
+
+msgid "Finance"
+msgstr "경제"
+
+msgid "Children"
+msgstr "어린이"
+
+msgid "Social"
+msgstr "사회"
+
+msgid "Religion"
+msgstr "종교"
+
+msgid "Travel"
+msgstr "여행"
+
+msgid "Leisure"
+msgstr "레저"
+
+msgid "Jazz"
+msgstr "재즈"
+
+msgid "Country"
+msgstr "컨트리"
+
+msgid "National"
+msgstr "전국"
+
+msgid "Algeria"
+msgstr "알제리"
+
+msgid "Andorra"
+msgstr "안도라"
+
+msgid "Belgium"
+msgstr "벨기에"
+
+msgid "Bulgaria"
+msgstr "불가리아"
+
+msgid "Canaries"
+msgstr "카나리아"
+
+msgid "Czech-Rep"
+msgstr "체코"
+
+msgid "Denmark"
+msgstr "덴마크"
+
+msgid "Faroe"
+msgstr "페로"
+
+msgid "Finland"
+msgstr "핀란드"
+
+msgid "France"
+msgstr "프랑스"
+
+msgid "Germany 1"
+msgstr "독일1"
+
+msgid "Germany 2"
+msgstr "독일2"
+
+msgid "Gibraltar"
+msgstr "지브롤터"
+
+msgid "Greece"
+msgstr "그리스"
+
+msgid "Hungary"
+msgstr "헝가리"
+
+msgid "Jordan"
+msgstr "요르단"
+
+msgid "Lebanon"
+msgstr "레바논"
+
+msgid "Luxembourg"
+msgstr "룩셈부르크"
+
+msgid "Malta"
+msgstr "몰타"
+
+msgid "Moldova"
+msgstr "몰도바"
+
+msgid "Monaco"
+msgstr "모나코"
+
+msgid "Morocco"
+msgstr "모로코"
+
+msgid "Netherlands"
+msgstr "네덜란드"
+
+msgid "Poland"
+msgstr "폴란드"
+
+msgid "Portugal"
+msgstr "포르투갈"
+
+msgid "Russia"
+msgstr "러시아"
+
+msgid "San Marino"
+msgstr "산마리노"
+
+msgid "Sweden"
+msgstr "스웨덴"
+
+msgid "Switzerland"
+msgstr "스위스"
+
+msgid "Tunisia"
+msgstr "튀니지"
+
+msgid "Turkey"
+msgstr "터키"
+
+msgid "U.K."
+msgstr "영국"
+
+msgid "Vatican"
+msgstr "바티칸"
+
+msgid "Local"
+msgstr "현지"
+
+msgid "Internat."
+msgstr "국제"
+
+msgid "Sup-regional"
+msgstr "지역"
+
+msgid "Music"
+msgstr "음악"
+
+msgid "Traffic announcement"
+msgstr "교통 안내"
+
+msgid "Text:"
+msgstr "문자:"
+
+msgid "Not yet implemented"
+msgstr "아직 구현 안됨"
+
+msgid "AUDIO"
+msgstr "소리"
+
+msgid "TX DELAY: "
+msgstr "TX 지연: "
+
+msgid "...no description..."
+msgstr "...설명 없음..."
+
+msgid "Frequency already exists"
+msgstr "주파수가 이미 있음"
+
+msgid "Program Service Name"
+msgstr "방송 서비스 이름"
+
+msgid "<DELETE>"
+msgstr "<삭제>"
+
+msgid "MANUAL"
+msgstr "수동"
+
+msgid "Oldies"
+msgstr "올디즈"
+
+msgid "Folk"
+msgstr "포크"
+
+msgid "Docs"
+msgstr "문서"
+
+msgid "Alarm"
+msgstr "경보"
+
+msgid "<REMOVE>"
+msgstr "<제거>"
+
+msgid "SCAN"
+msgstr "검색"
+
+msgid "...empty file..."
+msgstr "...빈 파일..."
+
+msgid "TIMER: "
+msgstr "시간: "
+
+msgid "[LOOP]"
+msgstr "[반복]"
+
+msgid "CONFIG"
+msgstr "설정"
+
+msgid "SEARCH"
+msgstr "검색"
+
+msgid "PAUSE"
+msgstr "중지"
+
+msgid "<STORE>"
+msgstr "<저장>"
+
+msgid "TX WARNING"
+msgstr "TX 경고"
+
+msgid "LOAD ERROR"
+msgstr "로드 오류"
+
+msgid "SAVE ERROR"
+msgstr "저장 오류"
+
+msgid "clear output at start"
+msgstr "시작시 출력 지움"
+
+msgid "load freq"
+msgstr "불러오기"
+
+msgid "load repeater"
+msgstr "중계기 불러옴"
+
+msgid "load range"
+msgstr "범위 로드"
+
+msgid "load hamradio"
+msgstr "HAM 불러옴"
+
+msgid "auto update m-ranges"
+msgstr "자동 M범위 갱신"
+
+msgid "record locked periods"
+msgstr "고정구간 기록"
+
+msgid "GAIN:"
+msgstr "이득:"
+
+msgid ", delay:"
+msgstr ", 지연:"
+
+msgid "Main"
+msgstr "메인"
+
+msgid "More"
+msgstr "기타"
+
+msgid "SAVE"
+msgstr "저장"
+
+msgid "select input file"
+msgstr "입력 파일 선택"
+
+msgid "select output file"
+msgstr "출력 파일 선택"
+
+msgid "autosave freqs"
+msgstr "자동 저장"
+
+msgid "Locked ! "
+msgstr "고정됨! "
+
+msgid "Out of range"
+msgstr "범위 밖"
+
+msgid "Listening"
+msgstr "청취중"
+
+msgid "Duration"
+msgstr "기간"
+
+msgid "Snap to:"
+msgstr "맞춤:"
+
+msgid "OK, press save and reboot"
+msgstr "확인, 저장 후 재부팅"
+
+msgid "English"
+msgstr "영어"
+
+msgid "Battery gauge re-init failed"
+msgstr "배터리 게이지 재설정 실패"
+
+msgid "Reset"
+msgstr "리셋"
+
+msgid "Battery parameters reset"
+msgstr "배터리 매개변수 재설정"
+
+msgid "Error parameter reset"
+msgstr "매개변수 재설정 오류"
+
+msgid "Battery Capacity"
+msgstr "배터리 용량"
+
+msgid "App Settings"
+msgstr "앱 설정"
+
+msgid "Calibration"
+msgstr "보정"
+
+msgid "TouchThreshold"
+msgstr "터치 임계값"
+
+msgid "Config Mode"
+msgstr "설정 모드"
+
+msgid "Converter"
+msgstr "변환기"
+
+msgid "Date/Time"
+msgstr "날짜/시간"
+
+msgid "Encoder Dial"
+msgstr "다이얼 설정"
+
+msgid "Button Speed"
+msgstr "버튼 속도"
+
+msgid "Freq. Correct"
+msgstr "주파수 보정"
+
+msgid "P.Memory Mgmt"
+msgstr "메모리 관리"
+
+msgid "Radio"
+msgstr "라디오"
+
+msgid "TX Limit"
+msgstr "TX 한도"
+
+msgid "SD Card"
+msgstr "SD카드"
+
+msgid "User Interface"
+msgstr "사용자 UI"
+
+msgid "Display"
+msgstr "화면"
+
+msgid "Menu Color"
+msgstr "메뉴 색상"
+
+msgid "Theme"
+msgstr "테마"
+
+msgid "Language"
+msgstr "언어"
+
+msgid "Splash settings"
+msgstr "스플래시 설정"
+
+msgid "Not Inserted"
+msgstr "삽입 안됨"
+
+msgid "Inserted"
+msgstr "삽입됨"
+
+msgid "Mounted"
+msgstr "연결됨"
+
+msgid "Connect Error"
+msgstr "연결 오류"
+
+msgid "Mount Error"
+msgstr "연결 오류"
+
+msgid "I/O Error"
+msgstr "I/O 오류"
+
+msgid "Error saving settings!"
+msgstr "설정 저장 오류!"
+
+msgid "Settings saved."
+msgstr "설정 저장됨."
+
+msgid "Error loading settings!"
+msgstr "설정 불러오기 오류!"
+
+msgid "Settings loaded."
+msgstr "설정 불러옴."
+
+msgid "NOTICE"
+msgstr "알림"
+
+msgid "Press YES to continue"
+msgstr "예를 눌러 계속"
+
+msgid "Select a theme."
+msgstr "테마 선택."
+
+msgid "Default - Grey"
+msgstr "기본 - 회색"
+
+msgid "Yellow"
+msgstr "노랑"
+
+msgid "Aqua"
+msgstr "청록"
+
+msgid "Green"
+msgstr "초록"
+
+msgid "Dark"
+msgstr "어둠"
+
+msgid "Set Menu color too"
+msgstr "메뉴 색상도 설정"
+
+msgid "Override batt calculation"
+msgstr "배터리 계산 재정의"
+
+msgid "method to voltage based"
+msgstr "전압 기반 방식으로"
+
+msgid "Display a hint to remind you"
+msgstr "힌트로 알려줌"
+
+msgid "when you charge"
+msgstr "충전할 때"
+
+msgid "Battery capacity"
+msgstr "배터리 용량"
+
+msgid "Help"
+msgstr "도움"
+
+msgid "Override"
+msgstr "재정의"
+
+msgid "Charge hint"
+msgstr "충전 힌트"
+
+msgid "Replaceable battery"
+msgstr "교체형 배터리"
+
+msgid "Show splash"
+msgstr "스플래시 켬"
+
+msgid "Random splash on boot"
+msgstr "부팅시 무작위 표시"
+
+msgid "Pick image to stop random."
+msgstr "이미지 선택시 무작위 중지"
+
+msgid "Select pict."
+msgstr "사진 선택."
+
+msgid "Enable Daylight Savings"
+msgstr "일광절약 사용"
+
+msgid "Reference Source:"
+msgstr "기준 소스:"
+
+msgid "Frequency correction:"
+msgstr "주파수 보정:"
+
+msgid "Enable DC bias voltage"
+msgstr "DC 바이어스 전압 사용"
+
+msgid "Limits RF TX Gain"
+msgstr "RF TX 이득 제한"
+
+msgid "TX Max Gain:"
+msgstr "TX 최대이득:"
+
+msgid "Disable TX"
+msgstr "TX 비활성"
+
+msgid "Disable TX Amp"
+msgstr "TX 증폭 끄기"
+
+msgid "Disable touchscreen"
+msgstr "터치스크린 끄기"
+
+msgid "Backlight off after:"
+msgstr "백라이트 꺼짐 시간:"
+
+msgid "5 seconds"
+msgstr "5초"
+
+msgid "15 seconds"
+msgstr "15초"
+
+msgid "30 seconds"
+msgstr "30초"
+
+msgid "1 minute"
+msgstr "1분"
+
+msgid "3 minutes"
+msgstr "3분"
+
+msgid "5 minutes"
+msgstr "5분"
+
+msgid "10 minutes"
+msgstr "10분"
+
+msgid "1 hour"
+msgstr "1시간"
+
+msgid "Show clock with:"
+msgstr "시계 표시 방식:"
+
+msgid "time only"
+msgstr "시간만"
+
+msgid "time and date"
+msgstr "시간과 날짜"
+
+msgid "Back button in menu"
+msgstr "메뉴에 뒤로 버튼"
+
+msgid "Show/Hide Status Icons"
+msgstr "상태 아이콘 표시/숨김"
+
+msgid "Card Status:"
+msgstr "카드 상태:"
+
+msgid "Filesystem:"
+msgstr "파일시스템:"
+
+msgid "More Info"
+msgstr "자세히"
+
+msgid "enable high speed IO"
+msgstr "고속 IO 사용"
+
+msgid "Conversion frequency:"
+msgstr "변환 주파수:"
+
+msgid "Show converter icon"
+msgstr "변환기 아이콘 표시"
+
+msgid "Enable converter"
+msgstr "변환기 사용"
+
+msgid "Return"
+msgstr "복귀"
+
+msgid "Freq Correct"
+msgstr "주파수 보정"
+
+msgid "Repeat delay:"
+msgstr "반복 지연:"
+
+msgid "Repeat speed:"
+msgstr "반복 속도:"
+
+msgid "Long press delay:"
+msgstr "길게 누름 지연:"
+
+msgid "FAST"
+msgstr "빠름"
+
+msgid "REVERSE"
+msgstr "반전"
+
+msgid "Sun"
+msgstr "일"
+
+msgid "Mon"
+msgstr "월"
+
+msgid "Tue"
+msgstr "화"
+
+msgid "Wed"
+msgstr "수"
+
+msgid "Thu"
+msgstr "목"
+
+msgid "Fri"
+msgstr "금"
+
+msgid "Sat"
+msgstr "토"
+
+msgid "Jan"
+msgstr "1월"
+
+msgid "Feb"
+msgstr "2월"
+
+msgid "Mar"
+msgstr "3월"
+
+msgid "Apr"
+msgstr "4월"
+
+msgid "May"
+msgstr "5월"
+
+msgid "Jun"
+msgstr "6월"
+
+msgid "Jul"
+msgstr "7월"
+
+msgid "Aug"
+msgstr "8월"
+
+msgid "Sep"
+msgstr "9월"
+
+msgid "Use SD card for P.Mem"
+msgstr "P.Mem에 SD카드 사용"
+
+msgid "Save P.Mem to SD card"
+msgstr "P.Mem을 SD카드에 저장"
+
+msgid "Load P.Mem from SD Card"
+msgstr "SD카드에서 P.Mem 불러옴"
+
+msgid "Reset P.Mem to defaults"
+msgstr "P.Mem 기본값으로 재설정"
+
+msgid "Select file to edit:"
+msgstr "편집할 파일 선택:"
+
+msgid "Config Mode enable"
+msgstr "설정 모드 사용"
+
+msgid "IPS Screen"
+msgstr "IPS 화면"
+
+msgid "FOLLOW INSTRUCTIONS"
+msgstr "안내를 따르세요"
+
+msgid "REBOOT TO APPLY SCREEN TYPE"
+msgstr "화면종류 적용시 재부팅"
+
+msgid "REBOOT TO APPLY"
+msgstr "적용시 재부팅"
+
+msgid "DON'T TOUCH SCREEN"
+msgstr "화면 만지지 마세요"
+
+msgid "Auto Detect"
+msgstr "자동 감지"
+
+msgid "Menu Button Color Scheme"
+msgstr "메뉴 버튼 색상 구성"
+
+msgid "Red Level:"
+msgstr "빨강 값:"
+
+msgid "Green Level:"
+msgstr "초록 값:"
+
+msgid "Blue Level:"
+msgstr "파랑 값:"
+
+msgid "New Color"
+msgstr "새 색상"
+
+msgid "Select a language."
+msgstr "언어 선택."
+
+msgid "Restart PP to fully apply!"
+msgstr "PP 재시작 필요!"
+
+msgid "DateTime:"
+msgstr "날짜시간:"
+
+msgid "Temp:"
+msgstr "온도:"
+
+msgid "Humidity:"
+msgstr "습도:"
+
+msgid "Pressure:"
+msgstr "압력:"
+
+msgid "See QR"
+msgstr "QR보기"
+
+msgid "See on map"
+msgstr "지도 보기"
+
+msgid "Not a valid splash image."
+msgstr "올바른 시작화면 아님."
+
+msgid "Not a valid screenshot."
+msgstr "올바른 스크린샷 아님."
+
+msgid "Doorbell"
+msgstr "초인종"
+
+msgid "Normal"
+msgstr "정상"
+
+msgid "High"
+msgstr "높음"
+
+msgid "Encrypted: "
+msgstr "암호화: "
+
+msgid "Manufacturer: "
+msgstr "제조사: "
+
+msgid "Bits"
+msgstr "비트"
+
+msgid "Serial: "
+msgstr "번호: "
+
+msgid "Data:"
+msgstr "자료:"
+
+msgid "       Save changes?"
+msgstr "       변경 저장?"
+
+msgid "Read Error"
+msgstr "읽기 오류"
+
+msgid "Lines:"
+msgstr "줄:"
+
+msgid "Failed to get line text."
+msgstr "줄 가져오기 실패."
+
+msgid "Home"
+msgstr "처음"
+
+msgid "End"
+msgstr "끝"
+
+msgid "Zoom"
+msgstr "확대"
+
+msgid "-Line"
+msgstr "-줄"
+
+msgid "+Line"
+msgstr "+줄"
+
+msgid "Open"
+msgstr "열기"
+
+msgid "Touch targets to calibrate"
+msgstr "대상을 터치해 보정"
+
+msgid "(hold position using stylus)"
+msgstr "(펜으로 눌러 유지)"
+
+msgid "Touch targets to verify"
+msgstr "대상을 터치해 확인"
+
+msgid "Apply new calibration?"
+msgstr "새 보정 적용?"
+
+msgid "Calibration failed. Retry?"
+msgstr "보정 실패. 재시도?"
+
+msgid "Scanning..."
+msgstr "검색 중..."
+
+msgid "Transmitting..."
+msgstr "송신 중..."
+
+msgid "Jamming..."
+msgstr "방해 중..."
+
+msgid "POWER"
+msgstr "전원"
+
+msgid "Scan"
+msgstr "검색"
+
+msgid "Temp"
+msgstr "온도"
+
+msgid "Weather Station"
+msgstr "기상 관측소"
+
+msgid "Channel:"
+msgstr "채널:"
+
+msgid "Battery:"
+msgstr "배터리:"
+
+msgid "External"
+msgstr "외부"
+
+msgid "Landplane"
+msgstr "육상기"
+
+msgid "Seaplane"
+msgstr "수상기"
+
+msgid "Amphibian"
+msgstr "양용기"
+
+msgid "Helicopter"
+msgstr "헬리콥터"
+
+msgid "Gyrocopter"
+msgstr "자이로콥터"
+
+msgid "Tilt-wing aircraft"
+msgstr "틸트윙 항공기"
+
+msgid "Piston engine"
+msgstr "피스톤 엔진"
+
+msgid "Turboprop/Turboshaft engine"
+msgstr "터보프롭/터보샤프트 엔진"
+
+msgid "Jet engine"
+msgstr "제트 엔진"
+
+msgid "Electric engine"
+msgstr "전기 엔진"
+
+msgid "Airship"
+msgstr "비행선"
+
+msgid "Balloon"
+msgstr "기구"
+
+msgid "Glider / sailplane"
+msgstr "글라이더/활공기"
+
+msgid "Micro/ultralight aircraft"
+msgstr "초경량 항공기"
+
+msgid "Micro/ultralight autogyro"
+msgstr "초경량 자이로콥터"
+
+msgid "Micro/ultralight helicopter"
+msgstr "초경량 헬리콥터"
+
+msgid "Powered parachute/paraplane"
+msgstr "동력 패러글라이더"
+
+msgid " seconds ago"
+msgstr " 초 전"
+
+msgid " minutes ago"
+msgstr " 분 전"
+
+msgid "AC Details"
+msgstr "기체 정보"
+
+msgid "Registration:"
+msgstr "등록:"
+
+msgid "Manufacturer:"
+msgstr "제조사:"
+
+msgid "Model:"
+msgstr "모델:"
+
+msgid "Number of engines:"
+msgstr "엔진 수:"
+
+msgid "Engine type:"
+msgstr "엔진 종류:"
+
+msgid "Owner:"
+msgstr "주인:"
+
+msgid "Operator:"
+msgstr "운영자:"
+
+msgid "Details"
+msgstr "정보"
+
+msgid "Callsign:"
+msgstr "콜사인:"
+
+msgid "Last seen:"
+msgstr "최근:"
+
+msgid "Airline:"
+msgstr "항공사:"
+
+msgid "Country:"
+msgstr "국가:"
+
+msgid "Map filter:"
+msgstr "지도 필터:"
+
+msgid "Even position frame:"
+msgstr "짝수 위치 프레임:"
+
+msgid "Odd position frame:"
+msgstr "홀수 위치 프레임:"
+
+msgid "A/C details"
+msgstr "기체 정보"
+
+msgid "Only this"
+msgstr "이것만"
+
+msgid "Hit"
+msgstr "건"
+
+msgid "callsign"
+msgstr "콜사인"
+
+msgid "speed"
+msgstr "속도"
+
+msgid "position"
+msgstr "위치"
+
+msgid "Set from map"
+msgstr "지도로 설정"
+
+msgid "adult"
+msgstr "성인"
+
+msgid "child"
+msgstr "아동"
+
+msgid "Random Msg."
+msgstr "무작위 문자"
+
+msgid "Play Mode"
+msgstr "재생 모드"
+
+msgid "Stop Mode"
+msgstr "정지 모드"
+
+msgid "Position"
+msgstr "위치"
+
+msgid "Callsign"
+msgstr "콜사인"
+
+msgid "Speed"
+msgstr "속도"
+
+msgid "at anchor"
+msgstr "정박중"
+
+msgid "not under command"
+msgstr "조종불능"
+
+msgid "restricted maneuv"
+msgstr "기동제한"
+
+msgid "constrained draught"
+msgstr "흘수제약"
+
+msgid "moored"
+msgstr "정박"
+
+msgid "aground"
+msgstr "좌초"
+
+msgid "fishing"
+msgstr "어로중"
+
+msgid "sailing"
+msgstr "항해중"
+
+msgid "reserved"
+msgstr "예약"
+
+msgid "towing astern"
+msgstr "후방예인"
+
+msgid "towing ahead/along"
+msgstr "전방측면예인"
+
+msgid "undefined"
+msgstr "미정의"
+
+msgid "left "
+msgstr "좌 "
+
+msgid "right "
+msgstr "우 "
+
+msgid "Call"
+msgstr "호출"
+
+msgid "Stat"
+msgstr "상태"
+
+msgid "Head"
+msgstr "방향"
+
+msgid "not available"
+msgstr "없음"
+
+msgid "invalid"
+msgstr "무효"
+
+msgid "under way w/engine"
+msgstr "항해중(엔진)"
+
+msgid "Name/Call"
+msgstr "이름/호출"
+
+msgid "Antenna Length"
+msgstr "안테나 길이"
+
+msgid "infinity+"
+msgstr "무한대+"
+
+msgid "Ant. length"
+msgstr "안테나 길이"
+
+msgid "Frequency:"
+msgstr "주파수:"
+
+msgid "Wave:"
+msgstr "파장:"
+
+msgid "Metric:"
+msgstr "미터:"
+
+msgid "Imperial:"
+msgstr "피트:"
+
+msgid "Half"
+msgstr "반파"
+
+msgid "Quarter"
+msgstr "1/4파"
+
+msgid "Hidden:"
+msgstr "숨김:"
+
+msgid "Yes "
+msgstr "예 "
+
+msgid "Autostart:"
+msgstr "자동시작:"
+
+msgid "Yes"
+msgstr "예"
+
+msgid "Highlight an app"
+msgstr "앱을 선택하세요"
+
+msgid "App list:"
+msgstr "앱 목록:"
+
+msgid "Hide/Show"
+msgstr "숨김/표시"
+
+msgid "Clean Hidden"
+msgstr "숨김 지움"
+
+msgid "Set Autostart"
+msgstr "자동시작 설정"
+
+msgid "Del Autostart"
+msgstr "자동시작 삭제"
+
+msgid "Close"
+msgstr "닫기"
+
+msgid "Stations"
+msgstr "스테이션"
+
+msgid "Source"
+msgstr "출처"
+
+msgid "Stream"
+msgstr "스트림"
+
+msgid "List"
+msgstr "목록"
+
+msgid "Manual GPS"
+msgstr "수동 GPS"
+
+msgid "Set Path"
+msgstr "경로설정"
+
+msgid "Info field:"
+msgstr "정보 필드:"
+
+msgid "Choose your team!"
+msgstr "팀을 선택하세요!"
+
+msgid "RX Ready"
+msgstr "RX 준비"
+
+msgid "TEAM"
+msgstr "팀"
+
+msgid "BLUE"
+msgstr "파랑"
+
+msgid "RED TEAM"
+msgstr "빨강팀"
+
+msgid "BLUE TEAM"
+msgstr "파랑팀"
+
+msgid "Enemy: "
+msgstr "적: "
+
+msgid "You: "
+msgstr "나: "
+
+msgid "Game Over!"
+msgstr "게임 종료!"
+
+msgid "Invalid placement!"
+msgstr "배치 무효!"
+
+msgid "Your turn! Fire!"
+msgstr "내 차례! 발사!"
+
+msgid "Waiting for Red..."
+msgstr "빨강 대기중..."
+
+msgid "Place "
+msgstr "배치 "
+
+msgid "READY"
+msgstr "준비"
+
+msgid "SHOT:"
+msgstr "사격:"
+
+msgid "MISS:"
+msgstr "실패:"
+
+msgid "SUNK:"
+msgstr "격침:"
+
+msgid "WIN"
+msgstr "승"
+
+msgid "Waiting for response"
+msgstr "응답 대기중"
+
+msgid "Red ready! Waiting..."
+msgstr "빨강 준비! 대기중..."
+
+msgid "Hit! Fire again!"
+msgstr "명중! 다시 발사!"
+
+msgid "Miss! Enemy turn"
+msgstr "실패! 적 차례"
+
+msgid "Ship sunk! Fire!"
+msgstr "격침! 발사!"
+
+msgid " TEAM WINS!"
+msgstr " 팀 승리!"
+
+msgid "Already fired!"
+msgstr "이미 발사함!"
+
+msgid "Firing..."
+msgstr "발사중..."
+
+msgid "Naval Combat Game"
+msgstr "해전 게임"
+
+msgid "RADIO SETUP"
+msgstr "라디오 설정"
+
+msgid "Sound On"
+msgstr "소리 켬"
+
+msgid "Volume:"
+msgstr "음량:"
+
+msgid "SELECT TEAM"
+msgstr "팀 선택"
+
+msgid "Rotate"
+msgstr "회전"
+
+msgid "Place"
+msgstr "배치"
+
+msgid "Fire!"
+msgstr "발사!"
+
+msgid "Menu"
+msgstr "메뉴"
+
+msgid "Group:"
+msgstr "그룹:"
+
+msgid "Flashing"
+msgstr "점멸"
+
+msgid "Header:"
+msgstr "헤더:"
+
+msgid "City code:"
+msgstr "도시코드:"
+
+msgid "Family:"
+msgstr "가족:"
+
+msgid "Subfamily:"
+msgstr "하위가족:"
+
+msgid "Receiver ID:"
+msgstr "수신기 ID:"
+
+msgid "Relay:"
+msgstr "중계:"
+
+msgid "-- RULES --"
+msgstr "-- 규칙 --"
+
+msgid "Get close to 21"
+msgstr "21에 가깝게"
+
+msgid "without going over"
+msgstr "넘지 않고"
+
+msgid "Dealer hits on 16"
+msgstr "딜러 16 히트"
+
+msgid "Dealer stays on 17"
+msgstr "딜러 17 유지"
+
+msgid "-- CONTROLS --"
+msgstr "-- 조작 --"
+
+msgid "SELECT: Start/Hit"
+msgstr "SELECT: 시작/히트"
+
+msgid "LEFT: Stats"
+msgstr "LEFT: 통계"
+
+msgid "RIGHT: Exit/Stay"
+msgstr "RIGHT: 종료/유지"
+
+msgid "* PRESS SELECT *"
+msgstr "* SELECT 입력 *"
+
+msgid "STATISTICS"
+msgstr "통계"
+
+msgid "Wins:"
+msgstr "승리:"
+
+msgid "Losses:"
+msgstr "패배:"
+
+msgid "Win %:"
+msgstr "승률:"
+
+msgid "High Score:"
+msgstr "최고점수:"
+
+msgid "Cash:"
+msgstr "자금:"
+
+msgid "SELECT: Back"
+msgstr "SELECT: 뒤로"
+
+msgid "PLACE BET"
+msgstr "배팅하기"
+
+msgid "SELECT: Deal"
+msgstr "SELECT: 딜"
+
+msgid "Dealer:"
+msgstr "딜러:"
+
+msgid "You:"
+msgstr "나:"
+
+msgid "SELECT: Hit"
+msgstr "SELECT:히트"
+
+msgid "RIGHT: Stay"
+msgstr "RIGHT:유지"
+
+msgid "BUST! You Lose"
+msgstr "버스트! 패배"
+
+msgid "Dealer Bust! Win!"
+msgstr "딜러버스트! 승리!"
+
+msgid "You Win!"
+msgstr "승리!"
+
+msgid "You Lose"
+msgstr "패배"
+
+msgid "Push (Tie)"
+msgstr "무승부"
+
+msgid "Based on work of:"
+msgstr "원작자:"
+
+msgid "Rnd device"
+msgstr "임의 기기"
+
+msgid "Sound: ON"
+msgstr "소리: 켬"
+
+msgid "Sound: OFF"
+msgstr "소리: 끔"
+
+msgid "Score: "
+msgstr "점수: "
+
+msgid "Lives: "
+msgstr "생명: "
+
+msgid "Level: "
+msgstr "단계: "
+
+msgid "ROTARY: MOVE PADDLE"
+msgstr "ROTARY: 패들 이동"
+
+msgid "SELECT: START/LAUNCH"
+msgstr "SELECT: 시작/발사"
+
+msgid "Press UP/DOWN for Volume"
+msgstr "위/아래로 음량 조절"
+
+msgid "GAME OVER"
+msgstr "게임 종료"
+
+msgid "SCORE: "
+msgstr "점수: "
+
+msgid "PRESS SELECT"
+msgstr "SELECT 누름"
+
+msgid "Enabled"
+msgstr "사용"
+
+msgid "Disabled"
+msgstr "해제"
+
+msgid "Calculator"
+msgstr "계산기"
+
+msgid "MENU"
+msgstr "메뉴"
+
+msgid "Rate: "
+msgstr "속도: "
+
+msgid "No files found!"
+msgstr "파일 없음!"
+
+msgid "Cannot read file data."
+msgstr "파일 자료 읽기 실패."
+
+msgid "Path: "
+msgstr "경로: "
+
+msgid "Error: "
+msgstr "오류: "
+
+msgid "Read error during playback"
+msgstr "재생중 읽기 오류"
+
+msgid "CVS Spam"
+msgstr "CVS 스팸"
+
+msgid "Empty directory!"
+msgstr "빈 폴더!"
+
+msgid "CALL"
+msgstr "전화"
+
+msgid "Detector"
+msgstr "탐지기"
+
+msgid "RANGE SCAN..."
+msgstr "범위 검색..."
+
+msgid "Invalid file"
+msgstr "잘못된 파일"
+
+msgid "AUTOSCAN"
+msgstr "자동검색"
+
+msgid "NO SCAN"
+msgstr "검색끔"
+
+msgid "NO ADV"
+msgstr "진행끔"
+
+msgid "Power: "
+msgstr "전력: "
+
+msgid "No file!"
+msgstr "없음!"
+
+msgid "AUTO SCAN"
+msgstr "자동검색"
+
+msgid "Mode: EASY"
+msgstr "모드: 쉬움"
+
+msgid "Mode: HARD"
+msgstr "모드: 힘듦"
+
+msgid "SELECT: Jump/Start"
+msgstr "SELECT: 점프/시작"
+
+msgid "DOWN: Duck"
+msgstr "DOWN: 숙임"
+
+msgid "Avoid obstacles!"
+msgstr "장애물 피하기!"
+
+msgid "SELECT TO RETRY"
+msgstr "SELECT로 재시도"
+
+msgid "NEW HIGH SCORE!"
+msgstr "최고점수 갱신!"
+
+msgid "** PRESS SELECT TO START **"
+msgstr "** SELECT로 시작 **"
+
+msgid "Health: "
+msgstr "체력: "
+
+msgid "Kills: "
+msgstr "킬: "
+
+msgid "Ammo: "
+msgstr "탄약: "
+
+msgid "Standard"
+msgstr "표준"
+
+msgid "User Location"
+msgstr "사용자 위치"
+
+msgid "Spare"
+msgstr "여분"
+
+msgid "TEST"
+msgstr "검사"
+
+msgid "SHIP"
+msgstr "선박"
+
+msgid "SPARE"
+msgstr "여분"
+
+msgid "Exernal"
+msgstr "외부"
+
+msgid "Internal"
+msgstr "내부"
+
+msgid "Real"
+msgstr "실제"
+
+msgid "Test"
+msgstr "검사"
+
+msgid "No data"
+msgstr "없음"
+
+msgid "Stats: "
+msgstr "통계: "
+
+msgid "Detail"
+msgstr "상세"
+
+msgid "START"
+msgstr "시작"
+
+msgid "STOP"
+msgstr "정지"
+
+msgid "Source:"
+msgstr "출처:"
+
+msgid "Beacon:"
+msgstr "비콘:"
+
+msgid "Slideshow"
+msgstr "슬라이드"
+
+msgid "Locator:"
+msgstr "위치기:"
+
+msgid "Germany"
+msgstr "독일"
+
+msgid "Japan"
+msgstr "일본"
+
+msgid "Set pos."
+msgstr "위치설정"
+
+msgid "Manual (Editor)"
+msgstr "수동 (편집기)"
+
+msgid "Resend every"
+msgstr "재전송 주기"
+
+msgid "AM signal"
+msgstr "AM 신호"
+
+msgid "Send on change"
+msgstr "변경시 전송"
+
+msgid "Found ext module."
+msgstr "외부 모듈 찾음"
+
+msgid "Connect a compatible module..."
+msgstr "호환 모듈을 연결하세요..."
+
+msgid "No signal"
+msgstr "신호없음"
+
+msgid "frequency"
+msgstr "주파수"
+
+msgid "Invalid"
+msgstr "무효"
+
+msgid "Reserved"
+msgstr "예약"
+
+msgid "Set message"
+msgstr "문자 설정"
+
+msgid "Set params"
+msgstr "설정"
+
+msgid "Date"
+msgstr "날짜"
+
+msgid "Select slot"
+msgstr "슬롯 선택"
+
+msgid "Font Viewer"
+msgstr "글꼴 보기"
+
+msgid "Fox hunt"
+msgstr "여우찾기"
+
+msgid "Mark"
+msgstr "표시"
+
+msgid "SCANNING"
+msgstr "검색중"
+
+msgid "CHECKING"
+msgstr "확인중"
+
+msgid "FREQ FOUND"
+msgstr "찾음"
+
+msgid "AutoScan"
+msgstr "자동검색"
+
+msgid "Distance"
+msgstr "거리"
+
+msgid "Bearing"
+msgstr "방위"
+
+msgid "reply"
+msgstr "응답"
+
+msgid "Searching"
+msgstr "검색중"
+
+msgid "Heard, no decode"
+msgstr "들림, 해독안됨"
+
+msgid "Syncing"
+msgstr "동기중"
+
+msgid "Locked"
+msgstr "고정됨"
+
+msgid "Best: "
+msgstr "최고: "
+
+msgid "Press SELECT"
+msgstr "SELECT 누름"
+
+msgid "to restart"
+msgstr "재시작"
+
+msgid "YOU WON!"
+msgstr "승리!"
+
+msgid "Hard Reset"
+msgstr "초기화"
+
+msgid "Erase sel."
+msgstr "선택 지움"
+
+msgid "Settings file:"
+msgstr "설정 파일:"
+
+msgid "Bad apps:"
+msgstr "불량 앱:"
+
+msgid "P.mem reset"
+msgstr "P.mem리셋"
+
+msgid "Please wait..."
+msgstr "잠시만요..."
+
+msgid "Jam freq too much."
+msgstr "주파수 너무 많음."
+
+msgid "PAUSED"
+msgstr "중지됨"
+
+msgid "Can't open."
+msgstr "열 수 없음."
+
+msgid "Nothing to save"
+msgstr "저장할 것 없음"
+
+msgid "Create fail."
+msgstr "생성 실패."
+
+msgid "Saved: "
+msgstr "저장: "
+
+msgid "No more."
+msgstr "더 없음."
+
+msgid "Warning"
+msgstr "경고"
+
+msgid "Are you sure?"
+msgstr "확실합니까?"
+
+msgid "Add freq or load list"
+msgstr "주파수 추가/불러오기"
+
+msgid "Hop:"
+msgstr "홉:"
+
+msgid "Jitter:"
+msgstr "지터:"
+
+msgid "Secs."
+msgstr "초."
+
+msgid "Gain:"
+msgstr "이득:"
+
+msgid "Sine"
+msgstr "사인"
+
+msgid "Square"
+msgstr "구형파"
+
+msgid "Sawtooth"
+msgstr "톱니파"
+
+msgid "Triangle"
+msgstr "삼각파"
+
+msgid "Jammer"
+msgstr "방해기"
+
+msgid "No range enabled."
+msgstr "활성 범위 없음."
+
+msgid "Range 1"
+msgstr "범위1"
+
+msgid "Range 2"
+msgstr "범위2"
+
+msgid "Range 3"
+msgstr "범위3"
+
+msgid "Sleep:"
+msgstr "절전:"
+
+msgid "Noise"
+msgstr "잡음"
+
+msgid "Off   "
+msgstr "끔   "
+
+msgid "Enable range"
+msgstr "범위 사용"
+
+msgid "Load range"
+msgstr "범위 로드"
+
+msgid "Center"
+msgstr "중앙"
+
+msgid "Width"
+msgstr "너비"
+
+msgid "Serial:"
+msgstr "번호:"
+
+msgid "Counter:"
+msgstr "횟수:"
+
+msgid "Button:"
+msgstr "버튼:"
+
+msgid "Payload:"
+msgstr "자료:"
+
+msgid "Make:"
+msgstr "제조:"
+
+msgid "Command:"
+msgstr "명령:"
+
+msgid "Lock"
+msgstr "잠금"
+
+msgid "Unlock"
+msgstr "풀림"
+
+msgid "Panic"
+msgstr "긴급"
+
+msgid "Transmitting"
+msgstr "송신중"
+
+msgid "Connected"
+msgstr "연결됨"
+
+msgid "Disconnected"
+msgstr "연결안됨"
+
+msgid "Level"
+msgstr "레벨"
+
+msgid "audio off"
+msgstr "소리 끔"
+
+msgid "audio on"
+msgstr "소리 켬"
+
+msgid "Set nickname:"
+msgstr "별명 설정:"
+
+msgid "Set team:"
+msgstr "팀 설정:"
+
+msgid "Broadcast nickname:"
+msgstr "별명 방송:"
+
+msgid "Start:"
+msgstr "시작:"
+
+msgid "Gameover:"
+msgstr "게임종료:"
+
+msgid "Config:"
+msgstr "설정:"
+
+msgid "Touche:"
+msgstr "타격:"
+
+msgid "Key"
+msgstr "키"
+
+msgid "Set nickname"
+msgstr "별명 설정"
+
+msgid "Set team"
+msgstr "팀 설정"
+
+msgid "Game over"
+msgstr "게임종료"
+
+msgid "Set vest"
+msgstr "조끼설정"
+
+msgid "Heartbeat"
+msgstr "하트비트"
+
+msgid "Room:"
+msgstr "방:"
+
+msgid "Team:"
+msgstr "팀:"
+
+msgid "Player:"
+msgstr "선수:"
+
+msgid "Vest:"
+msgstr "조끼:"
+
+msgid "Temperature"
+msgstr "온도"
+
+msgid "Done!"
+msgstr "완료!"
+
+msgid "Emergency"
+msgstr "긴급"
+
+msgid "Message"
+msgstr "문자"
+
+msgid "Metronome"
+msgstr "메트로놈"
+
+msgid "Input BPM"
+msgstr "BPM 입력"
+
+msgid "Tap BPM"
+msgstr "BPM 탭"
+
+msgid "Apply"
+msgstr "적용"
+
+msgid "Accent Beep Tune:"
+msgstr "강박음 톤:"
+
+msgid "Unaccent Beep Tune:"
+msgstr "약박음 톤:"
+
+msgid "Rhythm:"
+msgstr "박자:"
+
+msgid "Beep Flash Duration:"
+msgstr "소리/깜빡임 시간:"
+
+msgid "Tap Tempo"
+msgstr "박자 탭"
+
+msgid "KEY"
+msgstr "키"
+
+msgid "Freq:"
+msgstr "주파:"
+
+msgid "\nMessage:"
+msgstr "\n문자:"
+
+msgid "clipping"
+msgstr "클리핑"
+
+msgid "Squelch:"
+msgstr "스퀠치:"
+
+msgid "Last seq.:"
+msgstr "최근 순서:"
+
+msgid "Tone:"
+msgstr "톤:"
+
+msgid "Tone must be between 100 and 9999 Hz"
+msgstr "톤은 100~9999 Hz 사이여야 함"
+
+msgid "Invalid input"
+msgstr "입력 오류"
+
+msgid "Please enter digits only"
+msgstr "숫자만 입력하세요"
+
+msgid "wait"
+msgstr "대기"
+
+msgid "Modulation:"
+msgstr "변조:"
+
+msgid "Loop:"
+msgstr "반복:"
+
+msgid "TX will last"
+msgstr "송신 시간"
+
+msgid "Off"
+msgstr "끔"
+
+msgid "5 sec"
+msgstr "5초"
+
+msgid "10 sec"
+msgstr "10초"
+
+msgid "30 sec"
+msgstr "30초"
+
+msgid "1 min"
+msgstr "1분"
+
+msgid "3 min"
+msgstr "3분"
+
+msgid "5 min"
+msgstr "5분"
+
+msgid "call sign?"
+msgstr "콜사인?"
+
+msgid "Manual trans."
+msgstr "수동 전송"
+
+msgid "Call sign"
+msgstr "콜사인"
+
+msgid "loop"
+msgstr "반복"
+
+msgid "Wait time: "
+msgstr "대기 시간: "
+
+msgid "Last seq:"
+msgstr "순서:"
+
+msgid "Sent Message:"
+msgstr "보낸 문자:"
+
+msgid "Vol.:"
+msgstr "볼륨:"
+
+msgid "Synced."
+msgstr "동기화."
+
+msgid "Image arriving."
+msgstr "이미지 수신중."
+
+msgid "Waiting for signal."
+msgstr "신호 대기중."
+
+msgid "Save WAV too"
+msgstr "WAV도 저장"
+
+msgid "Loaded: "
+msgstr "불러옴: "
+
+msgid "Primary Step"
+msgstr "1차 단계"
+
+msgid "Secondary Step"
+msgstr "2차 단계"
+
+msgid "<Backspace"
+msgstr "<지우기"
+
+msgid "Start Position:"
+msgstr "시작 위치:"
+
+msgid "Stop Position:"
+msgstr "정지 위치:"
+
+msgid "Encoder Type:"
+msgstr "인코더 유형:"
+
+msgid "Input Start Pos"
+msgstr "시작 위치 입력"
+
+msgid "Input Stop Pos"
+msgstr "정지 위치 입력"
+
+msgid "open file"
+msgstr "파일 열기"
+
+msgid "Highlight an entry"
+msgstr "항목을 선택하세요"
+
+msgid "No entry"
+msgstr "항목없음"
+
+msgid "No playlist file loaded"
+msgstr "재생목록 파일 없음"
+
+msgid "List is empty"
+msgstr "목록이 비었음"
+
+msgid "open err"
+msgstr "열기오류"
+
+msgid "Edit:"
+msgstr "편집:"
+
+msgid "Delay(ms):"
+msgstr "지연(ms):"
+
+msgid "empty"
+msgstr "비움"
+
+msgid "Browse"
+msgstr "찾기"
+
+msgid "Input Delay"
+msgstr "지연 입력"
+
+msgid "PPL file:"
+msgstr "PPL 파일:"
+
+msgid "New"
+msgstr "새"
+
+msgid "Open a PPL file"
+msgstr "PPL 파일 열기"
+
+msgid "Open PPL"
+msgstr "PPL 열기"
+
+msgid "Edit Item"
+msgstr "항목 편집"
+
+msgid "Ins. After"
+msgstr "뒤에 삽입"
+
+msgid "Save PPL"
+msgstr "PPL 저장"
+
+msgid "Inverted"
+msgstr "반전"
+
+msgid "Bad address"
+msgstr "잘못된 주소"
+
+msgid "Address only"
+msgstr "주소만"
+
+msgid "Numeric only"
+msgstr "숫자만"
+
+msgid "Alphanumeric"
+msgstr "문자숫자"
+
+msgid "Bitrate:"
+msgstr "속도:"
+
+msgid "Address:"
+msgstr "주소:"
+
+msgid "Function:"
+msgstr "기능:"
+
+msgid "Polarity:"
+msgstr "극성:"
+
+msgid "Zoom: "
+msgstr "확대: "
+
+msgid "Shift: "
+msgstr "이동: "
+
+msgid "Rand Pwd"
+msgstr "임의암호"
+
+msgid "wait seeds buffer full"
+msgstr "씨드 채우는 중"
+
+msgid "then press generate"
+msgstr "그다음 생성 누름"
+
+msgid "generate failed,"
+msgstr "생성 실패,"
+
+msgid "select at least 1 type"
+msgstr "최소 1종류 선택"
+
+msgid "digits:"
+msgstr "숫자:"
+
+msgid "method:"
+msgstr "방식:"
+
+msgid "Show seed"
+msgstr "씨드 표시"
+
+msgid "Auto send"
+msgstr "자동 전송"
+
+msgid "Send pwd"
+msgstr "암호전송"
+
+msgid "Generate"
+msgstr "생성"
+
+msgid "Phone In"
+msgstr "전화참여"
+
+msgid "Document"
+msgstr "문서"
+
+msgid "Radio Text:"
+msgstr "방송 문자:"
+
+msgid "Remote"
+msgstr "리모컨"
+
+msgid "Delete?"
+msgstr "삭제?"
+
+msgid "Couldn't make new remote file."
+msgstr "새 리모컨 파일 생성 못함."
+
+msgid "Remote "
+msgstr "리모컨 "
+
+msgid " already exists"
+msgstr " 이미 있음"
+
+msgid "Bad capture file."
+msgstr "잘못된 녹화 파일."
+
+msgid "Edit Button"
+msgstr "버튼 편집"
+
+msgid "Name:"
+msgstr "이름:"
+
+msgid "FG Color:"
+msgstr "전경색:"
+
+msgid "BG Color:"
+msgstr "배경색:"
+
+msgid "Button preview"
+msgstr "버튼 미리보기"
+
+msgid "Mark:"
+msgstr "마크:"
+
+msgid "Shift:"
+msgstr "이동:"
+
+msgid "Scanner"
+msgstr "스캐너"
+
+msgid "FORWARD"
+msgstr "정방향"
+
+msgid "SEARCHING..."
+msgstr "검색중..."
+
+msgid "SEARCH END"
+msgstr "검색 끝"
+
+msgid "SWITCH"
+msgstr "전환"
+
+msgid "STEP:"
+msgstr "단계:"
+
+msgid "LOAD"
+msgstr "로드"
+
+msgid "Wipe SD card"
+msgstr "SD카드 삭제"
+
+msgid "Warning !"
+msgstr "경고!"
+
+msgid "Wipe FAT of SD card?"
+msgstr "SD카드 FAT 삭제?"
+
+msgid "Wipe SD Card"
+msgstr "SD카드 삭제"
+
+msgid "Working..."
+msgstr "작업중..."
+
+msgid "Invalid rolling/fixed code"
+msgstr "롤링/고정 코드 무효"
+
+msgid "Fixed:"
+msgstr "고정:"
+
+msgid "Rolling:"
+msgstr "롤링:"
+
+msgid "Learn"
+msgstr "학습"
+
+msgid "Autosave"
+msgstr "자동저장"
+
+msgid "Cart Lock"
+msgstr "카트 잠금"
+
+msgid "Required WAV files found"
+msgstr "필요 WAV 파일 찾음"
+
+msgid "Missing required WAV files"
+msgstr "필요 WAV 파일 없음"
+
+msgid "Signal gen"
+msgstr "신호 생성"
+
+msgid "Stop after"
+msgstr "정지 시간"
+
+msgid "Saw up"
+msgstr "상승파"
+
+msgid "Saw down"
+msgstr "하강파"
+
+msgid "Pseudo Noise"
+msgstr "유사잡음"
+
+msgid "Shape:"
+msgstr "모양:"
+
+msgid "Update"
+msgstr "갱신"
+
+msgid "MODE: SINGLE"
+msgstr "모드: 단일"
+
+msgid "Target"
+msgstr "대상"
+
+msgid "RECORDING!"
+msgstr "녹화중!"
+
+msgid "SD ERROR"
+msgstr "SD 오류"
+
+msgid "HUNTING..."
+msgstr "탐색중..."
+
+msgid "IDLE"
+msgstr "대기"
+
+msgid "Hits: "
+msgstr "건수: "
+
+msgid "Hang-Time (ms):"
+msgstr "유지시간(ms):"
+
+msgid "Restart HUNT after change"
+msgstr "변경시 탐색 재시작"
+
+msgid "LOAD FILE"
+msgstr "파일 로드"
+
+msgid "CLEAR"
+msgstr "지움"
+
+msgid "Dwell Time (ms):"
+msgstr "대기시간(ms):"
+
+msgid "Energy Threshold:"
+msgstr "에너지 임계값:"
+
+msgid "USE THE D-PAD TO MOVE"
+msgstr "D패드로 이동"
+
+msgid "EAT THE RED SQUARES TO GROW"
+msgstr "빨간 네모 먹고 성장"
+
+msgid "DON'T HIT THE WALLS OR SELF"
+msgstr "벽이나 자신 닿지 마세요"
+
+msgid "PRESS SELECT TO RESTART"
+msgstr "SELECT로 재시작"
+
+msgid "Page: "
+msgstr "쪽: "
+
+msgid "Empty directory !"
+msgstr "빈 폴더!"
+
+msgid "Key:"
+msgstr "키:"
+
+msgid " ROTARY: MOVE SHIP"
+msgstr " ROTARY: 배 이동"
+
+msgid " SELECT: FIRE"
+msgstr " SELECT: 발사"
+
+msgid " DEFEND EARTH!"
+msgstr " 지구 수호!"
+
+msgid "TOP ROW = 30 PTS"
+msgstr "윗줄 = 30점"
+
+msgid "MID ROW = 20 PTS"
+msgstr "중간줄 = 20점"
+
+msgid "BOT ROW = 10 PTS"
+msgstr "아랫줄 = 10점"
+
+msgid "HIGH SCORE: "
+msgstr "최고점수: "
+
+msgid "HIGH SCORE:"
+msgstr "최고점수:"
+
+msgid "Image"
+msgstr "사진"
+
+msgid "Load Image ..."
+msgstr "사진 열기..."
+
+msgid "Spectrum"
+msgstr "스펙트럼"
+
+msgid "Trace "
+msgstr "추적 "
+
+msgid "Avg count"
+msgstr "평균 수"
+
+msgid "Marker "
+msgstr "마커 "
+
+msgid "Display line"
+msgstr "표시선"
+
+msgid "Spectrum Analyzer"
+msgstr "스펙트럼 분석기"
+
+msgid "Rectangular"
+msgstr "사각형"
+
+msgid "Flat top"
+msgstr "평탄"
+
+msgid "Peak"
+msgstr "최대"
+
+msgid "Average"
+msgstr "평균"
+
+msgid "Sample"
+msgstr "샘플"
+
+msgid "Neg peak"
+msgstr "최소"
+
+msgid "Upper sideband"
+msgstr "상측파대"
+
+msgid "Both sidebands"
+msgstr "양측파대"
+
+msgid "View"
+msgstr "보기"
+
+msgid "Blank"
+msgstr "빈칸"
+
+msgid "Start"
+msgstr "시작"
+
+msgid "Stop"
+msgstr "정지"
+
+msgid "Window"
+msgstr "창"
+
+msgid "Max hold"
+msgstr "최대유지"
+
+msgid "Min hold"
+msgstr "최소유지"
+
+msgid "Start RX"
+msgstr "RX 시작"
+
+msgid "Stop RX"
+msgstr "RX 정지"
+
+msgid "Ref level"
+msgstr "기준값"
+
+msgid "Scale"
+msgstr "배율"
+
+msgid "LNA gain"
+msgstr "LNA 이득"
+
+msgid "VGA gain"
+msgstr "VGA 이득"
+
+msgid "Ref offset"
+msgstr "기준 조정"
+
+msgid "Calibrating..."
+msgstr "보정중..."
+
+msgid "No files"
+msgstr "파일없음"
+
+msgid "File:"
+msgstr "파일:"
+
+msgid "Stopwatch"
+msgstr "스톱워치"
+
+msgid "LAP"
+msgstr "랩"
+
+msgid "RESET"
+msgstr "리셋"
+
+msgid "TOTAL:"
+msgstr "합계:"
+
+msgid "LAP:"
+msgstr "랩:"
+
+msgid "EXIT"
+msgstr "종료"
+
+msgid "UNLOCK"
+msgstr "풀림"
+
+msgid "LOCK"
+msgstr "잠금"
+
+msgid "PANIC"
+msgstr "긴급"
+
+msgid "Encrypted"
+msgstr "암호화"
+
+msgid "Off "
+msgstr "끔 "
+
+msgid "Rise"
+msgstr "상승"
+
+msgid "Fall"
+msgstr "하강"
+
+msgid "Saved"
+msgstr "저장"
+
+msgid "Temperature:"
+msgstr "온도:"
+
+msgid "Count:"
+msgstr "횟수:"
+
+msgid "Unknown signal type"
+msgstr "알수없는 신호유형"
+
+msgid "STOP TX"
+msgstr "TX 정지"
+
+msgid "START TX"
+msgstr "TX 시작"
+
+msgid "Transmission complete"
+msgstr "송신 완료"
+
+msgid "Pressure"
+msgstr "압력"
+
+msgid "Type not TX-supported"
+msgstr "유형 TX 미지원"
+
+msgid "Error reading file"
+msgstr "파일 읽기 오류"
+
+msgid "Error opening file"
+msgstr "파일 열기 오류"
+
+msgid "Error saving file"
+msgstr "파일 저장 오류"
+
+msgid "Func:"
+msgstr "기능:"
+
+msgid "Load"
+msgstr "로드"
+
+msgid "Tuner"
+msgstr "튜너"
+
+msgid "Instrument:"
+msgstr "악기:"
+
+msgid "Note:"
+msgstr "음:"
+
+msgid "Note Frequency:"
+msgstr "음 주파수:"
+
+msgid "Note Octave Shift:"
+msgstr "옥타브 이동:"
+
+msgid "Guitar"
+msgstr "기타"
+
+msgid "Pitch Fork"
+msgstr "소리굽쇠"
+
+msgid "(none)"
+msgstr "(없음)"
+
+msgid "Stopped."
+msgstr "정지됨."
+
+msgid "Done."
+msgstr "완료."
+
+msgid "Custom"
+msgstr "사용자"
+
+msgid "Timing:"
+msgstr "타이밍:"
+
+msgid "Slot: "
+msgstr "슬롯: "
+
+msgid "Short Alert"
+msgstr "짧은 경보"
+
+msgid "Fire Std"
+msgstr "화재표준"
+
+msgid "Long Alert"
+msgstr "긴 경보"
+
+msgid "Tones"
+msgstr "톤"
+
+msgid "Running"
+msgstr "실행중"
+
+msgid "Idle"
+msgstr "대기"
+
+msgid "Status:"
+msgstr "상태:"
+
+msgid "VOR Band:"
+msgstr "VOR 대역:"
+
+msgid "Decoder:"
+msgstr "해독기:"
+
+msgid "Flag:"
+msgstr "깃발:"
+
+msgid "Calibration:"
+msgstr "보정:"
+
+msgid "Pending"
+msgstr "대기중"
+
+msgid "Radial:"
+msgstr "방사:"
+
+msgid "Ident:"
+msgstr "식별:"
+
+msgid "No GeoTagged captures found"
+msgstr "위치태그 녹화 없음"
+
+msgid "No profile file loaded"
+msgstr "프로필 파일 없음"
+
+msgid "write failed"
+msgstr "쓰기 실패"
+
+msgid "create file err"
+msgstr "파일 생성 오류"
+
+msgid "Color Picker"
+msgstr "색상 선택"
+
+msgid "Index"
+msgstr "번호"
+
+msgid "Blue"
+msgstr "파랑"
+
+msgid "Step"
+msgstr "단계"
+
+msgid "WAV Viewer"
+msgstr "WAV 보기"
+
+msgid "WAV viewer"
+msgstr "WAV 보기"
+
+msgid "Title:"
+msgstr "제목:"
+
+msgid "Duration:"
+msgstr "길이:"
+
+msgid "Cursor A:"
+msgstr "커서 A:"
+
+msgid "Cursor B:"
+msgstr "커서 B:"
+
+msgid "Delta:"
+msgstr "차이:"
+
+msgid "Gas detector"
+msgstr "가스감지기"
+
+msgid "Breaker (electricity)"
+msgstr "차단기(전기)"
+
+msgid "Valve (gas/water)"
+msgstr "밸브(가스/수도)"
+
+msgid "Customer unit (display)"
+msgstr "고객단말기(화면)"
+
+msgid "Waste water"
+msgstr "폐수"
+
+msgid "Garbage"
+msgstr "쓰레기"
+
+msgid "Radio converter"
+msgstr "라디오변환기"
+
+msgid "Heat (volumetric)"
+msgstr "열(부피)"
+
+msgid "Heat (compact)"
+msgstr "열(소형)"
+
+msgid "Electricity"
+msgstr "전기"
+
+msgid "Heat (out)"
+msgstr "열(유출)"
+
+msgid "Steam"
+msgstr "증기"
+
+msgid "Hot water"
+msgstr "온수"
+
+msgid "Water"
+msgstr "물"
+
+msgid "Heat cost allocator"
+msgstr "열량 배분기"
+
+msgid "Compressed air"
+msgstr "압축공기"
+
+msgid "Cooling (out)"
+msgstr "냉방(유출)"
+
+msgid "Cooling (in)"
+msgstr "냉방(유입)"
+
+msgid "Heat (in)"
+msgstr "열(유입)"
+
+msgid "Heat/cooling"
+msgstr "열/냉방"
+
+msgid "Bus/system"
+msgstr "버스/계통"
+
+msgid "Unknown medium"
+msgstr "미지매체"
+
+msgid "Cold water"
+msgstr "냉수"
+
+msgid "Dual water"
+msgstr "이중수도"
+
+msgid "Smoke detector"
+msgstr "연기감지기"
+
+msgid "Room sensor"
+msgstr "실내센서"
+
+msgid "disk error"
+msgstr "디스크오류"
+
+msgid "insanity detected"
+msgstr "비정상 감지"
+
+msgid "SD card not ready"
+msgstr "SD카드 준비안됨"
+
+msgid "no file"
+msgstr "없음"
+
+msgid "no path"
+msgstr "없음"
+
+msgid "invalid name"
+msgstr "잘못된 이름"
+
+msgid "denied"
+msgstr "거부"
+
+msgid "exists"
+msgstr "있음"
+
+msgid "invalid object"
+msgstr "잘못된 객체"
+
+msgid "write protected"
+msgstr "쓰기 보호"
+
+msgid "invalid drive"
+msgstr "잘못된 장치"
+
+msgid "not enabled"
+msgstr "비활성"
+
+msgid "no filesystem"
+msgstr "FS없음"
+
+msgid "timeout"
+msgstr "초과"
+
+msgid "locked"
+msgstr "잠김"
+
+msgid "not enough core"
+msgstr "메모리 부족"
+
+msgid "too many open files"
+msgstr "열린 파일 너무 많음"
+
+msgid "invalid parameter"
+msgstr "잘못된 매개변수"
+
+msgid "end of file"
+msgstr "파일 끝"
+
+msgid "disk full"
+msgstr "가득함"
+
+msgid "bad seek"
+msgstr "탐색오류"
+
+msgid "unexpected"
+msgstr "예상밖"
+
+msgid "unknown"
+msgstr "모름"
+
+msgid "Filetype"
+msgstr "파일종류"
+
+msgid "Frequency"
+msgstr "주파수"
+
+msgid "Latitute"
+msgstr "위도"
+
+msgid "Longitude"
+msgstr "경도"
+
+msgid "Protocol"
+msgstr "프로토콜"
+
+msgid "Preset"
+msgstr "프리셋"
+
+msgid "Unknown"
+msgstr "모름"
+
+msgid "None"
+msgstr "없음"
+
+msgid "Direction"
+msgstr "방향"
+
+msgid "Can't load BMP"
+msgstr "BMP 못불러옴"
+
+msgid "< PREV"
+msgstr "< 이전"
+
+msgid "NEXT >"
+msgstr "다음 >"
+
+msgid "Empty Category"
+msgstr "빈 분류"
+
+msgid "Map view"
+msgstr "지도보기"
+
+msgid "Text entry"
+msgstr "문자 입력"
+
+msgid "Error"
+msgstr "오류"
+
+msgid "Unable to download app."
+msgstr "앱 다운로드 못함"
+
+msgid "Unable to run downloaded app."
+msgstr "받은 앱 실행 못함"
+
+msgid "Receive"
+msgstr "수신"
+
+msgid "Transmit"
+msgstr "송신"
+
+msgid "Transceiver"
+msgstr "송수신기"
+
+msgid "Capture"
+msgstr "녹화"
+
+msgid "Replay"
+msgstr "재생"
+
+msgid "Utilities"
+msgstr "도구"
+
+msgid "Games"
+msgstr "게임"
+
+msgid "Settings"
+msgstr "설정"
+
+msgid "Audio"
+msgstr "오디오"
+
+msgid "Search"
+msgstr "검색"
+
+msgid "Weather"
+msgstr "날씨"
+
+msgid "Mic"
+msgstr "마이크"
+
+msgid "File Manager"
+msgstr "파일 관리"
+
+msgid "Freq. Manager"
+msgstr "주파수 관리"
+
+msgid "IQ Trim"
+msgstr "IQ 자르기"
+
+msgid "Notepad"
+msgstr "메모장"
+
+msgid "Debug"
+msgstr "디버그"
+
+msgid "Flash Utility"
+msgstr "플래시 도구"
+
+msgid "No matching app found."
+msgstr "일치하는 앱 없음"
+
+msgid "Stealth"
+msgstr "스텔스"
+
+msgid "CHARGING"
+msgstr "충전중"
+
+msgid "Bias voltage"
+msgstr "바이어스전압"
+
+msgid "FLASH ERR"
+msgstr "FLASH오류"
+
+msgid "Notice"
+msgstr "알림"
+
+msgid "Not Yet Implemented"
+msgstr "아직 구현 안됨"
+
+msgid "Bummer"
+msgstr "아쉬움"
+
+msgid "YES"
+msgstr "예"
+
+msgid "Cycles"
+msgstr "횟수"
+
+msgid "TIMED OUT"
+msgstr "시간초과"
+
+msgid "Pause"
+msgstr "중지"
+
+msgid "Resume"
+msgstr "계속"
+
+msgid "Flood"
+msgstr "연속"
+
+msgid "Show QR"
+msgstr "QR 보기"
+
+msgid "Open File"
+msgstr "파일 열기"
+
+msgid "Save File"
+msgstr "파일 저장"
+

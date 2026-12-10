@@ -1,0 +1,3092 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de\n"
+
+msgid "Additional"
+msgstr "Zusätzlich"
+
+msgid "Packets Left:"
+msgstr "Pakete übrig:"
+
+msgid "File read error."
+msgstr "Lesefehler."
+
+msgid "List filename is empty !"
+msgstr "Listendateiname leer!"
+
+msgid "Entry filename is empty !"
+msgstr "Eintragsname leer!"
+
+msgid "Couldn't save list !"
+msgstr "Nicht gespeichert!"
+
+msgid "Couldn't save entry !"
+msgstr "Nicht gespeichert!"
+
+msgid "Mac Address:"
+msgstr "Mac-Adresse:"
+
+msgid "PDU Type:"
+msgstr "PDU Typ:"
+
+msgid "Vendor:"
+msgstr "Herst.:"
+
+msgid "Type"
+msgstr "Typ"
+
+msgid "Value"
+msgstr "Wert"
+
+msgid "Time"
+msgstr "Zeit"
+
+msgid "Vendor"
+msgstr "Herst."
+
+msgid "Channel"
+msgstr "Kanal"
+
+msgid "Unique"
+msgstr "Einzig"
+
+msgid "Duplicate"
+msgstr "Duplikat"
+
+msgid "Export CSV"
+msgstr "CSV Export"
+
+msgid "Open file"
+msgstr "Öffnen"
+
+msgid "Speed:"
+msgstr "Tempo:"
+
+msgid "Marked Data:"
+msgstr "Markiert:"
+
+msgid "Random"
+msgstr "Zufall"
+
+msgid "Packet Index:"
+msgstr "Paket-Index:"
+
+msgid "Repeat Count:"
+msgstr "Wdh.-Anzahl:"
+
+msgid "Packet Data:"
+msgstr "Paketdaten:"
+
+msgid "Switch to Rx"
+msgstr "Wechsel: Rx"
+
+msgid " Too many decode errors."
+msgstr " Zu viele Fehler."
+
+msgid " Ignored: "
+msgstr " Ign.: "
+
+msgid "POCSAG Config"
+msgstr "POCSAG Einst."
+
+msgid "Filter Mode:"
+msgstr "Filtermodus:"
+
+msgid "Filter Addr:"
+msgstr "Filteradr.:"
+
+msgid "Enable Log"
+msgstr "Log aktiv"
+
+msgid "Log Raw Data"
+msgstr "Rohdaten-Log"
+
+msgid "Use Small Font"
+msgstr "Kleine Schrift"
+
+msgid "Hide Bad Data"
+msgstr "Fehler ausbl."
+
+msgid "Hide Addr Only"
+msgstr "Nur Adr ausbl."
+
+msgid "Detect Numeric"
+msgstr "Numerik erk."
+
+msgid "Config"
+msgstr "Einst."
+
+msgid "About"
+msgstr "Über"
+
+msgid "Voltage"
+msgstr "Spanng."
+
+msgid "Needs config."
+msgstr "Konfig nötig."
+
+msgid "Charging"
+msgstr "Lädt"
+
+msgid "Full"
+msgstr "Voll"
+
+msgid "Holding"
+msgstr "Halten"
+
+msgid "Discharging"
+msgstr "Entladen"
+
+msgid "Battery"
+msgstr "Batterie"
+
+msgid "Percent:"
+msgstr "Prozent:"
+
+msgid "Voltage:"
+msgstr "Spanng.:"
+
+msgid "Method:"
+msgstr "Verf.:"
+
+msgid "Capacity:"
+msgstr "Kapaz.:"
+
+msgid "Current:"
+msgstr "Strom:"
+
+msgid "Charge:"
+msgstr "Ladung:"
+
+msgid "Change settings:"
+msgstr "Einst. ändern:"
+
+msgid "Modem setup"
+msgstr "Modem-Setup"
+
+msgid "Performance"
+msgstr "Leistung"
+
+msgid "M0 core:"
+msgstr "M0 Kern:"
+
+msgid "M0 heap:"
+msgstr "M0 Heap:"
+
+msgid "M0 frags:"
+msgstr "M0 Frag.:"
+
+msgid "M0 stack:"
+msgstr "M0 Stack:"
+
+msgid "M0 cpu %:"
+msgstr "M0 CPU %:"
+
+msgid "M4 heap:"
+msgstr "M4 Heap:"
+
+msgid "M4 stack:"
+msgstr "M4 Stack:"
+
+msgid "M4 cpu %:"
+msgstr "M4 CPU %:"
+
+msgid "M4 miss:"
+msgstr "M4 Miss:"
+
+msgid "Uptime:"
+msgstr "Dauer:"
+
+msgid "Radio Settings"
+msgstr "Radio-Einst."
+
+msgid "Modulatn:"
+msgstr "Modul.:"
+
+msgid "Length:"
+msgstr "Länge:"
+
+msgid "Bit length:"
+msgstr "Bitlänge:"
+
+msgid "Type:"
+msgstr "Typ:"
+
+msgid "Repeat:"
+msgstr "Wdh.:"
+
+msgid "Symbols:"
+msgstr "Symbole:"
+
+msgid "Waveform:"
+msgstr "Kurvenf.:"
+
+msgid " (Settings)"
+msgstr " (Einst.)"
+
+msgid "No module connected"
+msgstr "Kein Modul verb."
+
+msgid "Module found"
+msgstr "Modul gef."
+
+msgid "Module: "
+msgstr "Modul: "
+
+msgid "No# Apps: "
+msgstr "App-Anz.: "
+
+msgid "Ext Module"
+msgstr "Ext. Modul"
+
+msgid "Partner File"
+msgstr "Partnerdatei"
+
+msgid "NO SD CARD!"
+msgstr "KEINE SD!"
+
+msgid "EMPTY SD CARD!"
+msgstr "SD-KARTE LEER!"
+
+msgid "Install"
+msgstr "Instal."
+
+msgid "Rename"
+msgstr "Umben."
+
+msgid "Delete"
+msgstr "Lösch."
+
+msgid "\nAre you sure?"
+msgstr "\nSicher?"
+
+msgid "Paste Failed"
+msgstr "Einf. fehlg."
+
+msgid "Too many files!"
+msgstr "Zu viele Dat.!"
+
+msgid "Created "
+msgstr "Erst. "
+
+msgid "Modified "
+msgstr "Geänd. "
+
+msgid "Open in Notepad"
+msgstr "Notepad öffnen"
+
+msgid "Timestamp Rename"
+msgstr "Zeitstempel-Umb."
+
+msgid "Not a capture file."
+msgstr "Keine Aufn.-Datei."
+
+msgid "Path:"
+msgstr "Pfad:"
+
+msgid "Exit"
+msgstr "Ende"
+
+msgid "Filename:"
+msgstr "Datei:"
+
+msgid "Edit Path"
+msgstr "Pfad änd."
+
+msgid "Edit Name"
+msgstr "Name änd."
+
+msgid "Cancel"
+msgstr "Abbr."
+
+msgid "Warning!"
+msgstr "Warnung!"
+
+msgid "Unpacking TAR file..."
+msgstr "Entpacke TAR-Datei..."
+
+msgid "BAD FIRMWARE FILE OR W/R ERR"
+msgstr "FALSCHE DATEI ODER L/S-FEHL"
+
+msgid "This will take 15-45 sec."
+msgstr "Dauert 15-45 Sek."
+
+msgid "Please wait while LED RX"
+msgstr "Bitte warten, LED RX"
+
+msgid "is on and TX is flashing."
+msgstr "leuchtet, TX blinkt."
+
+msgid "Device will then restart."
+msgstr "Gerät startet dann neu."
+
+msgid "Select firmware to flash:"
+msgstr "Firmware zum Flashen:"
+
+msgid "File access error"
+msgstr "Zugriffsfehler"
+
+msgid "No database files\nin /FREQMAN"
+msgstr "Keine DB-Dateien\nin /FREQMAN"
+
+msgid "Description:"
+msgstr "Beschr.:"
+
+msgid "Load freq"
+msgstr "Fr. laden"
+
+msgid "Description"
+msgstr "Beschr."
+
+msgid "Edit Frequency Entry"
+msgstr "Freq.-Eintrag bearb."
+
+msgid "Entry Type :"
+msgstr "Typ :"
+
+msgid "Frequency A:"
+msgstr "Frequenz A:"
+
+msgid "Frequency B:"
+msgstr "Frequenz B:"
+
+msgid "Bandwidth  :"
+msgstr "Bandbreite :"
+
+msgid "Step       :"
+msgstr "Schritt :"
+
+msgid "Tone Freq  :"
+msgstr "Ton-Freq. :"
+
+msgid "Single"
+msgstr "Einzel"
+
+msgid "Range"
+msgstr "Ber."
+
+msgid "Raw"
+msgstr "Roh"
+
+msgid "Save freq"
+msgstr "Fr. sich."
+
+msgid "Open a file first."
+msgstr "Erst Datei öffnen."
+
+msgid "Invalid trimming range."
+msgstr "Ungült. Trimmbereich."
+
+msgid "Trimming failed."
+msgstr "Trimmen fehlg."
+
+msgid "Capture File:"
+msgstr "Aufn.-Datei:"
+
+msgid "End    :"
+msgstr "Ende :"
+
+msgid "Cutoff :"
+msgstr "Grenze :"
+
+msgid "Amplify:"
+msgstr "Verstk.:"
+
+msgid "Open File..."
+msgstr "Öffnen..."
+
+msgid "Reading Capture..."
+msgstr "Lese Aufnahme..."
+
+msgid "Trimming Capture..."
+msgstr "Trimme Aufnahme..."
+
+msgid "Manual"
+msgstr "Man."
+
+msgid "OFF "
+msgstr "AUS "
+
+msgid "HIGH"
+msgstr "HOCH"
+
+msgid "VOX enable"
+msgstr "VOX aktiv"
+
+msgid "Roger beep"
+msgstr "Roger-Ton"
+
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgid "Modem preset:"
+msgstr "Modem-Profil:"
+
+msgid "Serial format:"
+msgstr "Serial-Fmt.:"
+
+msgid "Save changes?"
+msgstr "Speichern?"
+
+msgid "Could not save file\n"
+msgstr "Speichern fehlg.\n"
+
+msgid "Saved playlist\n"
+msgstr "Playlist gesp.\n"
+
+msgid "Error opening file \n"
+msgstr "Fehler beim Öffnen \n"
+
+msgid "Can't open file to send."
+msgstr "Senden nicht möglich."
+
+msgid "Open playlist or add capture."
+msgstr "Playlist öffnen/Aufn. zufügen"
+
+msgid "Replay read failed."
+msgstr "Wiedergabe fehlg."
+
+msgid "date & time"
+msgstr "Datum/Zeit"
+
+msgid "Program type:"
+msgstr "Programmtyp:"
+
+msgid "Program ID:"
+msgstr "Progr.-ID:"
+
+msgid "Affairs"
+msgstr "Politik"
+
+msgid "Educate"
+msgstr "Bildung"
+
+msgid "Culture"
+msgstr "Kultur"
+
+msgid "Science"
+msgstr "Wissen"
+
+msgid "Classics"
+msgstr "Klassik"
+
+msgid "Finance"
+msgstr "Finanz"
+
+msgid "Children"
+msgstr "Kinder"
+
+msgid "Social"
+msgstr "Sozial"
+
+msgid "Travel"
+msgstr "Reisen"
+
+msgid "Docs"
+msgstr "Doku"
+
+msgid "Local"
+msgstr "Lokal"
+
+msgid "Sup-regional"
+msgstr "Überregional"
+
+msgid "Program Service Name"
+msgstr "Programmdienstname"
+
+msgid "Music"
+msgstr "Musik"
+
+msgid "Traffic announcement"
+msgstr "Verkehrsdurchsage"
+
+msgid "Not yet implemented"
+msgstr "Nicht verfügbar"
+
+msgid "...no description..."
+msgstr "...keine Beschr..."
+
+msgid "Frequency already exists"
+msgstr "Frequenz existiert schon"
+
+msgid "<RESUME>"
+msgstr "<WEITER>"
+
+msgid "<UNLOCK>"
+msgstr "<ENTSP.>"
+
+msgid "<DELETE>"
+msgstr "<LÖSCH.>"
+
+msgid "Both START and END freqs\nneed a value"
+msgstr "START und END Freq.\nbrauchen Wert"
+
+msgid "MANUAL"
+msgstr "MANU."
+
+msgid "<REMOVE>"
+msgstr "<ENTF.>"
+
+msgid "...empty file..."
+msgstr "...leer Datei..."
+
+msgid "CONFIG"
+msgstr "KONFIG"
+
+msgid "SEARCH"
+msgstr "SUCHEN"
+
+msgid "<STORE>"
+msgstr "<SPEI.>"
+
+msgid "TX WARNING"
+msgstr "TX WARNUNG"
+
+msgid "This activate TX ability\nin Recon !"
+msgstr "Aktiviert TX-Fähigkeit\nin Recon !"
+
+msgid "LOAD ERROR"
+msgstr "LADEFEHLER"
+
+msgid "SAVE ERROR"
+msgstr "SICHFEHLER"
+
+msgid "clear output at start"
+msgstr "Ausg. b. Start leeren"
+
+msgid "load freq"
+msgstr "Fr. laden"
+
+msgid "load repeater"
+msgstr "Rep. laden"
+
+msgid "load range"
+msgstr "Ber. laden"
+
+msgid "load hamradio"
+msgstr "Ham laden"
+
+msgid "auto update m-ranges"
+msgstr "Auto Upd. M-Bereiche"
+
+msgid "record locked periods"
+msgstr "Sperrzeiten aufz."
+
+msgid "Recon setup"
+msgstr "Recon-Setup"
+
+msgid "More"
+msgstr "Mehr"
+
+msgid "select input file"
+msgstr "Eingabe wählen"
+
+msgid "select output file"
+msgstr "Ausgabe wählen"
+
+msgid "autosave freqs"
+msgstr "Freq autosich."
+
+msgid "autostart recon"
+msgstr "Autostart Recon"
+
+msgid "Out of range"
+msgstr "Außerhalb"
+
+msgid "Listening"
+msgstr "Hört zu"
+
+msgid "Duration"
+msgstr "Dauer"
+
+msgid "Accuracy +/-4.9kHz"
+msgstr "Genau. +/-4.9kHz"
+
+msgid "Snap to:"
+msgstr "Einrast:"
+
+msgid "OK, press save and reboot"
+msgstr "OK, sichern + Neustart"
+
+msgid "Battery gauge re-init failed"
+msgstr "Akku-Messung neu fehlg."
+
+msgid "Battery parameters reset"
+msgstr "Akku-Parameter zurückg."
+
+msgid "Error parameter reset"
+msgstr "Fehler bei Rückstzg."
+
+msgid "Battery Capacity"
+msgstr "Akkukapazität"
+
+msgid "Only change default, if you\n"
+msgstr "Nur ändern, falls du\n"
+
+msgid "   changed the battery!\n"
+msgstr "   Akku ersetzt hast!\n"
+
+msgid "Defaults:\n"
+msgstr "Standard:\n"
+
+msgid "App Settings"
+msgstr "App-Einst."
+
+msgid "Calibration"
+msgstr "Kalibrier."
+
+msgid "TouchThreshold"
+msgstr "Touch-Schwelle"
+
+msgid "Config Mode"
+msgstr "Konfig-Mod."
+
+msgid "Converter"
+msgstr "Konverter"
+
+msgid "Date/Time"
+msgstr "Datum/Zt."
+
+msgid "Encoder Dial"
+msgstr "Drehregler"
+
+msgid "Button Speed"
+msgstr "Tastentempo"
+
+msgid "Freq. Correct"
+msgstr "Freq.-Korr."
+
+msgid "P.Memory Mgmt"
+msgstr "P.Mem.-Verw."
+
+msgid "TX Limit"
+msgstr "TX-Limit"
+
+msgid "SD Card"
+msgstr "SD-Karte"
+
+msgid "User Interface"
+msgstr "Oberfläche"
+
+msgid "Display"
+msgstr "Anzeige"
+
+msgid "Menu Color"
+msgstr "Menüfarbe"
+
+msgid "Theme"
+msgstr "Design"
+
+msgid "Language"
+msgstr "Sprache"
+
+msgid "Splash settings"
+msgstr "Splash-Einst."
+
+msgid "!! HIGH SPEED MODE ON !!"
+msgstr "!! HIGH-SPEED AN !!"
+
+msgid "Not Inserted"
+msgstr "Nicht da"
+
+msgid "Inserted"
+msgstr "Erkannt"
+
+msgid "Connect Error"
+msgstr "Verb.-Fehler"
+
+msgid "Mount Error"
+msgstr "Mountfehler"
+
+msgid "I/O Error"
+msgstr "E/A-Fehl."
+
+msgid "P.Mem flag file present."
+msgstr "P.Mem-Flag vorhanden."
+
+msgid "Error creating P.Mem File!"
+msgstr "P.Mem-Datei Fehler!"
+
+msgid "P.Mem flag file created."
+msgstr "P.Mem-Flag erstellt."
+
+msgid "Error deleting P.Mem flag!"
+msgstr "P.Mem-Flag Löschf.!"
+
+msgid "P.Mem flag file deleted."
+msgstr "P.Mem-Flag gelöscht."
+
+msgid "Error saving settings!"
+msgstr "Einst.-Sichern Fehler!"
+
+msgid "Settings saved."
+msgstr "Einst. gesp."
+
+msgid "Error loading settings!"
+msgstr "Einst.-Laden Fehler!"
+
+msgid "Settings loaded."
+msgstr "Einst. geladen."
+
+msgid "Now on don't touch screen;\n"
+msgstr "Bildschirm nicht berühren;\n"
+
+msgid "Use arrow keys to operate.\n"
+msgstr "Pfeiltasten bedienen.\n"
+
+msgid "Follow instructions.\n"
+msgstr "Anleitung befolgen.\n"
+
+msgid "Press YES to continue"
+msgstr "JA drücken für weiter"
+
+msgid "Select a theme."
+msgstr "Design wählen."
+
+msgid "Default - Grey"
+msgstr "Std. - Grau"
+
+msgid "Yellow"
+msgstr "Gelb"
+
+msgid "Green"
+msgstr "Grün"
+
+msgid "Red"
+msgstr "Rot"
+
+msgid "Set Menu color too"
+msgstr "Auch Menüfarbe"
+
+msgid "Override batt calculation"
+msgstr "Akkuberechn. überschr."
+
+msgid "method to voltage based"
+msgstr "Methode auf Spannung"
+
+msgid "Display a hint to remind you"
+msgstr "Zeigt Hinweis zur Erinn."
+
+msgid "when you charge"
+msgstr "beim Laden"
+
+msgid "Battery capacity"
+msgstr "Akkukapazität"
+
+msgid "Reset IC's learned params."
+msgstr "IC-Lernwerte zurücks."
+
+msgid "Charge hint"
+msgstr "Ladehinw."
+
+msgid "Replaceable battery"
+msgstr "Wechselbarer Akku"
+
+msgid "Show splash"
+msgstr "Splash an"
+
+msgid "Random splash on boot"
+msgstr "Zufälliger Splash"
+
+msgid "Pick image to stop random."
+msgstr "Bild wählen stoppt Zufall."
+
+msgid "Select pict."
+msgstr "Bild wählen"
+
+msgid "Enable Daylight Savings"
+msgstr "Sommerzeit aktivieren"
+
+msgid "Reference Source:"
+msgstr "Referenzquelle:"
+
+msgid "Frequency correction:"
+msgstr "Frequenzkorrektur:"
+
+msgid "Enable CLKOUT"
+msgstr "CLKOUT aktiv"
+
+msgid "CAUTION: Ensure that all"
+msgstr "ACHTUNG: Sicherstellen,"
+
+msgid "devices attached to the"
+msgstr "dass alle Geräte an der"
+
+msgid "antenna connector can"
+msgstr "Antennenbuchse eine"
+
+msgid "accept a DC voltage!"
+msgstr "DC-Spannung tragen!"
+
+msgid "Enable DC bias voltage"
+msgstr "DC-Bias aktivieren"
+
+msgid "Disable external TCXO"
+msgstr "Externen TCXO aus"
+
+msgid "Limits RF TX Gain"
+msgstr "Begr. RF-TX-Gain"
+
+msgid "(This may affect"
+msgstr "(Betrifft ggf."
+
+msgid "all applications.)"
+msgstr "alle Anwendungen.)"
+
+msgid "TX Max Gain:"
+msgstr "TX Max-Gain:"
+
+msgid "Disable TX"
+msgstr "TX aus"
+
+msgid "Disable TX Amp"
+msgstr "TX-Amp aus"
+
+msgid "Disable touchscreen"
+msgstr "Touchscreen aus"
+
+msgid "Backlight off after:"
+msgstr "Hintergr.-Licht aus:"
+
+msgid "5 seconds"
+msgstr "5 Sek."
+
+msgid "15 seconds"
+msgstr "15 Sek."
+
+msgid "30 seconds"
+msgstr "30 Sek."
+
+msgid "1 minute"
+msgstr "1 Min."
+
+msgid "3 minutes"
+msgstr "3 Min."
+
+msgid "5 minutes"
+msgstr "5 Min."
+
+msgid "10 minutes"
+msgstr "10 Min."
+
+msgid "1 hour"
+msgstr "1 Std."
+
+msgid "Show clock with:"
+msgstr "Uhr zeigen mit:"
+
+msgid "time only"
+msgstr "nur Zeit"
+
+msgid "time and date"
+msgstr "Zeit/Datum"
+
+msgid "Back button in menu"
+msgstr "Zurück im Menü"
+
+msgid "Show/Hide Status Icons"
+msgstr "Status-Icons zeigen"
+
+msgid "Card Status:"
+msgstr "SD-Status:"
+
+msgid "Filesystem:"
+msgstr "Dateisys.:"
+
+msgid "More Info"
+msgstr "Mehr Info"
+
+msgid " May or may not work !!  "
+msgstr " Geht evtl. nicht !!  "
+
+msgid "enable high speed IO"
+msgstr "High-Speed-IO aktiv"
+
+msgid "TEST BUTTON (NO PMEM SAVE)"
+msgstr "TESTKNOPF (KEIN PMEM-SICH)"
+
+msgid "Options for working with"
+msgstr "Optionen für Arbeit mit"
+
+msgid "up/down converter hardware"
+msgstr "Up/Down-Konverter-HW"
+
+msgid "like a Ham It Up."
+msgstr "wie ein Ham It Up"
+
+msgid "Conversion frequency:"
+msgstr "Umsetz-Frequenz:"
+
+msgid "Show converter icon"
+msgstr "Konv.-Icon zeigen"
+
+msgid "Enable converter"
+msgstr "Konverter aktiv"
+
+msgid "Return"
+msgstr "Zurück"
+
+msgid "Freq Correct"
+msgstr "Freq-Korr."
+
+msgid "Frequency correction allows"
+msgstr "Frequenzkorrektur erlaubt"
+
+msgid "RX and TX frequencies to be"
+msgstr "RX- und TX-Frequenzen,"
+
+msgid "adjusted for all apps."
+msgstr "Für alle Apps gültig."
+
+msgid "RX Adjustment Frequency"
+msgstr "RX-Korrekturfrequenz"
+
+msgid "TX Adjustment Frequency"
+msgstr "TX-Korrekturfrequenz"
+
+msgid "Controls the volume of the"
+msgstr "Steuert Lautstärke des"
+
+msgid "tone when transmitting in"
+msgstr "Tons beim Senden in"
+
+msgid "Soundboard or Mic apps:"
+msgstr "Soundboard/Mic-Apps:"
+
+msgid "Controls whether apps should"
+msgstr "Steuert, ob Apps"
+
+msgid "beep on speaker & headphone"
+msgstr "bei Lautspr. & Kopfhörer"
+
+msgid "when a packet is received"
+msgstr "piepen bei Paketempfang"
+
+msgid "(not all apps support this):"
+msgstr "(nicht von allen Apps):"
+
+msgid "Beep on RX packets"
+msgstr "Piep bei RX-Paket"
+
+msgid "Sensitivity to dial rotation"
+msgstr "Empfindlichkeit der Drehung"
+
+msgid "position (x steps per 360):"
+msgstr "(x Schritte pro 360°):"
+
+msgid "Sensitivity:"
+msgstr "Empfindl.:"
+
+msgid "Rotation rate (default 1"
+msgstr "Drehrate (Standard 1"
+
+msgid "means no rate dependency):"
+msgstr "heißt keine Abhängigkeit):"
+
+msgid "Rate multiplier:"
+msgstr "Ratenfaktor:"
+
+msgid "Direction:"
+msgstr "Richtung:"
+
+msgid "1st"
+msgstr "1."
+
+msgid "2nd"
+msgstr "2."
+
+msgid "3rd"
+msgstr "3."
+
+msgid "4th"
+msgstr "4."
+
+msgid "REVERSE"
+msgstr "UMKEHR"
+
+msgid "Sun"
+msgstr "So"
+
+msgid "Mon"
+msgstr "Mo"
+
+msgid "Tue"
+msgstr "Di"
+
+msgid "Wed"
+msgstr "Mi"
+
+msgid "Thu"
+msgstr "Do"
+
+msgid "Fri"
+msgstr "Fr"
+
+msgid "Sat"
+msgstr "Sa"
+
+msgid "Mar"
+msgstr "Mär"
+
+msgid "May"
+msgstr "Mai"
+
+msgid "Oct"
+msgstr "Okt"
+
+msgid "Dec"
+msgstr "Dez"
+
+msgid "Adjusts response time when a"
+msgstr "Passt Reaktionszeit an, wenn"
+
+msgid "button is held down."
+msgstr "Taste gehalten wird."
+
+msgid "Repeat delay:"
+msgstr "Wdh.-Verzög.:"
+
+msgid "Repeat speed:"
+msgstr "Wdh.-Tempo:"
+
+msgid "Long press delay:"
+msgstr "Lang-Druck-Verz.:"
+
+msgid "Adjust the RTC clock date &"
+msgstr "Stellt RTC-Datum &"
+
+msgid "time. If clock resets after"
+msgstr "Zeit. Setzt sich Uhr nach"
+
+msgid "reboot, coin batt. is dead. "
+msgstr "Neustart zurück Batt. leer. "
+
+msgid "P.Mem Mgmt"
+msgstr "P.Mem-Verw"
+
+msgid "Save persistent memory on SD"
+msgstr "Sichert P.Mem auf SD"
+
+msgid "card. Needed when device has"
+msgstr "-Karte. Nötig wenn Gerät"
+
+msgid "dead/missing coin battery."
+msgstr "Knopfzelle fehlt/leer ist."
+
+msgid "Use SD card for P.Mem"
+msgstr "SD-Karte für P.Mem"
+
+msgid "Save P.Mem to SD card"
+msgstr "P.Mem auf SD sichern"
+
+msgid "DST adds 1 hour to RTC time."
+msgstr "DST addiert 1 Std. zur RTC."
+
+msgid "Load P.Mem from SD Card"
+msgstr "P.Mem von SD laden"
+
+msgid "Reset P.Mem to defaults"
+msgstr "P.Mem auf Standard"
+
+msgid "Select file to edit:"
+msgstr "Datei zum Bearb.:"
+
+msgid "Controls whether firmware"
+msgstr "Steuert, ob Firmware"
+
+msgid "will enter Config Mode"
+msgstr "in Konfig-Modus geht"
+
+msgid "after a boot failure."
+msgstr "nach Bootfehler."
+
+msgid "Config Mode enable"
+msgstr "Konfig-Modus aktiv"
+
+msgid "REBOOT TO APPLY SCREEN TYPE"
+msgstr "NEUSTART FÜR SCREEN-TYP"
+
+msgid "IPS Screen"
+msgstr "IPS-Screen"
+
+msgid "Set touchscreen sensitivity"
+msgstr "Touch-Empfindl. setzen"
+
+msgid "Or press auto detect button"
+msgstr "Oder Auto-Erkenn.-Taste"
+
+msgid "FOLLOW INSTRUCTIONS"
+msgstr "ANLEITUNG BEFOLGEN"
+
+msgid "REBOOT TO APPLY"
+msgstr "NEUSTART NÖTIG"
+
+msgid "Threshold:"
+msgstr "Schwelle:"
+
+msgid "DON'T TOUCH SCREEN"
+msgstr "NICHT BERÜHREN!"
+
+msgid "Auto Detect"
+msgstr "Autoerkenn."
+
+msgid "Menu Button Color Scheme"
+msgstr "Menü-Button-Farbschema"
+
+msgid "Red Level:"
+msgstr "Rot-Stufe:"
+
+msgid "Green Level:"
+msgstr "Grün-Stufe:"
+
+msgid "Blue Level:"
+msgstr "Blau-Stufe:"
+
+msgid "New Color"
+msgstr "Neu Farbe"
+
+msgid "Select a language."
+msgstr "Sprache wählen."
+
+msgid "Restart PP to fully apply!"
+msgstr "PP Neustart für Wirkung!"
+
+msgid "Humidity:"
+msgstr "Feuchte:"
+
+msgid "Pressure:"
+msgstr "Druck:"
+
+msgid "See on map"
+msgstr "Auf Karte"
+
+msgid "Not a valid splash image."
+msgstr "Kein gült. Splash-Bild."
+
+msgid "*RIGHT BUTTON UPDATES SPLASH*"
+msgstr "*RECHTE TASTE ÄNDERT SPLASH*"
+
+msgid "Not a valid screenshot."
+msgstr "Kein gültiger Screensh."
+
+msgid "Doorbell"
+msgstr "Klingel"
+
+msgid "High"
+msgstr "Hoch"
+
+msgid "Encrypted: "
+msgstr "Verschl.: "
+
+msgid "Manufacturer: "
+msgstr "Hersteller: "
+
+msgid "Serial: "
+msgstr "Serie: "
+
+msgid "       Save changes?"
+msgstr "       Speichern?"
+
+msgid "Read Error"
+msgstr "Lesefehler"
+
+msgid "Cannot open file:\n"
+msgstr "Datei-Fehler:\n"
+
+msgid "Lines:"
+msgstr "Zln.:"
+
+msgid "Failed to get line text."
+msgstr "Zeilentext-Fehler."
+
+msgid "Home"
+msgstr "Pos1"
+
+msgid "Touch targets to calibrate"
+msgstr "Berühre Ziele zum Kalib."
+
+msgid "(hold position using stylus)"
+msgstr "(Position mit Stift halten)"
+
+msgid "Touch targets to verify"
+msgstr "Berühre Ziele z. Prüfen"
+
+msgid "Apply new calibration?"
+msgstr "Neue Kalib. anwenden?"
+
+msgid "Calibration failed. Retry?"
+msgstr "Kalib. fehlg. Wiederholen?"
+
+msgid "Scanning..."
+msgstr "Scanne..."
+
+msgid "Transmitting..."
+msgstr "Sende..."
+
+msgid "Jamming..."
+msgstr "Störe..."
+
+msgid "Weather Station"
+msgstr "Wetterstation"
+
+msgid "Channel:"
+msgstr "Kanal:"
+
+msgid "Battery:"
+msgstr "Akku:"
+
+msgid "External"
+msgstr "Extern"
+
+msgid "\nMessage: "
+msgstr "\nText: "
+
+msgid "FAIL"
+msgstr "FEHL"
+
+msgid "\nRegistration: "
+msgstr "\nRegistr.: "
+
+msgid "Landplane"
+msgstr "Landflgz."
+
+msgid "Seaplane"
+msgstr "Seeflgz."
+
+msgid "Amphibian"
+msgstr "Amphibie"
+
+msgid "Helicopter"
+msgstr "Hubschr."
+
+msgid "Gyrocopter"
+msgstr "Tragschr."
+
+msgid "Tilt-wing aircraft"
+msgstr "Kipprotor-Flgz."
+
+msgid "Piston engine"
+msgstr "Kolbenmotor"
+
+msgid "Turboprop/Turboshaft engine"
+msgstr "Turboprop/-shaft-Mot."
+
+msgid "Jet engine"
+msgstr "Düsenmotor"
+
+msgid "Electric engine"
+msgstr "Elektromotor"
+
+msgid "Balloon"
+msgstr "Ballon"
+
+msgid "Glider / sailplane"
+msgstr "Segelflugzeug"
+
+msgid "Micro/ultralight aircraft"
+msgstr "Ultraleicht-Flugzeug"
+
+msgid "Micro/ultralight autogyro"
+msgstr "Ultraleicht-Tragschr."
+
+msgid "Micro/ultralight helicopter"
+msgstr "Ultraleicht-Hubschr."
+
+msgid "Powered parachute/paraplane"
+msgstr "Motorschirm/-gleiter"
+
+msgid "No icao24.db file"
+msgstr "Keine icao24.db"
+
+msgid "No airlines.db file"
+msgstr "Keine airlines.db"
+
+msgid "AC Details"
+msgstr "AC-Details"
+
+msgid "Registration:"
+msgstr "Registr.:"
+
+msgid "Manufacturer:"
+msgstr "Hersteller:"
+
+msgid "Number of engines:"
+msgstr "Anz. Triebwerke:"
+
+msgid "Engine type:"
+msgstr "Triebw.-Typ:"
+
+msgid "Operator:"
+msgstr "Betr.:"
+
+msgid "Callsign:"
+msgstr "Rufzch.:"
+
+msgid "Last seen:"
+msgstr "Zuletzt:"
+
+msgid "Country:"
+msgstr "Land:"
+
+msgid "Map filter:"
+msgstr "Map-Filter:"
+
+msgid "Even position frame:"
+msgstr "Gerade Pos.-Frame:"
+
+msgid "Odd position frame:"
+msgstr "Ungerade Pos.-Fr.:"
+
+msgid "A/C details"
+msgstr "A/C-Details"
+
+msgid "Only this"
+msgstr "Nur dies"
+
+msgid "Hit"
+msgstr "Tr."
+
+msgid "callsign"
+msgstr "Rufz."
+
+msgid "speed"
+msgstr "Tempo"
+
+msgid "Callsign"
+msgstr "Rufzch."
+
+msgid "Speed"
+msgstr "Tempo"
+
+msgid "Set from map"
+msgstr "Von Karte"
+
+msgid "Adult Toys"
+msgstr "Erw.-Toys"
+
+msgid "adult"
+msgstr "Erw."
+
+msgid "child"
+msgstr "Kind"
+
+msgid "Random Msg."
+msgstr "Zuf. Msg."
+
+msgid "Play Mode"
+msgstr "Play-Mod."
+
+msgid "Stop Mode"
+msgstr "Stop-Mod."
+
+msgid "The application is intended"
+msgstr "Die App ist gedacht"
+
+msgid "for controlling Love Spouse"
+msgstr "Steuerung v. Love Spouse"
+
+msgid "auxiliary tools/devices."
+msgstr "Zubehör/Geräte."
+
+msgid "It is only for use by adults."
+msgstr "Nur für Erwachsene gedacht."
+
+msgid "Are you an adult?"
+msgstr "Schon erwachsen?"
+
+msgid "To use the application, "
+msgstr "Zur Nutzung der App, "
+
+msgid "I assume full responsibility"
+msgstr "übernehme ich volle Verantw."
+
+msgid "for the \"I do not assume"
+msgstr "für \"Ich übernehme keine"
+
+msgid "responsibility\"."
+msgstr "Verantw.\"."
+
+msgid "(The developer)"
+msgstr "(Entwickler)"
+
+msgid "at anchor"
+msgstr "vor Anker"
+
+msgid "not under command"
+msgstr "nicht manövrierf."
+
+msgid "restricted maneuv"
+msgstr "eingeschr. manövr"
+
+msgid "constrained draught"
+msgstr "Tiefgang beschr."
+
+msgid "aground"
+msgstr "aufgel."
+
+msgid "fishing"
+msgstr "fischt"
+
+msgid "sailing"
+msgstr "segelt"
+
+msgid "undefined"
+msgstr "unbest."
+
+msgid "left >5 deg/30sec"
+msgstr "links >5°/30s"
+
+msgid "0 deg/min"
+msgstr "0°/min"
+
+msgid "right >5 deg/30sec"
+msgstr "rechts >5°/30s"
+
+msgid "not available"
+msgstr "n. verfügbar"
+
+msgid "invalid"
+msgstr "ungült."
+
+msgid "No mids.db file"
+msgstr "Keine mids.db"
+
+msgid "under way w/engine"
+msgstr "in Fahrt (Motor)"
+
+msgid "AIS Boats"
+msgstr "AIS-Boote"
+
+msgid "Antenna Length"
+msgstr "Antennenlänge"
+
+msgid "infinity+"
+msgstr "unendl.+"
+
+msgid "Ant. length"
+msgstr "Ant.-Länge"
+
+msgid "Frequency:"
+msgstr "Frequenz:"
+
+msgid "Metric:"
+msgstr "Metr.:"
+
+msgid "Half"
+msgstr "Halb"
+
+msgid "Quarter"
+msgstr "Viertel"
+
+msgid "Hidden:"
+msgstr "Verst.:"
+
+msgid "Yes "
+msgstr "Ja "
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "Highlight an app"
+msgstr "App auswählen"
+
+msgid "App list:"
+msgstr "Apps:"
+
+msgid "Set Autostart"
+msgstr "Autostart an"
+
+msgid "Del Autostart"
+msgstr "Autostart aus"
+
+msgid "Stations"
+msgstr "Station"
+
+msgid "Source"
+msgstr "Quelle"
+
+msgid "Manual GPS"
+msgstr "Manu. GPS"
+
+msgid "Info field:"
+msgstr "Info-Feld:"
+
+msgid "Use ?GPS? in the info"
+msgstr "?GPS? in Info nutzen"
+
+msgid "as a placeholder."
+msgstr "als Platzhalter."
+
+msgid "Choose your team!"
+msgstr "Wähle dein Team!"
+
+msgid "Place carrier (5)"
+msgstr "Träger setzen (5)"
+
+msgid "RX Ready"
+msgstr "Empf. OK"
+
+msgid "RED"
+msgstr "ROT"
+
+msgid "BLUE"
+msgstr "BLAU"
+
+msgid "RED TEAM"
+msgstr "ROT-TEAM"
+
+msgid "BLUE TEAM"
+msgstr "BLAU-TEAM"
+
+msgid "Enemy: "
+msgstr "Feind: "
+
+msgid "You: "
+msgstr "Du: "
+
+msgid "Invalid placement!"
+msgstr "Ungült. Platz!"
+
+msgid "Your turn! Fire!"
+msgstr "Dein Zug! Feuer!"
+
+msgid "Waiting for Red..."
+msgstr "Warte auf Rot..."
+
+msgid "MISS:"
+msgstr "FEHL:"
+
+msgid "Waiting for response"
+msgstr "Warte auf Antwort"
+
+msgid "Red ready! Waiting..."
+msgstr "Rot bereit! Warte..."
+
+msgid "Hit! Fire again!"
+msgstr "Treffer! Weiter!"
+
+msgid "Miss! Enemy turn"
+msgstr "Fehl! Feind dran"
+
+msgid "Ship sunk! Fire!"
+msgstr "Schiff versenkt!"
+
+msgid " TEAM WINS!"
+msgstr " SIEGT!"
+
+msgid "Already fired!"
+msgstr "Schon gewählt!"
+
+msgid "Firing..."
+msgstr "Feuer..."
+
+msgid "Naval Combat Game"
+msgstr "Marine-Kampfspiel"
+
+msgid "RADIO SETUP"
+msgstr "RADIO-SETUP"
+
+msgid "Sound On"
+msgstr "Ton an"
+
+msgid "SELECT TEAM"
+msgstr "TEAM WÄHLEN"
+
+msgid "RED\nTEAM"
+msgstr "ROT\nTEAM"
+
+msgid "BLUE\nTEAM"
+msgstr "BLAU\nTEAM"
+
+msgid "Rotate"
+msgstr "Drehen"
+
+msgid "Menu"
+msgstr "Menü"
+
+msgid "Flashing"
+msgstr "Blinkend"
+
+msgid "City code:"
+msgstr "Ortscode:"
+
+msgid "Subfamily:"
+msgstr "Unterfam.:"
+
+msgid "Receiver ID:"
+msgstr "Empf.-ID:"
+
+msgid "-- RULES --"
+msgstr "-REGELN-"
+
+msgid "Get close to 21"
+msgstr "Nahe an 21"
+
+msgid "without going over"
+msgstr "ohne zu überschrt."
+
+msgid "Dealer hits on 16"
+msgstr "Geber zieht ab 16"
+
+msgid "Dealer stays on 17"
+msgstr "Geber hält bei 17"
+
+msgid "Blackjack pays 1:1"
+msgstr "BJ zahlt 1:1"
+
+msgid "-- CONTROLS --"
+msgstr "-STEUERUNG-"
+
+msgid "SELECT: Start/Hit"
+msgstr "AUSW.:Start/Karte"
+
+msgid "LEFT: Stats"
+msgstr "LINKS:Stats"
+
+msgid "RIGHT: Exit/Stay"
+msgstr "RECHTS:Ende/Halt"
+
+msgid "High Score: $"
+msgstr "Bestwert: $"
+
+msgid "* PRESS SELECT *"
+msgstr "*SELECT DRÜCKEN*"
+
+msgid "STATISTICS"
+msgstr "STATISTIK"
+
+msgid "Wins:"
+msgstr "Sg.:"
+
+msgid "Losses:"
+msgstr "Verl.:"
+
+msgid "Win %:"
+msgstr "Sg. %:"
+
+msgid "High Score:"
+msgstr "Bestwert:"
+
+msgid "Cash:"
+msgstr "Geld:"
+
+msgid "SELECT: Back"
+msgstr "AUSW.:Zurück"
+
+msgid "PLACE BET"
+msgstr "EINSATZ"
+
+msgid "Cash: $"
+msgstr "Geld: $"
+
+msgid "ENCODER: +/- $10"
+msgstr "ENCODER: +/-$10"
+
+msgid "SELECT: Deal"
+msgstr "SELECT:Geben"
+
+msgid "Bet: $"
+msgstr "Ei.: $"
+
+msgid "Dealer:"
+msgstr "Geber:"
+
+msgid "You:"
+msgstr "Du:"
+
+msgid "SELECT: Hit"
+msgstr "AUSW.:Karte"
+
+msgid "RIGHT: Stay"
+msgstr "RECHTS:Halt"
+
+msgid "BUST! You Lose"
+msgstr "PLEITE! Verl."
+
+msgid "Dealer Bust! Win!"
+msgstr "Geber pleite! Du!"
+
+msgid "You Win!"
+msgstr "Sieg!"
+
+msgid "You Lose"
+msgstr "Verloren"
+
+msgid "Push (Tie)"
+msgstr "Unentsch."
+
+msgid "Next: $"
+msgstr "N.: $"
+
+msgid "SELECT: Deal  ENC: +/-"
+msgstr "SELECT:Geben ENC:+/-"
+
+msgid "Based on work of:"
+msgstr "Basierend auf:"
+
+msgid "Rnd device"
+msgstr "Zuf. Gerät"
+
+msgid "Sound: ON"
+msgstr "Ton: AN"
+
+msgid "Sound: OFF"
+msgstr "Ton: AUS"
+
+msgid "Score: "
+msgstr "Pkt.: "
+
+msgid "Lives: "
+msgstr "Leben: "
+
+msgid "ROTARY: MOVE PADDLE"
+msgstr "ENCODER: SCHLÄGER"
+
+msgid "SELECT: START/LAUNCH"
+msgstr "SELECT: START"
+
+msgid "Press UP/DOWN for Volume"
+msgstr "AUF/AB für Lautst."
+
+msgid "SCORE: "
+msgstr "PKT.: "
+
+msgid "PRESS SELECT"
+msgstr "DRÜCK SELECT"
+
+msgid "Calculator"
+msgstr "Rechner"
+
+msgid "MENU"
+msgstr "MENÜ"
+
+msgid "Cannot read C16 data.\n"
+msgstr "C16-Daten-Fehler.\n"
+
+msgid "Check file format/perms.\n"
+msgstr "Format/Rechte prüfen.\n"
+
+msgid "No files found!"
+msgstr "Keine Dateien!"
+
+msgid "Cannot open file.\nInitial check failed."
+msgstr "Datei nicht offenb.\nErstprüfung fehlg."
+
+msgid "Cannot read file data."
+msgstr "Datei-Daten-Fehler."
+
+msgid "File error:\n"
+msgstr "Datei-Fehl:\n"
+
+msgid "Cannot open file.\n"
+msgstr "Öffnen fehlg.\n"
+
+msgid "Initial file check failed.\n"
+msgstr "Erstprüfung fehlg.\n"
+
+msgid "Path: "
+msgstr "Pfad: "
+
+msgid "Error: "
+msgstr "Fehl.: "
+
+msgid "Read error during playback"
+msgstr "Lesefehler bei Wiederg."
+
+msgid "Empty directory!"
+msgstr "Ordner leer!"
+
+msgid "Detector"
+msgstr "Detektor"
+
+msgid "RANGE SCAN..."
+msgstr "BER.SCAN..."
+
+msgid "Invalid file"
+msgstr "Ungült.Datei"
+
+msgid "AUTO SCAN"
+msgstr "AUTO-SCAN"
+
+msgid "Mode: EASY"
+msgstr "Mod: EASY"
+
+msgid "Mode: HARD"
+msgstr "Mod: HARD"
+
+msgid "SELECT: Jump/Start"
+msgstr "AUSW.:Sprung/Start"
+
+msgid "DOWN: Duck"
+msgstr "AB: Ducken"
+
+msgid "Avoid obstacles!"
+msgstr "Hindern. meiden!"
+
+msgid "SELECT TO RETRY"
+msgstr "SELECT=NEUSTART"
+
+msgid "NEW HIGH SCORE!"
+msgstr "NEUER BESTWERT!"
+
+msgid "** PRESS SELECT TO START **"
+msgstr "** SELECT=START **"
+
+msgid "Health: "
+msgstr "Leben: "
+
+msgid "User Location"
+msgstr "Nutzerort"
+
+msgid "Real"
+msgstr "Echt"
+
+msgid "Source:"
+msgstr "Quelle:"
+
+msgid "Slideshow"
+msgstr "Diashow"
+
+msgid "Set pos."
+msgstr "Pos. OK"
+
+msgid "Manual (Editor)"
+msgstr "Manu. (Editor)"
+
+msgid "Resend every"
+msgstr "Wdh. alle"
+
+msgid "Send on change"
+msgstr "Bei Änd. send."
+
+msgid "Found I2C devices:"
+msgstr "I2C-Geräte gef.:"
+
+msgid "No I2C devs found."
+msgstr "Keine I2C-Geräte."
+
+msgid "Found ext module."
+msgstr "Ext. Modul gef."
+
+msgid "Connect a compatible module..."
+msgstr "Kompat. Modul verbinden..."
+
+msgid "Bad capcode"
+msgstr "Ungült.Code"
+
+msgid "Bad message"
+msgstr "Ungült.Msg."
+
+msgid "Invalid"
+msgstr "Ungült."
+
+msgid "Short addr"
+msgstr "Kurzadr."
+
+msgid "Operator msg"
+msgstr "Betr.-Msg."
+
+msgid "Network addr"
+msgstr "Netz-Adr."
+
+msgid "Info service"
+msgstr "Info-Dienst"
+
+msgid "Reserved"
+msgstr "Reserv."
+
+msgid "Long addr"
+msgstr "Lang-Adr."
+
+msgid "CountryCode"
+msgstr "Ländercode"
+
+msgid "Message:"
+msgstr "Nachr.:"
+
+msgid "Alphanumeric "
+msgstr "Alphanum. "
+
+msgid "Numeric      "
+msgstr "Numerisch "
+
+msgid "Short/tone   "
+msgstr "Kurz/Ton   "
+
+msgid "Short numeric"
+msgstr "Kurz numer."
+
+msgid "Set message"
+msgstr "Nachricht"
+
+msgid "Set params"
+msgstr "Parameter"
+
+msgid "FLEX Params"
+msgstr "FLEX Param."
+
+msgid "File: err, bad file"
+msgstr "Datei: Fehl., schl."
+
+msgid "File: err, not supp. proto"
+msgstr "Datei: Fehl., Proto n.unt."
+
+msgid "File: err, not supp. preset"
+msgstr "Datei: Fehl., Preset n.unt."
+
+msgid "File: err, too long"
+msgstr "Datei: z.lang"
+
+msgid "Select slot"
+msgstr "Slot wählen"
+
+msgid "Font Viewer"
+msgstr "Schriften"
+
+msgid "Fox hunt"
+msgstr "Fuchsjagd"
+
+msgid "SCANNING"
+msgstr "SCANNEN"
+
+msgid "CHECKING"
+msgstr "PRÜFEN"
+
+msgid "FREQ FOUND"
+msgstr "FREQ GEF."
+
+msgid "SCANNING FOR FREQS"
+msgstr "SUCHE NACH FREQS"
+
+msgid "Waiting for FPV FREQ"
+msgstr "Warte auf FPV-FREQ"
+
+msgid "Distance"
+msgstr "Entfern."
+
+msgid "Bearing"
+msgstr "Peilung"
+
+msgid "reply"
+msgstr "Antw."
+
+msgid "Searching"
+msgstr "Suchend"
+
+msgid "Heard, no decode"
+msgstr "Gehört, k.Decode"
+
+msgid "Syncing"
+msgstr "Sync..."
+
+msgid "Press SELECT"
+msgstr "Drück SELECT"
+
+msgid "YOU WON!"
+msgstr "SIEG!"
+
+msgid "Hard Reset"
+msgstr "Hart-Reset"
+
+msgid "Settings file:"
+msgstr "Einst.-Datei:"
+
+msgid "P.mem reset"
+msgstr "P.mem Reset"
+
+msgid "Please wait..."
+msgstr "Bitte warten.."
+
+msgid "Jam freq too much."
+msgstr "Zu viele Freqs."
+
+msgid "PAUSED"
+msgstr "PAUSE"
+
+msgid "Nothing to save"
+msgstr "Nichts z. Sich."
+
+msgid "Create fail."
+msgstr "Erst. fehlg."
+
+msgid "Saved: "
+msgstr "Gesp.: "
+
+msgid "Clean all?\n"
+msgstr "Alles weg?\n"
+
+msgid "Warning"
+msgstr "Warnung"
+
+msgid "Press RESET button\nto stop.\n\n"
+msgstr "RESET drücken\nzum Stopp.\n\n"
+
+msgid "Are you sure?"
+msgstr "Sicher?"
+
+msgid "Add freq or load list"
+msgstr "Freq/Liste laden"
+
+msgid "Secs."
+msgstr "Sek."
+
+msgid "CW sweep"
+msgstr "CW-Sweep"
+
+msgid "Sawtooth"
+msgstr "Sägezahn"
+
+msgid "Triangle"
+msgstr "Dreieck"
+
+msgid "Jammer"
+msgstr "Störer"
+
+msgid "No range enabled."
+msgstr "Kein Ber. aktiv."
+
+msgid "Jammer TX"
+msgstr "Störer TX"
+
+msgid "Range 1"
+msgstr "Ber. 1"
+
+msgid "Range 2"
+msgstr "Ber. 2"
+
+msgid "Range 3"
+msgstr "Ber. 3"
+
+msgid "Sleep:"
+msgstr "Pause:"
+
+msgid "Enable range"
+msgstr "Ber. aktiv"
+
+msgid "Load range"
+msgstr "Ber. laden"
+
+msgid "Center"
+msgstr "Mitte"
+
+msgid "Serial:"
+msgstr "Serie:"
+
+msgid "Counter:"
+msgstr "Zähler:"
+
+msgid "Button:"
+msgstr "Taste:"
+
+msgid "Keyfob"
+msgstr "Funkschl."
+
+msgid "Command:"
+msgstr "Befehl:"
+
+msgid "Checksum is fixed just"
+msgstr "Prüfsumme ist fix, nur"
+
+msgid "before transmission."
+msgstr "kurz vor dem Senden."
+
+msgid "Unlock"
+msgstr "Entsp."
+
+msgid "Panic"
+msgstr "Alarm"
+
+msgid "Transmitting"
+msgstr "Sendend"
+
+msgid "Connected"
+msgstr "Verbunden"
+
+msgid "Disconnected"
+msgstr "Getrennt"
+
+msgid "Level"
+msgstr "Pegel"
+
+msgid "audio off"
+msgstr "Audio aus"
+
+msgid "audio on"
+msgstr "Audio an"
+
+msgid "Set nickname:"
+msgstr "Nickname:"
+
+msgid "Set team:"
+msgstr "Team:"
+
+msgid "Broadcast nickname:"
+msgstr "Nickname senden:"
+
+msgid "Gameover:"
+msgstr "GameOver:"
+
+msgid "Set nickname"
+msgstr "Nickname"
+
+msgid "Set team"
+msgstr "Team"
+
+msgid "Game over"
+msgstr "GameOver"
+
+msgid "Set vest"
+msgstr "Weste"
+
+msgid "All ch."
+msgstr "Alle K."
+
+msgid "Heartbeat"
+msgstr "Herzschl."
+
+msgid "Room:"
+msgstr "Raum:"
+
+msgid "Temperature"
+msgstr "Temp."
+
+msgid "Emergency"
+msgstr "Notfall"
+
+msgid "Radio Check"
+msgstr "Funkcheck"
+
+msgid "Call Alert"
+msgstr "Anrufalarm"
+
+msgid "Rem Monitor"
+msgstr "Fernüberw."
+
+msgid "Message"
+msgstr "Nachr."
+
+msgid "Metronome"
+msgstr "Metronom"
+
+msgid "Input BPM"
+msgstr "BPM Eing."
+
+msgid "Apply"
+msgstr "Anw."
+
+msgid "Accent Beep Tune:"
+msgstr "Akzent-Ton:"
+
+msgid "Unaccent Beep Tune:"
+msgstr "Unakzent-Ton:"
+
+msgid "Beep Flash Duration:"
+msgstr "Blitz-Dauer:"
+
+msgid "Tap Tempo"
+msgstr "Tipptempo"
+
+msgid "Morse Practice ready\n"
+msgstr "Morse Übung bereit\n"
+
+msgid "Morse Practice"
+msgstr "Morse Übung"
+
+msgid "Tone:"
+msgstr "Ton:"
+
+msgid "Tone must be between 100 and 9999 Hz"
+msgstr "Ton muss 100-9999 Hz sein"
+
+msgid "Invalid input"
+msgstr "Ungült. Eing."
+
+msgid "Please enter digits only"
+msgstr "Nur Ziffern eingeben"
+
+msgid "Message too long,\nmust be < 256 symbols."
+msgstr "Nachricht zu lang,\nmax. 256 Zeichen."
+
+msgid "TX will last"
+msgstr "TX dauert"
+
+msgid "Foxhunt:"
+msgstr "Fuchsj.:"
+
+msgid "Off"
+msgstr "Aus"
+
+msgid "5 sec"
+msgstr "5 Sek"
+
+msgid "10 sec"
+msgstr "10 Sek"
+
+msgid "30 sec"
+msgstr "30 Sek"
+
+msgid "1 min"
+msgstr "1 Min"
+
+msgid "3 min"
+msgstr "3 Min"
+
+msgid "5 min"
+msgstr "5 Min"
+
+msgid "call sign?"
+msgstr "Rufz.?"
+
+msgid "Manual trans."
+msgstr "Manu. Sendung"
+
+msgid "Call sign"
+msgstr "Rufzch."
+
+msgid "Wait time: "
+msgstr "Wartezeit: "
+
+msgid "Last seq:"
+msgstr "Lt.Seq:"
+
+msgid "Sent Message:"
+msgstr "Gesendet:"
+
+msgid "Synced."
+msgstr "Sync."
+
+msgid "Image arriving."
+msgstr "Bild kommt."
+
+msgid "Waiting for signal."
+msgstr "Warte auf Signal."
+
+msgid "Error: no payload to tx !!"
+msgstr "Fehler: kein Payload!!"
+
+msgid "SampleRate:"
+msgstr "Abtastrate:"
+
+msgid "SymbolRate:"
+msgstr "Symbolrate:"
+
+msgid "PauseSymbol:"
+msgstr "Pausensym.:"
+
+msgid "Primary Step"
+msgstr "Primärschr."
+
+msgid "Secondary Step"
+msgstr "Sekundärschr."
+
+msgid "Start Position:"
+msgstr "Startpos.:"
+
+msgid "Stop Position:"
+msgstr "Stopppos.:"
+
+msgid "Encoder Type:"
+msgstr "Encoder-Typ:"
+
+msgid "Input Start Pos"
+msgstr "Startpos. eing."
+
+msgid "Input Stop Pos"
+msgstr "Stopppos.eing."
+
+msgid "PlaylistEdit"
+msgstr "Playlist-Ed."
+
+msgid "Highlight an entry"
+msgstr "Eintrag wählen"
+
+msgid "No playlist file loaded"
+msgstr "Keine Playlist geladen"
+
+msgid "List is empty"
+msgstr "Liste leer"
+
+msgid "Select a file\n or press back to cancel"
+msgstr "Datei wählen\n oder zurück = Abbr."
+
+msgid "Delay(ms):"
+msgstr "Verz.(ms):"
+
+msgid "empty"
+msgstr "leer"
+
+msgid "Input Delay"
+msgstr "Verz. eing."
+
+msgid "PPL file:"
+msgstr "PPL-Dat.:"
+
+msgid "New"
+msgstr "Neu"
+
+msgid "Open a PPL file"
+msgstr "PPL-Datei öffn."
+
+msgid "Bad address"
+msgstr "Ungült.Adr."
+
+msgid "Address must be less\nthan 2097152."
+msgstr "Adr. muss kleiner\nals 2097152 sein"
+
+msgid "Address only"
+msgstr "Nur Adresse"
+
+msgid "Numeric only"
+msgstr "Nur Numerik"
+
+msgid "Alphanumeric"
+msgstr "Alphanum."
+
+msgid "Address:"
+msgstr "Adresse:"
+
+msgid "Function:"
+msgstr "Funktion:"
+
+msgid "Polarity:"
+msgstr "Polar.:"
+
+msgid "Rand Pwd"
+msgstr "Zuf. Pwd"
+
+msgid "Sure?\n"
+msgstr "OK?\n"
+
+msgid "this will save all generated\n"
+msgstr "speichert alle erzeugten\n"
+
+msgid "password to sdcard\n"
+msgstr "Passwörter auf SD\n"
+
+msgid "in plain text\n"
+msgstr "im Klartext\n"
+
+msgid "those which generated before\n"
+msgstr "die vorher erzeugten\n"
+
+msgid "you check me, will lost"
+msgstr "prüfst du, gehen weg"
+
+msgid "wait seeds buffer full"
+msgstr "warte Seed-Puffer voll"
+
+msgid "then press generate"
+msgstr "dann Erz. drücken"
+
+msgid "generate failed,"
+msgstr "Erzeugen fehlg.,"
+
+msgid "select at least 1 type"
+msgstr "wähle min. 1 Typ"
+
+msgid "method:"
+msgstr "Art:"
+
+msgid "Show seed"
+msgstr "Zeig Seed"
+
+msgid "Auto send"
+msgstr "Auto Snd."
+
+msgid "Send pwd"
+msgstr "Snd. Pwd"
+
+msgid "Generate"
+msgstr "Erzeugen"
+
+msgid "Document"
+msgstr "Dokument"
+
+msgid "TP: Yes"
+msgstr "TP: Ja"
+
+msgid "TP: No "
+msgstr "TP: Ne "
+
+msgid "Radio Text:"
+msgstr "Radiotext:"
+
+msgid "Remote"
+msgstr "Fernbed."
+
+msgid "Delete?"
+msgstr "Lösch.?"
+
+msgid "    Delete this button?"
+msgstr "    Taste löschen?"
+
+msgid "<EMPTY>"
+msgstr "<LEER>"
+
+msgid "Can't open file:\n"
+msgstr "Öffnen n.mögl.:\n"
+
+msgid "<Unnamed Remote>"
+msgstr "<Unbenannt>"
+
+msgid "Couldn't make new remote file."
+msgstr "Neue Remote-Datei fehlg."
+
+msgid "Save failed for:\n"
+msgstr "Fehlg. für:\n"
+
+msgid " already exists"
+msgstr " gibt es schon"
+
+msgid "Bad capture file."
+msgstr "Ungült. Aufn.-Dat"
+
+msgid "Edit Button"
+msgstr "Taste änd."
+
+msgid "FG Color:"
+msgstr "FG-Farbe:"
+
+msgid "BG Color:"
+msgstr "BG-Farbe:"
+
+msgid "Button preview"
+msgstr "Tastenvorsch."
+
+msgid "Scanner"
+msgstr "Scanner"
+
+msgid "END freq\nis lower than START"
+msgstr "END Freq\nist < als START"
+
+msgid "SEARCHING..."
+msgstr "SUCHE..."
+
+msgid "SRCH START"
+msgstr "SUCH START"
+
+msgid "SEARCH END"
+msgstr "SUCHE END"
+
+msgid "ADD FQ"
+msgstr "+ FQ"
+
+msgid "DEL FQ"
+msgstr "- FQ"
+
+msgid "Wipe SD card"
+msgstr "SD löschen"
+
+msgid "Warning !"
+msgstr "Warnung !"
+
+msgid "Wipe FAT of SD card?"
+msgstr "FAT der SD löschen?"
+
+msgid "Wipe SD Card"
+msgstr "SD löschen"
+
+msgid "Working..."
+msgstr "Arbeite..."
+
+msgid "Invalid rolling/fixed code"
+msgstr "Ungült. Roll./Fix-Code"
+
+msgid "Fixed:"
+msgstr "Fix:"
+
+msgid "Rolling:"
+msgstr "Rollend:"
+
+msgid "Required WAV files found"
+msgstr "Nötige WAVs gefunden"
+
+msgid "Missing required WAV files"
+msgstr "Nötige WAVs fehlen"
+
+msgid "Signal gen"
+msgstr "Sig.-Gen."
+
+msgid "Stop after"
+msgstr "Stopp nach"
+
+msgid "Saw down"
+msgstr "Säge ab"
+
+msgid "Pseudo Noise"
+msgstr "Pseudo-Rsch."
+
+msgid "Shape:"
+msgstr "Form:"
+
+msgid "MODE: SINGLE"
+msgstr "MOD: EINZEL"
+
+msgid "Target"
+msgstr "Ziel"
+
+msgid "RECORDING!"
+msgstr "AUFNAHME!"
+
+msgid "HUNTING..."
+msgstr "SUCHE..."
+
+msgid "IDLE"
+msgstr "RUHE"
+
+msgid "Hang-Time (ms):"
+msgstr "Haltezeit (ms):"
+
+msgid "Restart HUNT after change"
+msgstr "Neustart SUCHE n. Änd."
+
+msgid "Dwell Time (ms):"
+msgstr "Verweildz.(ms):"
+
+msgid "Energy Threshold:"
+msgstr "Energieschwelle:"
+
+msgid "USE THE D-PAD TO MOVE"
+msgstr "D-PAD ZUM BEWEGEN"
+
+msgid "EAT THE RED SQUARES TO GROW"
+msgstr "ROTE QUADRATE ESSEN=WACHSEN"
+
+msgid "DON'T HIT THE WALLS OR SELF"
+msgstr "WAND/SELBST NICHT TREFFEN"
+
+msgid "PRESS SELECT TO RESTART"
+msgstr "SELECT F. NEUSTART"
+
+msgid "Empty directory !"
+msgstr "Ordner leer !"
+
+msgid " ROTARY: MOVE SHIP"
+msgstr " ENC.: SCHIFF BEW."
+
+msgid " SELECT: FIRE"
+msgstr " SEL.: FEUER"
+
+msgid " DEFEND EARTH!"
+msgstr " ERDE RETTEN!"
+
+msgid "TOP ROW = 30 PTS"
+msgstr "OBEN = 30 PTS"
+
+msgid "MID ROW = 20 PTS"
+msgstr "MITTE = 20 PTS"
+
+msgid "BOT ROW = 10 PTS"
+msgstr "UNTEN = 10 PTS"
+
+msgid "HIGH SCORE:"
+msgstr "BESTWERT:"
+
+msgid "Image"
+msgstr "Bild"
+
+msgid "Load Image ..."
+msgstr "Bild laden ..."
+
+msgid "Spectrum"
+msgstr "Spektrum"
+
+msgid "Avg count"
+msgstr "Avg-Anz."
+
+msgid "Display line"
+msgstr "Anzeigelinie"
+
+msgid "Spectrum Analyzer"
+msgstr "Spektrumanalyse"
+
+msgid "Average"
+msgstr "Mittel"
+
+msgid "Neg peak"
+msgstr "Neg.Peak"
+
+msgid "Upper sideband"
+msgstr "Oberes SB"
+
+msgid "Both sidebands"
+msgstr "Beide SB"
+
+msgid "Max hold"
+msgstr "Max halt"
+
+msgid "Min hold"
+msgstr "Min halt"
+
+msgid "Blank"
+msgstr "Leer"
+
+msgid "Ref level"
+msgstr "Ref-Pegel"
+
+msgid "Scale"
+msgstr "Skala"
+
+msgid "Ref offset"
+msgstr "Ref-Offset"
+
+msgid "Start RX"
+msgstr "RX Start"
+
+msgid "Stop RX"
+msgstr "RX Stop"
+
+msgid "Calibrating..."
+msgstr "Kalibriere..."
+
+msgid "Stopwatch"
+msgstr "Stoppuhr"
+
+msgid "EXIT"
+msgstr "ENDE"
+
+msgid "UNLOCK"
+msgstr "ENTSP."
+
+msgid "PANIC"
+msgstr "ALARM"
+
+msgid "Encrypted"
+msgstr "Verschl."
+
+msgid "Time Sink"
+msgstr "Zeitsenke"
+
+msgid "Saved"
+msgstr "Gesp."
+
+msgid "Packet saved to:\n"
+msgstr "Paket gesp. als:\n"
+
+msgid "Failed to save\npacket"
+msgstr "Sichern\nfehlg."
+
+msgid "Temperature:"
+msgstr "Temperatur:"
+
+msgid "Count:"
+msgstr "Zähl.:"
+
+msgid " (no temp)"
+msgstr " (k.Temp)"
+
+msgid "Unknown signal type"
+msgstr "Unbek. Signaltyp"
+
+msgid "STOP TX"
+msgstr "TX STOP"
+
+msgid "START TX"
+msgstr "TX START"
+
+msgid "Transmission complete"
+msgstr "Übertragung fertig"
+
+msgid "Type not TX-supported"
+msgstr "Typ n. TX-fähig"
+
+msgid "Error reading file"
+msgstr "Fehler beim Lesen"
+
+msgid "Error opening file"
+msgstr "Fehler beim Öffnen"
+
+msgid "Error saving file"
+msgstr "Fehler beim Sich."
+
+msgid "Note Frequency:"
+msgstr "Notenfrequenz:"
+
+msgid "Note Octave Shift:"
+msgstr "Okt.-Verschieb.:"
+
+msgid "Pitch Fork"
+msgstr "Stimmgabel"
+
+msgid "Stopped."
+msgstr "Stopp."
+
+msgid "Custom"
+msgstr "Eigene"
+
+msgid "Short Alert"
+msgstr "Kurzalarm"
+
+msgid "Long Alert"
+msgstr "Langalarm"
+
+msgid "Tones"
+msgstr "Töne"
+
+msgid "Running"
+msgstr "Läuft"
+
+msgid "Idle"
+msgstr "Ruhe"
+
+msgid "VOR Band:"
+msgstr "VOR-Band:"
+
+msgid "Course (OBS):"
+msgstr "Kurs (OBS):"
+
+msgid "Rec. Radial:"
+msgstr "Emp. Radial:"
+
+msgid "Calibration:"
+msgstr "Kalibrier.:"
+
+msgid "Pending"
+msgstr "Ausst."
+
+msgid "Course Deviation Indicator"
+msgstr "Kursabweich.-Anzeige"
+
+msgid "Lab use: set any freq &"
+msgstr "Laborgebr.: Freq frei &"
+
+msgid "TX into a dummy load."
+msgstr "TX auf Dummy-Last."
+
+msgid "CW identifier"
+msgstr "CW-Kennung"
+
+msgid "No profile file loaded"
+msgstr "Kein Profil geladen"
+
+msgid "write failed"
+msgstr "Sich. fehlg."
+
+msgid "Saved profile\n"
+msgstr "Profil gesp.\n"
+
+msgid "create file err"
+msgstr "Erst.-Fehler"
+
+msgid "Color Picker"
+msgstr "Farbwahl"
+
+msgid "Blue"
+msgstr "Blau"
+
+msgid "WAV Viewer"
+msgstr "WAV-Anz."
+
+msgid "WAV viewer"
+msgstr "WAV-Anz."
+
+msgid "Title:"
+msgstr "Titel:"
+
+msgid "Duration:"
+msgstr "Dauer:"
+
+msgid "Gas detector"
+msgstr "Gasmelder"
+
+msgid "Breaker (electricity)"
+msgstr "Schalter (Strom)"
+
+msgid "Valve (gas/water)"
+msgstr "Ventil (Gas/H2O)"
+
+msgid "Customer unit (display)"
+msgstr "Kundeneinheit (Anz.)"
+
+msgid "Waste water"
+msgstr "Abwasser"
+
+msgid "Garbage"
+msgstr "Müll"
+
+msgid "Radio converter"
+msgstr "Funk-Konverter"
+
+msgid "Heat (volumetric)"
+msgstr "Wärme (Volumen)"
+
+msgid "Heat (compact)"
+msgstr "Wärme(kompakt)"
+
+msgid "Last Err: None"
+msgstr "Kein Fehler"
+
+msgid "Last Err: CRC Fail"
+msgstr "Letzt.Fehl: CRC"
+
+msgid "Enc: Unknown"
+msgstr "Enc: Unbek."
+
+msgid "Enc: None"
+msgstr "Enc: Kein"
+
+msgid "Last err: no packet yet"
+msgstr "Letzt.Fehl: k.Paket"
+
+msgid "Oil"
+msgstr "Öl"
+
+msgid "Electricity"
+msgstr "Strom"
+
+msgid "Heat (out)"
+msgstr "Wärme(aus)"
+
+msgid "Steam"
+msgstr "Dampf"
+
+msgid "Hot water"
+msgstr "Warmwss."
+
+msgid "Heat cost allocator"
+msgstr "Wärmekostenverteil."
+
+msgid "Compressed air"
+msgstr "Druckluft"
+
+msgid "Cooling (out)"
+msgstr "Kühlung(aus)"
+
+msgid "Cooling (in)"
+msgstr "Kühlung(ein)"
+
+msgid "Heat (in)"
+msgstr "Wärme-E."
+
+msgid "Heat/cooling"
+msgstr "Wärme/Kühl."
+
+msgid "Bus/system"
+msgstr "Bus/System"
+
+msgid "Unknown medium"
+msgstr "Unbek. Medium"
+
+msgid "Cold water"
+msgstr "Kaltwasser"
+
+msgid "Dual water"
+msgstr "Dual-Wss."
+
+msgid "A/D converter"
+msgstr "A/D-Wandler"
+
+msgid "Smoke detector"
+msgstr "Rauchmelder"
+
+msgid "Room sensor"
+msgstr "Raumsensor"
+
+msgid "disk error"
+msgstr "SD-Fehler"
+
+msgid "insanity detected"
+msgstr "Unsinn erkannt"
+
+msgid "SD card not ready"
+msgstr "SD n. bereit"
+
+msgid "no path"
+msgstr "k. Pfad"
+
+msgid "invalid name"
+msgstr "Ungült. Name"
+
+msgid "denied"
+msgstr "abgel."
+
+msgid "exists"
+msgstr "vorh."
+
+msgid "invalid object"
+msgstr "Ungült. Objekt"
+
+msgid "write protected"
+msgstr "schreibgesch."
+
+msgid "invalid drive"
+msgstr "Ungült.Laufw."
+
+msgid "not enabled"
+msgstr "n. aktiv"
+
+msgid "no filesystem"
+msgstr "k. Dateisys."
+
+msgid "not enough core"
+msgstr "zu wenig RAM"
+
+msgid "too many open files"
+msgstr "zu viele off. Dat."
+
+msgid "invalid parameter"
+msgstr "Ungült. Param."
+
+msgid "end of file"
+msgstr "Dateiende"
+
+msgid "disk full"
+msgstr "SD voll"
+
+msgid "bad seek"
+msgstr "Suchfehl"
+
+msgid "unexpected"
+msgstr "unerwartet"
+
+msgid "unknown"
+msgstr "unbek."
+
+msgid "Unknown"
+msgstr "Unbek."
+
+msgid "None"
+msgstr "Kein"
+
+msgid "Can't load BMP"
+msgstr "BMP n. ladbar"
+
+msgid "Empty Category"
+msgstr "Kategorie leer"
+
+msgid "Map view"
+msgstr "Karte"
+
+msgid "QR code"
+msgstr "QR-Code"
+
+msgid "Text entry"
+msgstr "Text eing."
+
+msgid "Unable to download app."
+msgstr "App-Download fehlg."
+
+msgid "Unable to run downloaded app."
+msgstr "App-Start fehlg."
+
+msgid "Receive"
+msgstr "Empfang"
+
+msgid "Transmit"
+msgstr "Senden"
+
+msgid "Capture"
+msgstr "Aufnahme"
+
+msgid "Replay"
+msgstr "Wiederg."
+
+msgid "Utilities"
+msgstr "Werkzeuge"
+
+msgid "Games"
+msgstr "Spiele"
+
+msgid "Settings"
+msgstr "Einstell."
+
+msgid "Search"
+msgstr "Suche"
+
+msgid "Weather"
+msgstr "Wetter"
+
+msgid "Mic"
+msgstr "Mikro"
+
+msgid "File Manager"
+msgstr "Dateiverw."
+
+msgid "Freq. Manager"
+msgstr "Freq.-Verw."
+
+msgid "IQ Trim"
+msgstr "IQ-Kürzen"
+
+msgid "Notepad"
+msgstr "Notizen"
+
+msgid "Flash Utility"
+msgstr "Flash-Tool"
+
+msgid "No matching app found."
+msgstr "Keine App gefunden."
+
+msgid "Failed to start:\n"
+msgstr "Start fehlg.:\n"
+
+msgid "You just enabled stealth mode.\n"
+msgstr "Stealth-Modus aktiv.\n"
+
+msgid "When you transmit,\n"
+msgstr "Beim Senden\n"
+
+msgid "screen will turn off;\n"
+msgstr "schaltet Schirm aus;\n"
+
+msgid "CHARGING"
+msgstr "LADEN"
+
+msgid "Bias voltage"
+msgstr "Bias-Spg."
+
+msgid "Enable DC voltage on\nantenna connector?"
+msgstr "DC-Spannung an\nAntennenbuchse?"
+
+msgid "FLASH ERR"
+msgstr "FLASHFEHL"
+
+msgid "Autostart failed:\n"
+msgstr "Autostart fehlg.:\n"
+
+msgid "\nupdate sdcard content\n"
+msgstr "\nSD-Inhalt aktual.\n"
+
+msgid "and check if .ppma exists"
+msgstr "und .ppma-Datei prüfen"
+
+msgid "Can't read external apps\n"
+msgstr "Ext. Apps n. lesbar\n"
+
+msgid "Check SD card\n"
+msgstr "SD prüfen\n"
+
+msgid "Update SD card content\n"
+msgstr "SD-Inhalt aktual.\n"
+
+msgid "Not Yet Implemented"
+msgstr "Noch nicht fertig"
+
+msgid "Bummer"
+msgstr "Mist"
+
+msgid "YES"
+msgstr "JA"
+
+msgid "TIMED OUT"
+msgstr "ZEIT ABL."
+
+msgid "Resume"
+msgstr "Weiter"
+
+msgid "Flood"
+msgstr "Flut"
+
+msgid "Show QR"
+msgstr "Zeig QR"
+
+msgid "Open File"
+msgstr "Öffnen"
+
+msgid "Save File"
+msgstr "Sichern"
+
+msgid "Transmit "
+msgstr "Senden "
+

@@ -22,6 +22,7 @@
 
 #include "ui_menu.hpp"
 #include "rtc_time.hpp"
+#include "i18n.hpp"
 #include <string_view>
 
 namespace ui {
@@ -232,13 +233,17 @@ size_t MenuView::item_count() const {
 }
 
 void MenuView::add_item(MenuItem&& new_item) {
+    i18n::translate(new_item.text);
     menu_items.push_back(std::move(new_item));
 
     update_items();
 }
 
 void MenuView::add_items(std::initializer_list<MenuItem> new_items) {
+    const auto first = menu_items.size();
     menu_items.insert(menu_items.end(), new_items);
+    for (auto i = first; i < menu_items.size(); i++)
+        i18n::translate(menu_items[i].text);
     update_items();
 }
 
