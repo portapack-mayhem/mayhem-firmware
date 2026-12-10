@@ -27,6 +27,13 @@
 namespace ui::external_app::app_manager {
 
 class AppManagerView : public View {
+    enum AppStatus : uint8_t {
+        app_hidden = 1 << 0,
+        app_has_display_name = 1 << 1,
+        app_has_id = 1 << 2,
+        app_autostarts = 1 << 3,
+    };
+
    public:
     AppManagerView(NavigationView& nav);
     std::string title() const override { return "AppMan"; };
@@ -34,6 +41,7 @@ class AppManagerView : public View {
    private:
     NavigationView& nav_;
     std::string autostart_app{""};
+    std::vector<uint8_t> app_status_list;
     SettingsStore nav_setting{
         "nav"sv,
         {{"autostart_app"sv, &autostart_app}}};
