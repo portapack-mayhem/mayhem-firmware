@@ -126,6 +126,28 @@ constexpr std::array<std::complex<float>, 16> mrz_taps_38k4_16{{
     {0.05774247f, -0.02391771f},
 }};
 
+// iMS-100 matched filter: as the MRZ one, one 2400 chip/s chip over 16 taps, but tuned to the
+// +/-3600 Hz deviation measured on a live iMS-100 (404.5 MHz): with the +/-2400 Hz taps no frame of
+// that recording passed, and on simulated noisy signals these decode frames up to 500 Hz off tune.
+constexpr std::array<std::complex<float>, 16> ims100_taps_38k4_16{{
+    {0.06250000f, 0.00000000f},
+    {0.05196685f, 0.03472314f},
+    {0.02391771f, 0.05774247f},
+    {-0.01219315f, 0.06129908f},
+    {-0.04419417f, 0.04419417f},
+    {-0.06129908f, 0.01219315f},
+    {-0.05774247f, -0.02391771f},
+    {-0.03472314f, -0.05196685f},
+    {0.00000000f, -0.06250000f},
+    {0.03472314f, -0.05196685f},
+    {0.05774247f, -0.02391771f},
+    {0.06129908f, 0.01219315f},
+    {0.04419417f, 0.04419417f},
+    {0.01219315f, 0.06129908f},
+    {-0.02391771f, 0.05774247f},
+    {-0.05196685f, 0.03472314f},
+}};
+
 class SondeProcessor : public BasebandProcessor {
    public:
     SondeProcessor();
@@ -211,6 +233,29 @@ class SondeProcessor : public BasebandProcessor {
         {800},
         [this](const baseband::Packet& packet) {
             const SondePacketMessage message{sonde::Packet::Type::Meteoradiy_MRZ, packet};
+            shared_memory.application_queue.push(message);
+        }};
+
+    // Meisei iMS-100 (after rs1729/RS demod/mod/meisei100mod.c): 1200 bit/s biphase-S, 2400 chips/s.
+    dsp::matched_filter::MatchedFilter mf_ims100{ims100_taps_38k4_16, 2};
+
+    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2400_iMS100{
+        19200,
+        2400,
+        {0.0555f},
+        [this](const float raw_symbol) {
+            const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
+            this->packet_builder_fsk_2400_iMS100.execute(sliced_symbol);
+        }};
+    // Sync on the 48 chips of header 0x049DCE, sent inverted or not (biphase-S is differential),
+    // allowing two chip errors; the 1152 chips after it are the rest of the 0.5 s frame:
+    // 6 BCH blocks, header 0xFB6230, 6 more BCH blocks.
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2400_iMS100{
+        {0xAAB52B34CACDULL, 48, 2, true},
+        {},
+        {1152},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Meisei_iMS100, packet};
             shared_memory.application_queue.push(message);
         }};
 

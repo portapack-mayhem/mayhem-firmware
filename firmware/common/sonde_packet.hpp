@@ -63,6 +63,7 @@ class Packet {
         Vaisala_RS41_SG = 4,
         Meteomodem_M20 = 5,
         Meteoradiy_MRZ = 6,  // MRZ-N1 / MP3-H1, 403 MHz (issue #3309)
+        Meisei_iMS100 = 7,   // Meisei iMS-100, 400-406 MHz (Japan)
     };
 
     Packet(const baseband::Packet& packet, const Type type);
@@ -90,6 +91,11 @@ class Packet {
     FormattedSymbols symbols_formatted() const;
 
     bool crc_ok() const;
+
+    // iMS-100: 16-bit word i (0..23) of the frame, 12 per subframe as meisei100mod.c's get_w16(),
+    // and whether the BCH blocks of subframe 0 decoded with at most one bit fixed in its config words.
+    uint16_t ims100_word(const size_t i) const { return ims_w_[i]; }
+    bool ims100_config_ok() const { return ims_cfg_ok_; }
 
    private:
     uint8_t getFwVerM20() const;
@@ -179,6 +185,25 @@ class Packet {
     int16_t mrz_i16(size_t k) const;
     bool mrz_latlon() const;
     bool crc16rs41(uint32_t field_start) const;
+
+    void ims100_decode();
+    uint16_t ims_w_[24]{};
+    bool ims_ok_{false};      // every BCH block and parity right
+    bool ims_gps_ok_{false};  // checksum over the GPS words right
+    bool ims_cfg_ok_{false};
+};
+
+// iMS-100 sends its calibration as 64 float32 values, one per frame (counter % 64): the serial
+// number in 0, 16, 32 and 48, temperature in 17-28 / 33-44 / 53-56, humidity in 49-52.
+// Collected across frames, temperature and humidity need about half a minute of reception.
+struct IMS100Config {
+    float cfg[64]{};
+    uint64_t valid{0};
+    uint16_t f_ref{0};
+    uint32_t serial{0};
+
+    void add(const Packet& packet);
+    temp_humid ptu(const Packet& packet) const;
 };
 
 } /* namespace sonde */

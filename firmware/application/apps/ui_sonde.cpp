@@ -149,6 +149,9 @@ void SondeView::focus() {
 }
 
 void SondeView::on_packet(const sonde::Packet& packet) {
+    if (packet.type() == sonde::Packet::Type::Meisei_iMS100)
+        ims100_config_.add(packet);  // checks its own BCH blocks: also from frames failing crc_ok()
+
     if (!use_crc || packet.crc_ok())  // euquiq: Reject bad packet if crc is on
     {
         text_signature.set(packet.type_string());
@@ -165,6 +168,9 @@ void SondeView::on_packet(const sonde::Packet& packet) {
             }
             if (serial_parts_[0] && serial_parts_[1])
                 sonde_id += "-" + to_string_dec_uint(serial_parts_[0]) + "-" + to_string_dec_uint(serial_parts_[1]);
+        } else if (packet.type() == sonde::Packet::Type::Meisei_iMS100) {
+            if (ims100_config_.serial)
+                sonde_id += "-" + to_string_dec_uint(ims100_config_.serial);
         }
         text_serial.set(sonde_id);
 
@@ -176,7 +182,7 @@ void SondeView::on_packet(const sonde::Packet& packet) {
 
         text_frame.set(to_string_dec_uint(packet.frame(), 0));  // euquiq: integrate frame #, temp & humid.
 
-        temp_humid_info = packet.get_temp_humid();
+        temp_humid_info = (packet.type() == sonde::Packet::Type::Meisei_iMS100) ? ims100_config_.ptu(packet) : packet.get_temp_humid();
         if (temp_humid_info.humid != 0) {
             text_humid.set(to_string_decimal(temp_humid_info.humid, 1) + "%");
         }
@@ -191,7 +197,9 @@ void SondeView::on_packet(const sonde::Packet& packet) {
 
         gps_info = packet.get_GPS_data();
 
-        if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
+        if (!gps_info.is_valid()) {
+            // iMS-100 odd frames carry no position: leave the speed alone
+        } else if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
             // calculate speeds
             float vspeed = 0;
             time_t currpackettime = rtc_time::rtcToUnixUTC(packet.received_at());

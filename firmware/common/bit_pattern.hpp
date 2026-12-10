@@ -44,28 +44,35 @@ class BitPattern {
     constexpr BitPattern()
         : code_{0},
           mask_{0},
-          maximum_hanning_distance_{0} {
+          maximum_hanning_distance_{0},
+          either_polarity_{false} {
     }
 
     constexpr BitPattern(
         const uint64_t code,
         const size_t code_length,
-        const size_t maximum_hanning_distance = 0)
+        const size_t maximum_hanning_distance = 0,
+        const bool either_polarity = false)
         : code_{code},
           mask_{(1ULL << code_length) - 1ULL},
-          maximum_hanning_distance_{maximum_hanning_distance} {
+          maximum_hanning_distance_{maximum_hanning_distance},
+          either_polarity_{either_polarity} {
     }
 
     bool operator()(const BitHistory& history, const size_t) const {
         const auto delta_bits = (history.value() ^ code_) & mask_;
         const size_t count = __builtin_popcountll(delta_bits);
-        return (count <= maximum_hanning_distance_);
+        if (count <= maximum_hanning_distance_)
+            return true;
+        // Differential codes (biphase-S) send a header inverted or not, depending on the bit before it.
+        return either_polarity_ && (__builtin_popcountll(mask_) - count <= maximum_hanning_distance_);
     }
 
    private:
     uint64_t code_;
     uint64_t mask_;
     size_t maximum_hanning_distance_;
+    bool either_polarity_;
 };
 
 #endif /*__BIT_PATTERN_H__*/
