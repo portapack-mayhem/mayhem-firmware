@@ -1564,9 +1564,9 @@ bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
 
     /* Straight into the free slot. No expansion here: the interrupt makes the
      * 48 kHz samples as it hands them to the codec. */
-    int16_t* first = nullptr;
     int16_t* slot = nullptr;
 #ifdef PRALINE
+    int16_t* first = nullptr;
     if (sbr_active_) {
         if (!audio_ring_.writable_pair(first, slot))
             return false;
