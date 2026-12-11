@@ -38,7 +38,7 @@
 #include "file_path.hpp"
 #include "radio_state.hpp"
 
-#include "dab/dab_messages.hpp"
+#include "message.hpp"
 #include "dab_si.hpp"
 #ifdef PRALINE
 #include "dab_pad.hpp"

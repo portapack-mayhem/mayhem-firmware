@@ -40,7 +40,6 @@
 #include "rssi_thread.hpp"
 #endif
 #include "message.hpp"
-#include "dab/dab_messages.hpp"
 
 #include "dab/dab_common.hpp"
 #include "dab/dab_fec.hpp"
