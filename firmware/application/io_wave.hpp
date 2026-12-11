@@ -32,10 +32,12 @@
 
 struct fmt_pcm_t {
     constexpr fmt_pcm_t(
-        const uint32_t sampling_rate)
-        : nSamplesPerSec{sampling_rate},
-          nAvgBytesPerSec{nSamplesPerSec * 2}  // nBlockAlign = 2
-    {
+        const uint32_t sampling_rate,
+        const uint16_t num_channels = 1)
+        : nChannels{num_channels},
+          nSamplesPerSec{sampling_rate},
+          nAvgBytesPerSec{nSamplesPerSec * 2 * num_channels},
+          nBlockAlign{static_cast<uint16_t>(2 * num_channels)} {
     }
 
    private:
@@ -64,9 +66,10 @@ struct header_t {
     constexpr header_t(
         const uint32_t sampling_rate,
         const uint32_t data_chunk_size,
-        const uint32_t info_chunk_size)
+        const uint32_t info_chunk_size,
+        const uint16_t num_channels = 1)
         : cksize{sizeof(header_t) + data_chunk_size + info_chunk_size - 8},
-          fmt{sampling_rate},
+          fmt{sampling_rate, num_channels},
           data{data_chunk_size} {
     }
 
@@ -174,10 +177,12 @@ class WAVFileWriter : public FileWriter {
     Optional<File::Error> create(
         const std::filesystem::path& filename,
         size_t sampling_rate,
-        const std::string& title_set);
+        const std::string& title_set,
+        uint16_t num_channels = 1);
 
    private:
     uint32_t sampling_rate{0};
+    uint16_t num_channels{1};
     uint32_t info_chunk_size{0};
     std::string title{};
 

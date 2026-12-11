@@ -109,6 +109,9 @@ class ReceiverModel {
     uint8_t wfm_configuration() const;
     void set_wfm_configuration(uint8_t n);
 
+    bool wfm_stereo() const;
+    void set_wfm_stereo(bool enabled);
+
     uint8_t wfmam_configuration() const;
     void set_wfmam_configuration(uint8_t n);
 
@@ -154,6 +157,7 @@ class ReceiverModel {
     AMConfigureMessage::Zoom_waterfall am_spectrum_zoom_{AMConfigureMessage::Zoom_waterfall::ZOOM_x_1};
     settings_t settings_{};
     bool enabled_ = false;
+    bool wfm_stereo_ = false;
 #ifdef PRALINE
     bool narrowband_capture_enabled_ = false;
     rx_afe::CapturePolicy capture_afe_policy() const;

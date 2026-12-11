@@ -186,6 +186,8 @@ class Message {
         HorusRxStatus = 127,
         WSPRPacket = 128,
         WSPRRxStatus = 129,
+        WFMStereoStatus = 130,
+        WFMRdsReset = 131,
         WSPRRestart = 132,
         MAX
     };
@@ -870,14 +872,16 @@ class WFMConfigureMessage : public Message {
         const fir_taps_real<64> audio_filter,
         const size_t deviation,
         const iir_biquad_config_t audio_hpf_config,
-        const iir_biquad_config_t audio_deemph_config)
+        const iir_biquad_config_t audio_deemph_config,
+        const bool stereo = false)
         : Message{ID::WFMConfigure},
           decim_0_filter(decim_0_filter),
           decim_1_filter(decim_1_filter),
           audio_filter(audio_filter),
           deviation{deviation},
           audio_hpf_config(audio_hpf_config),
-          audio_deemph_config(audio_deemph_config) {
+          audio_deemph_config(audio_deemph_config),
+          stereo{stereo} {
     }
 
     const fir_taps_real<24> decim_0_filter;
@@ -886,6 +890,32 @@ class WFMConfigureMessage : public Message {
     const size_t deviation;
     const iir_biquad_config_t audio_hpf_config;
     const iir_biquad_config_t audio_deemph_config;
+    const bool stereo;
+};
+
+class WFMStereoStatusMessage : public Message {
+   public:
+    constexpr WFMStereoStatusMessage(
+        const bool locked,
+        const uint8_t blend_pct)
+        : Message{ID::WFMStereoStatus},
+          locked{locked},
+          blend_pct{blend_pct} {
+    }
+
+    const bool locked;
+    const uint8_t blend_pct;
+};
+
+class WFMRdsResetMessage : public Message {
+   public:
+    constexpr WFMRdsResetMessage(
+        const uint32_t generation)
+        : Message{ID::WFMRdsReset},
+          generation{generation} {
+    }
+
+    const uint32_t generation;
 };
 
 class WFMAMConfigureMessage : public Message {

@@ -60,7 +60,7 @@ struct WFMConfig {
     const fir_taps_real<24> decim_0;  // To handle all 3 WFM filters , 200k, 180k and 80K-
     const fir_taps_real<16> decim_1;
 
-    void apply() const;
+    void apply(bool stereo = false) const;
 };
 
 struct WFMAMConfig {
@@ -102,6 +102,7 @@ void set_spectrum(
     const size_t sampling_rate,
     const size_t trigger);
 void set_audio_ddc_frequency(int32_t frequency);
+void reset_wfm_rds(uint32_t generation);
 void set_time_sink(
     const size_t sampling_rate,
     const size_t trigger);
