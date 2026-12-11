@@ -259,6 +259,38 @@ class SondeProcessor : public BasebandProcessor {
             shared_memory.application_queue.push(message);
         }};
 
+    // GRAW DFM-09 / DFM-17 (after rs1729/RS demod/mod/dfm09mod.c): 1250 bit/s Manchester, 2500 chips/s.
+    // It shares the iMS-100 matched filter (one 2400/s chip long, +/-3600 Hz).
+    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2500_DFM{
+        19200,
+        2500,
+        {0.0555f},
+        [this](const float raw_symbol) {
+            const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
+            this->packet_builder_fsk_2500_DFM.execute(sliced_symbol);
+            this->packet_builder_fsk_2500_DFM_inv.execute(sliced_symbol ^ 1);
+        }};
+    // Sync on the 32 chips of header 0x45CF, allowing two chip errors; the 528 chips after it are
+    // the rest of the 280-bit frame. The polarity of the chips depends on the sonde and receiver,
+    // and Manchester can't tell: a second builder takes the inverted chips, so every packet arrives
+    // the right way up.
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2500_DFM{
+        {0b10011010100110010101101001010101, 32, 2},
+        {},
+        {528},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Graw_DFM, packet};
+            shared_memory.application_queue.push(message);
+        }};
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2500_DFM_inv{
+        {0b10011010100110010101101001010101, 32, 2},
+        {},
+        {528},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Graw_DFM, packet};
+            shared_memory.application_queue.push(message);
+        }};
+
     /* NB: Threads should be the last members in the class definition. */
     BasebandThread baseband_thread{
         baseband_fs, this, baseband::Direction::Receive, /*auto_start*/ false};

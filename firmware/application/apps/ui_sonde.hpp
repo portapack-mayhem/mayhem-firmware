@@ -93,6 +93,7 @@ class SondeView : public View {
     std::string sonde_id{};
     uint32_t serial_parts_[2]{};           // MRZ: the two halves of the serial, from different frames
     sonde::IMS100Config ims100_config_{};  // iMS-100: serial and calibration, from different frames
+    sonde::DFMState dfm_state_{};          // DFM: position, serial and sensors, from different frames
 
     // AudioOutput audio_output { };
 

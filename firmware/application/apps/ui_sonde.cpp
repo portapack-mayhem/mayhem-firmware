@@ -151,10 +151,13 @@ void SondeView::focus() {
 void SondeView::on_packet(const sonde::Packet& packet) {
     if (packet.type() == sonde::Packet::Type::Meisei_iMS100)
         ims100_config_.add(packet);  // checks its own BCH blocks: also from frames failing crc_ok()
+    const bool dfm = packet.type() == sonde::Packet::Type::Graw_DFM;
+    if (dfm)
+        dfm_state_.add(packet);  // takes each Hamming-decoded block on its own
 
     if (!use_crc || packet.crc_ok())  // euquiq: Reject bad packet if crc is on
     {
-        text_signature.set(packet.type_string());
+        text_signature.set(dfm ? dfm_state_.type_string() : packet.type_string());
 
         sonde_id = packet.serial_number();  // used also as tag on the geomap
         if (packet.type() == sonde::Packet::Type::Meteoradiy_MRZ) {
@@ -171,18 +174,25 @@ void SondeView::on_packet(const sonde::Packet& packet) {
         } else if (packet.type() == sonde::Packet::Type::Meisei_iMS100) {
             if (ims100_config_.serial)
                 sonde_id += "-" + to_string_dec_uint(ims100_config_.serial);
+        } else if (dfm && dfm_state_.serial) {
+            sonde_id += "-" + to_string_dec_uint(dfm_state_.serial);
         }
         text_serial.set(sonde_id);
 
         text_timestamp.set(to_string_datetime(packet.received_at(), TimeFormat::YMDHMS));
 
-        const uint32_t voltage = packet.battery_voltage();
+        const uint32_t voltage = dfm ? (dfm_state_.voltage_mv ? dfm_state_.voltage_mv : sonde::Packet::NO_VALUE) : packet.battery_voltage();
         if (voltage != sonde::Packet::NO_VALUE)  // not in every frame: keep the last one
             text_voltage.set(unit_auto_scale(voltage, 2, 2) + "V");
 
-        text_frame.set(to_string_dec_uint(packet.frame(), 0));  // euquiq: integrate frame #, temp & humid.
+        text_frame.set(to_string_dec_uint(dfm ? dfm_state_.seconds : packet.frame(), 0));  // euquiq: integrate frame #, temp & humid.
 
-        temp_humid_info = (packet.type() == sonde::Packet::Type::Meisei_iMS100) ? ims100_config_.ptu(packet) : packet.get_temp_humid();
+        if (packet.type() == sonde::Packet::Type::Meisei_iMS100)
+            temp_humid_info = ims100_config_.ptu(packet);
+        else if (dfm)
+            temp_humid_info = {dfm_state_.temperature(), 0};
+        else
+            temp_humid_info = packet.get_temp_humid();
         if (temp_humid_info.humid != 0) {
             text_humid.set(to_string_decimal(temp_humid_info.humid, 1) + "%");
         }
@@ -195,10 +205,10 @@ void SondeView::on_packet(const sonde::Packet& packet) {
             text_press.set(to_string_decimal(packet.get_pressure(), 1) + " hPa");
         }
 
-        gps_info = packet.get_GPS_data();
+        gps_info = dfm ? (dfm_state_.gps_new ? dfm_state_.gps : sonde::GPS_data{}) : packet.get_GPS_data();
 
         if (!gps_info.is_valid()) {
-            // iMS-100 odd frames carry no position: leave the speed alone
+            // iMS-100 odd frames and most DFM frames complete no position: leave the speed alone
         } else if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
             // calculate speeds
             float vspeed = 0;

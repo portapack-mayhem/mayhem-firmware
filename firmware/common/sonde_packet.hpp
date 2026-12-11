@@ -64,6 +64,7 @@ class Packet {
         Meteomodem_M20 = 5,
         Meteoradiy_MRZ = 6,  // MRZ-N1 / MP3-H1, 403 MHz (issue #3309)
         Meisei_iMS100 = 7,   // Meisei iMS-100, 400-406 MHz (Japan)
+        Graw_DFM = 8,        // GRAW DFM-09 / DFM-17, 400-406 MHz
     };
 
     Packet(const baseband::Packet& packet, const Type type);
@@ -96,6 +97,13 @@ class Packet {
     // and whether the BCH blocks of subframe 0 decoded with at most one bit fixed in its config words.
     uint16_t ims100_word(const size_t i) const { return ims_w_[i]; }
     bool ims100_config_ok() const { return ims_cfg_ok_; }
+
+    // DFM: nibble i of block b (0: config, 7 nibbles; 1, 2: data, 13 nibbles) after Hamming(8,4)
+    // correction; whether the block has no uncorrectable codeword, and whether nothing was corrected.
+    uint8_t dfm_nibble(const size_t b, const size_t i) const { return dfm_nib_[dfm_block_start(b) + i]; }
+    uint32_t dfm_bits(const size_t b, const size_t first_nibble, const size_t nibbles) const;
+    bool dfm_block_ok(const size_t b) const { return dfm_ok_[b]; }
+    bool dfm_block_clean(const size_t b) const { return dfm_clean_[b]; }
 
    private:
     uint8_t getFwVerM20() const;
@@ -191,6 +199,45 @@ class Packet {
     bool ims_ok_{false};      // every BCH block and parity right
     bool ims_gps_ok_{false};  // checksum over the GPS words right
     bool ims_cfg_ok_{false};
+
+    void dfm_decode();
+    static constexpr size_t dfm_block_start(const size_t b) { return b == 0 ? 0 : 7 + 13 * (b - 1); }
+    uint8_t dfm_nib_[33]{};
+    bool dfm_ok_[3]{};
+    bool dfm_clean_[3]{};
+};
+
+// DFM spreads its data over frames: each frame has one config value (channel 0-15: sensor
+// measurements, battery, serial number) and two GPS values (id 0-8: time, position, altitude),
+// so a full position needs about a second and the serial and temperature a few seconds.
+struct DFMState {
+    // GPS: values of ids 0-8, taken together once id 8 arrives
+    int8_t posmode{-1};
+    uint16_t seen{0};  // ids received since the last id 8
+    int32_t lat{0}, lon{0}, alt{0};
+    uint16_t msec{0};
+    uint8_t hour{0}, minute{0};
+    GPS_data gps{};       // last complete position
+    bool gps_new{false};  // set when gps was updated by the last packet
+    uint32_t seconds{0};  // time of day of the last complete position
+
+    // config channels
+    uint8_t nul_ch{0}, max_ch{0}, sn_ch{0}, chx_bits{0}, type{0};
+    uint16_t chx[2]{};
+    uint32_t sn_x{0}, serial{0};
+    float meas[9]{};
+    uint16_t meas_ok{0};
+    uint32_t voltage_mv{0};
+
+    void add(const Packet& packet);
+    std::string type_string() const;
+    float temperature() const;  // degrees C, or 0 before all sensor channels arrived
+
+   private:
+    void config(const Packet& packet);
+    void data(const Packet& packet, size_t b);
+    bool pressure_type() const;
+    void reset();
 };
 
 // iMS-100 sends its calibration as 64 float32 values, one per frame (counter % 64): the serial
