@@ -88,8 +88,7 @@ void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_leve
 #else
     auto count = UINT32_MAX;
 #endif
-    while (shared_memory.baseband_message && --count)
-        ;
+    while (shared_memory.baseband_message && --count);
     if (count == 0)
         chDbgPanic("DAB Msg Timeout");
 }
@@ -383,8 +382,8 @@ void DabView::engage_target() {
 #endif
     silent_frames_ = 0;
     set_subchannel(target_.start_cu, target_.size_cu, target_.level,
-                                 target_.option_b, target_.dab_plus,
-                                 static_cast<uint32_t>(receiver_model.target_frequency()));
+                   target_.option_b, target_.dab_plus,
+                   static_cast<uint32_t>(receiver_model.target_frequency()));
 }
 
 void DabView::release_target() {

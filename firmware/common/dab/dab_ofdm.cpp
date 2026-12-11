@@ -563,14 +563,54 @@ constexpr size_t kLastEmptyBin = kFftSize - kCarriers / 2 - 1;
  * (i << 2) | n in 48 bytes, and kH[i][0..15] (periodic mod 16) packs into four
  * uint32_t words (16 bytes), saving 320 B over the 384-byte unpacked table. */
 constexpr uint8_t kPrsRows[kRows] = {
-    (0 << 2) | 1, (1 << 2) | 2, (2 << 2) | 0, (3 << 2) | 1, (0 << 2) | 3, (1 << 2) | 2,
-    (2 << 2) | 2, (3 << 2) | 3, (0 << 2) | 2, (1 << 2) | 1, (2 << 2) | 2, (3 << 2) | 3,
-    (0 << 2) | 1, (1 << 2) | 2, (2 << 2) | 3, (3 << 2) | 3, (0 << 2) | 2, (1 << 2) | 2,
-    (2 << 2) | 2, (3 << 2) | 1, (0 << 2) | 1, (1 << 2) | 3, (2 << 2) | 1, (3 << 2) | 2,
-    (0 << 2) | 3, (3 << 2) | 1, (2 << 2) | 1, (1 << 2) | 1, (0 << 2) | 2, (3 << 2) | 2,
-    (2 << 2) | 1, (1 << 2) | 0, (0 << 2) | 2, (3 << 2) | 2, (2 << 2) | 3, (1 << 2) | 3,
-    (0 << 2) | 0, (3 << 2) | 2, (2 << 2) | 1, (1 << 2) | 3, (0 << 2) | 3, (3 << 2) | 3,
-    (2 << 2) | 3, (1 << 2) | 0, (0 << 2) | 3, (3 << 2) | 0, (2 << 2) | 1, (1 << 2) | 1,
+    (0 << 2) | 1,
+    (1 << 2) | 2,
+    (2 << 2) | 0,
+    (3 << 2) | 1,
+    (0 << 2) | 3,
+    (1 << 2) | 2,
+    (2 << 2) | 2,
+    (3 << 2) | 3,
+    (0 << 2) | 2,
+    (1 << 2) | 1,
+    (2 << 2) | 2,
+    (3 << 2) | 3,
+    (0 << 2) | 1,
+    (1 << 2) | 2,
+    (2 << 2) | 3,
+    (3 << 2) | 3,
+    (0 << 2) | 2,
+    (1 << 2) | 2,
+    (2 << 2) | 2,
+    (3 << 2) | 1,
+    (0 << 2) | 1,
+    (1 << 2) | 3,
+    (2 << 2) | 1,
+    (3 << 2) | 2,
+    (0 << 2) | 3,
+    (3 << 2) | 1,
+    (2 << 2) | 1,
+    (1 << 2) | 1,
+    (0 << 2) | 2,
+    (3 << 2) | 2,
+    (2 << 2) | 1,
+    (1 << 2) | 0,
+    (0 << 2) | 2,
+    (3 << 2) | 2,
+    (2 << 2) | 3,
+    (1 << 2) | 3,
+    (0 << 2) | 0,
+    (3 << 2) | 2,
+    (2 << 2) | 1,
+    (1 << 2) | 3,
+    (0 << 2) | 3,
+    (3 << 2) | 3,
+    (2 << 2) | 3,
+    (1 << 2) | 0,
+    (0 << 2) | 3,
+    (3 << 2) | 0,
+    (2 << 2) | 1,
+    (1 << 2) | 1,
 };
 
 constexpr uint32_t pack_h_row(const int8_t row[32]) {
@@ -1481,57 +1521,57 @@ void demap_from_fft(const FftComplex* fft,
         cur_mag_total = demap_chained(fft, carriers, soft_out, scale_q, round, cur_shift);
     } else
 #endif
-    /* Table-driven: the permutation and the ~512 skipped bins are precomputed,
-     * so this is a straight walk over the 1536 active carriers. */
-    for (size_t k = 0; k < kCarriers; ++k) {
-        const uint32_t pi = g_demap_perm[k];
+        /* Table-driven: the permutation and the ~512 skipped bins are precomputed,
+         * so this is a straight walk over the 1536 active carriers. */
+        for (size_t k = 0; k < kCarriers; ++k) {
+            const uint32_t pi = g_demap_perm[k];
 
-        const FftComplex& c = fft[(pi + bin_base) & (kFftSize - 1)];
-        const int32_t ci = c.re;
-        const int32_t cq = c.im;
+            const FftComplex& c = fft[(pi + bin_base) & (kFftSize - 1)];
+            const int32_t ci = c.re;
+            const int32_t cq = c.im;
 
-        if ((k & 3u) == 0u)
-            cur_mag_total += magnitude(ci, cq);
+            if ((k & 3u) == 0u)
+                cur_mag_total += magnitude(ci, cq);
 
-        if (chained) {
-            const int32_t pi_ = carriers[k].i;
-            const int32_t pq = carriers[k].q;
-            const int32_t real = ci * pi_ + cq * pq;
-            const int32_t imag = cq * pi_ - ci * pq;
+            if (chained) {
+                const int32_t pi_ = carriers[k].i;
+                const int32_t pq = carriers[k].q;
+                const int32_t real = ci * pi_ + cq * pq;
+                const int32_t imag = cq * pi_ - ci * pq;
 
-            if (want_r4) {
-                const float re = static_cast<float>(real);
-                const float im = static_cast<float>(imag);
-                const float m2 = re * re + im * im;
-                if (m2 > 0.0f) {
-                    const float z2re = re * re - im * im;
-                    const float z2im = 2.0f * re * im;
-                    const float inv = 1.0f / (m2 * m2);
-                    acc_re += (z2re * z2re - z2im * z2im) * inv;
-                    acc_im += (2.0f * z2re * z2im) * inv;
-                    ++acc_n;
+                if (want_r4) {
+                    const float re = static_cast<float>(real);
+                    const float im = static_cast<float>(imag);
+                    const float m2 = re * re + im * im;
+                    if (m2 > 0.0f) {
+                        const float z2re = re * re - im * im;
+                        const float z2im = 2.0f * re * im;
+                        const float inv = 1.0f / (m2 * m2);
+                        acc_re += (z2re * z2re - z2im * z2im) * inv;
+                        acc_im += (2.0f * z2re * z2im) * inv;
+                        ++acc_n;
+                    }
+                }
+
+                if (scale_q > 0) {
+                    const int32_t mag = magnitude(pi_, pq);
+                    if (mag == 0) {
+                        soft_out[k] = 0;
+                        soft_out[k + kCarriers] = 0;
+                    } else {
+                        const int32_t rs = ((real / mag) * scale_q) >> kScaleShift;
+                        const int32_t is = ((imag / mag) * scale_q) >> kScaleShift;
+                        soft_out[k] = static_cast<int8_t>(clamp127_neg(rs));
+                        soft_out[k + kCarriers] = static_cast<int8_t>(clamp127_neg(is));
+                    }
                 }
             }
 
-            if (scale_q > 0) {
-                const int32_t mag = magnitude(pi_, pq);
-                if (mag == 0) {
-                    soft_out[k] = 0;
-                    soft_out[k + kCarriers] = 0;
-                } else {
-                    const int32_t rs = ((real / mag) * scale_q) >> kScaleShift;
-                    const int32_t is = ((imag / mag) * scale_q) >> kScaleShift;
-                    soft_out[k] = static_cast<int8_t>(clamp127_neg(rs));
-                    soft_out[k + kCarriers] = static_cast<int8_t>(clamp127_neg(is));
-                }
-            }
+            carriers[k] = Iq8{
+                static_cast<int8_t>((ci + round) >> cur_shift),
+                static_cast<int8_t>((cq + round) >> cur_shift),
+            };
         }
-
-        carriers[k] = Iq8{
-            static_cast<int8_t>((ci + round) >> cur_shift),
-            static_cast<int8_t>((cq + round) >> cur_shift),
-        };
-    }
 #else
     uint32_t pi = 0;
     size_t k = 0;

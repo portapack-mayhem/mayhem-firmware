@@ -168,7 +168,8 @@ class FrequencyCorrector {
    public:
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Weffc++"
-    FrequencyCorrector() : phase_{0}, phase_increment_{0}, boost_{0} {}
+    FrequencyCorrector()
+        : phase_{0}, phase_increment_{0}, boost_{0} {}
     explicit FrequencyCorrector(ZeroedTag) {}
 #pragma GCC diagnostic pop
 
