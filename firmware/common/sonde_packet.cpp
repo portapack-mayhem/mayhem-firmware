@@ -64,6 +64,23 @@ static uint8_t calfrchk[51];        // so subframes are preserved while populate
 #define MRZ_crclen_ECEF 45
 #define MRZ_crclen_LATLON 42
 
+// Meisei iMS-100, after rs1729/RS demod/mod/meisei100mod.c. A 0.5 s frame is two 300-bit
+// subframes, header 0x049DCE or 0xFB6230 and six 46-bit blocks, sent as biphase-S: two chips
+// per bit, equal = 1. Each block is 16 data bits, a parity bit, 16 data bits, a parity bit
+// (1 when the 16 bits before it hold an even number of ones), then 12 check bits of BCH(63,51)
+// shortened to (46,34), which corrects up to two bit errors. The packet starts after the
+// first header, so subframe 1 starts at bit 300 - 24.
+#define IMS_sub1 276
+#define IMS_bch_poly 0x1539  // x^12+x^10+x^8+x^5+x^4+x^3+1
+#define IMS_w_counter 0      // 0.5 s frame counter
+#define IMS_w_cfg 2          // words 2,3: config value counter % 64, float32
+#define IMS_w_type 7         // 0x30C1 even / 0x31C1 odd frames: low byte >= 0xC0 is iMS-100, else RS-11G
+#define IMS_w_t_raw 5        // even frames: temperature sensor frequency
+#define IMS_w_u_raw 6        // even frames: humidity sensor frequency
+#define IMS_w_lat 13         // even frames, subframe 1: lat, lon as NMEA DDMM.mmmm x1e4
+#define IMS_w_lon 15
+#define IMS_w_alt 17  // 24 bit x1e-2 m
+
 #include "mathdef.hpp"
 
 Packet::Packet(
@@ -83,7 +100,320 @@ Packet::Packet(
             type_ = Type::Meteomodem_M2K2;
         else if (id_byte == 0x4520 || id_byte == 0x4320)  // https://raw.githubusercontent.com/projecthorus/radiosonde_auto_rx/master/demod/mod/m20mod.c
             type_ = Type::Meteomodem_M20;
+    } else if (type_ == Type::Meisei_iMS100) {
+        ims100_decode();
+    } else if (type_ == Type::Graw_DFM) {
+        dfm_decode();
     }
+}
+
+// GRAW DFM-09 / DFM-17, after rs1729/RS demod/mod/dfm09mod.c. 2500 chips/s Manchester, a bit is the
+// second chip of its pair. A frame is 280 bits: header 0x45CF, then a config block (7 Hamming(8,4)
+// codewords) and two data blocks (13 codewords each), each block interleaved. The packet starts
+// after the header: chips 2 * (bit - 16) and 2 * (bit - 16) + 1.
+#define DFM_bits_conf 0
+#define DFM_bits_dat1 56
+#define DFM_bits_dat2 160
+
+void Packet::dfm_decode() {
+    static constexpr uint8_t H[4] = {0x78, 0xB4, 0xD2, 0xE1};                            // parity checks, bit 7 = codeword bit 0
+    static constexpr uint8_t syndrome_of[8] = {0x7, 0xB, 0xD, 0xE, 0x8, 0x4, 0x2, 0x1};  // error in codeword bit i
+    for (size_t b = 0; b < 3; b++) {
+        const size_t L = b == 0 ? 7 : 13;
+        const size_t bit0 = b == 0 ? DFM_bits_conf : (b == 1 ? DFM_bits_dat1 : DFM_bits_dat2);
+        dfm_ok_[b] = dfm_clean_[b] = true;
+        for (size_t i = 0; i < L; i++) {
+            // deinterleave: bit j of codeword i was sent as bit L * j + i of the block
+            uint8_t cw = 0;
+            for (size_t j = 0; j < 8; j++)
+                cw = (cw << 1) | (packet_[2 * (bit0 + L * j + i) + 1] ? 1 : 0);
+            uint8_t syn = 0;
+            for (size_t k = 0; k < 4; k++)
+                syn = (syn << 1) | (__builtin_popcount(cw & H[k]) & 1);
+            if (syn) {
+                dfm_clean_[b] = false;
+                size_t j = 0;
+                while (j < 8 && syndrome_of[j] != syn) j++;
+                if (j < 8)
+                    cw ^= 0x80 >> j;
+                else
+                    dfm_ok_[b] = false;  // two bits wrong
+            }
+            dfm_nib_[dfm_block_start(b) + i] = cw >> 4;
+        }
+    }
+}
+
+uint32_t Packet::dfm_bits(const size_t b, const size_t first_nibble, const size_t nibbles) const {
+    uint32_t v = 0;
+    for (size_t i = 0; i < nibbles; i++)
+        v = (v << 4) | dfm_nibble(b, first_nibble + i);
+    return v;
+}
+
+void DFMState::reset() {
+    sn_ch = chx_bits = type = 0;
+    sn_x = serial = 0;
+    meas_ok = 0;
+    voltage_mv = 0;
+}
+
+void DFMState::add(const Packet& packet) {
+    gps_new = false;
+    if (packet.dfm_block_ok(0))
+        config(packet);
+    for (size_t b = 1; b < 3; b++)
+        if (packet.dfm_block_ok(b))
+            data(packet, b);
+}
+
+void DFMState::config(const Packet& packet) {
+    const uint8_t conf_id = packet.dfm_nibble(0, 0);
+    const bool clean = packet.dfm_block_clean(0);
+    const uint8_t byte0 = packet.dfm_bits(0, 0, 2);
+    const uint32_t val20 = packet.dfm_bits(0, 2, 5);
+
+    if (conf_id > 4 && val20 == 0) nul_ch = byte0;  // the empty channel after the last one
+
+    if (conf_id > 5 && conf_id > max_ch && clean && (byte0 & 0xF) == 0xC) max_ch = conf_id;
+
+    // serial number: in the last channel, 0xsCaaaab or 0xs0aaaab, s = channel = type, b = which half
+    if (conf_id > 5 && (conf_id == (nul_ch >> 4) + 1 || conf_id == max_ch) &&
+        (nul_ch & 0x58) != 0x58 && ((byte0 & 0xF) == 0xC || (byte0 & 0xF) == 0x0)) {
+        const uint8_t half = val20 & 0xF;
+        if (half < 2) {
+            if (sn_ch != conf_id) {
+                reset();
+                chx[0] = chx[1] = 0;
+            }
+            sn_ch = conf_id;
+            chx[half] = (val20 >> 4) & 0xFFFF;
+            chx_bits |= 1 << half;
+            if (chx_bits == 3) {
+                const uint32_t sn = ((uint32_t)chx[0] << 16) | chx[1];
+                if (sn == sn_x || sn_x == 0) {
+                    type = sn_ch;
+                    serial = sn;
+                } else {
+                    reset();
+                }
+                sn_x = sn;
+                chx_bits = 0;
+            }
+        }
+    }
+
+    // channels 0-8: sensor measurements as float24 (4 bit exponent, 20 bit mantissa)
+    if (conf_id <= 8 && clean) {
+        const uint32_t v = packet.dfm_bits(0, 1, 6);
+        meas[conf_id] = (float)(v & 0xFFFFF) / (float)(1 << ((v >> 20) & 0xF));
+        meas_ok |= 1 << conf_id;
+    }
+
+    // DFM-09 and later: battery in channel 5 (7 with a pressure sensor)
+    if (type >= 0xA && (meas_ok & 0x1FF) == 0x1FF && conf_id == (pressure_type() ? 7 : 5))
+        voltage_mv = packet.dfm_bits(0, 2, 4);
+}
+
+bool DFMState::pressure_type() const {
+    return type >= 0xD || (type == 0xC && meas[6] < 220e3f);
+}
+
+void DFMState::data(const Packet& packet, const size_t b) {
+    const uint8_t id = packet.dfm_nibble(b, 12);
+    if (id > 8) return;
+    const uint32_t w0 = packet.dfm_bits(b, 0, 8);  // bits 0-31
+    const uint16_t w1 = packet.dfm_bits(b, 8, 4);  // bits 32-47
+    if (id == 0) {
+        const uint8_t mode = packet.dfm_bits(b, 4, 2);  // bits 16-23
+        posmode = (mode > 1 && mode < 5) ? mode : -1;
+    }
+    seen |= 1 << id;
+    if (posmode <= 2) {  // lat, lon, alt (ellipsoid) in ids 2-4, time in 1
+        if (id == 1) msec = w1;
+        if (id == 2) lat = (int32_t)w0;
+        if (id == 3) lon = (int32_t)w0;
+        if (id == 4) alt = (int32_t)w0;
+    } else {  // mode 3, 4: time in 0, lat, lon, alt (MSL) in 1-3
+        if (id == 0) msec = w0 >> 16;
+        if (id == 1) lat = (int32_t)w0;
+        if (id == 2) lon = (int32_t)w0;
+        if (id == 3) alt = (int32_t)w0;
+    }
+    if (id == 8) {
+        hour = (w0 >> 6) & 0x1F;
+        minute = w0 & 0x3F;
+        const uint16_t pos_ids = posmode <= 2 ? 0x1C : 0x0E;
+        if ((seen & pos_ids) == pos_ids && msec < 60000) {
+            gps.lat = lat / 1e7f;
+            gps.lon = lon / 1e7f;
+            gps.alt = alt > 0 ? alt / 100 : 0;
+            seconds = hour * 3600 + minute * 60 + msec / 1000;
+            gps_new = gps.is_valid();
+        }
+        seen = 0;
+    }
+}
+
+std::string DFMState::type_string() const {
+    switch (type) {
+        case 0xA:
+            return serial >= 23000000 ? "GRAW DFM-17" : "GRAW DFM-09";
+        case 0xB:
+            return "GRAW DFM-17";
+        case 0xC:
+            return pressure_type() ? "GRAW DFM-09P" : "GRAW DFM-17";
+        case 0xD:
+            return "GRAW DFM-17P";
+        default:
+            return "GRAW DFM";
+    }
+}
+
+float DFMState::temperature() const {
+    // NTC thermistor: measurements 0 = g*(R+Rs), 3 = g*Rs, 4 = g*Rf; Steinhart-Hart fit of the
+    // EPCOS B57540G0502 table, as dfm09mod.c's get_Temp().
+    if (type < 0xA || (meas_ok & 0x1FF) != 0x1FF) return 0;
+    const bool p = pressure_type();
+    const float f = meas[p ? 1 : 0], f1 = meas[p ? 5 : 3], f2 = meas[p ? 6 : 4];
+    const bool dfm17 = (type == 0xA && serial >= 23000000) || ((type == 0xB || type == 0xC) && !p) || type >= 0xD;
+    const float Rf = dfm17 ? 332e3f : 220e3f;
+    if (f * f1 * f2 == 0) return 0;
+    const float R = (f - f1) / (f2 / Rf);
+    if (R <= 0) return 0;
+    const float l = logf(R);
+    const float T = 1.0f / (1.09698417e-03f + 2.39564629e-04f * l + 2.48821437e-06f * l * l + 5.84354921e-08f * l * l * l);
+    return T - 273.15f;
+}
+
+static uint16_t ims100_parity(const uint16_t w) {
+    return 1 ^ (__builtin_popcount(w) & 1);
+}
+
+void Packet::ims100_decode() {
+    // syndrome of an error in bit i of a block (bit 45 is sent first)
+    uint16_t syndrome_of[46];
+    uint16_t syn = 1;
+    for (size_t i = 0; i < 46; i++) {
+        syndrome_of[i] = syn;
+        syn <<= 1;
+        if (syn & 0x1000) syn ^= IMS_bch_poly;
+    }
+
+    ims_ok_ = true;
+    ims_cfg_ok_ = true;
+    for (size_t b = 0; b < 12; b++) {
+        const size_t bit0 = (b < 6) ? b * 46 : IMS_sub1 + 24 + (b - 6) * 46;
+        uint64_t cw = 0;
+        syn = 0;
+        for (size_t j = 0; j < 46; j++) {
+            const uint64_t bit = packet_[2 * (bit0 + j)] == packet_[2 * (bit0 + j) + 1];
+            cw = (cw << 1) | bit;
+            if (bit) syn ^= syndrome_of[45 - j];
+        }
+
+        size_t fixed = 0;
+        if (syn) {
+            for (size_t i = 0; i < 46 && !fixed; i++) {
+                if (syndrome_of[i] == syn) {
+                    cw ^= 1ULL << i;
+                    fixed = 1;
+                }
+                for (size_t k = i + 1; k < 46 && !fixed; k++) {
+                    if ((syndrome_of[i] ^ syndrome_of[k]) == syn) {
+                        cw ^= (1ULL << i) | (1ULL << k);
+                        fixed = 2;
+                    }
+                }
+            }
+        }
+
+        const uint16_t w0 = (cw >> 30) & 0xFFFF;
+        const uint16_t w1 = (cw >> 13) & 0xFFFF;
+        ims_w_[2 * b] = w0;
+        ims_w_[2 * b + 1] = w1;
+        const bool ok = (!syn || fixed) &&
+                        ((cw >> 29) & 1) == ims100_parity(w0) &&
+                        ((cw >> 12) & 1) == ims100_parity(w1);
+        if (!ok) ims_ok_ = false;
+        if (b < 6 && !ok) ims_cfg_ok_ = false;
+        if (b < 2 && fixed > 1) ims_cfg_ok_ = false;  // as meisei100mod.c: config words with one fix at most
+    }
+
+    uint16_t sum = 0;
+    for (size_t i = 10; i < 23; i++)
+        sum += ims_w_[i];
+    ims_gps_ok_ = (sum == ims_w_[23]);
+
+    // RS-11G (low byte < 0xC0) is not decoded. The high byte, 0x30 or 0x31, follows the counter's
+    // parity: a frame where they disagree had its counter block wrongly corrected.
+    if ((ims_w_[IMS_w_type] & 0xFF) < 0xC0 || (ims_w_[IMS_w_type] >> 8) != 0x30 + (ims_w_[IMS_w_counter] & 1))
+        ims_ok_ = ims_cfg_ok_ = false;
+}
+
+void IMS100Config::add(const Packet& packet) {
+    if (!packet.ims100_config_ok())
+        return;
+    const uint32_t counter = packet.ims100_word(IMS_w_counter);
+    const uint32_t bits = ((uint32_t)packet.ims100_word(IMS_w_cfg + 1) << 16) | packet.ims100_word(IMS_w_cfg);
+    float value;
+    memcpy(&value, &bits, 4);  // plain float32, high word second
+    if (counter % 16 == 0 && value > 0.0f && value < 1e9f) {
+        const uint32_t sn = (uint32_t)(value + 0.5f);
+        if (serial && sn != serial) {  // another sonde: drop what came from the last one
+            valid = 0;
+            f_ref = 0;
+        }
+        serial = sn;
+    }
+    cfg[counter % 64] = value;
+    valid |= 1ULL << (counter % 64);
+
+    if (counter % 4 == 0)
+        f_ref = packet.ims100_word(1);
+    else if (counter % 4 == 3)
+        f_ref = packet.ims100_word(6);
+}
+
+temp_humid IMS100Config::ptu(const Packet& packet) const {
+    temp_humid result{0, 0};
+    const uint32_t counter = packet.ims100_word(IMS_w_counter);
+    if (counter % 2 || f_ref == 0 || !packet.crc_ok())
+        return result;
+
+    // Temperature: sensor frequency -> resistance (kOhm, cfg 53-56), then log-interpolated in
+    // the table of 12 resistances (cfg 33-44, increasing) at 12 temperatures (cfg 17-28).
+    const uint64_t t_cfg = 0x01E01FFE1FFE0000ULL;
+    bool table_ok = (valid & t_cfg) == t_cfg;
+    for (size_t i = 0; i < 11 && table_ok; i++)
+        table_ok = cfg[33 + i] > 0.0f && cfg[34 + i] > cfg[33 + i] && cfg[18 + i] < cfg[17 + i];
+    float f = (float)packet.ims100_word(IMS_w_t_raw) / f_ref * 4.0f;
+    if (table_ok && f > 1.0f) {
+        f = 1.0f / (f - 1.0f);
+        const float R = cfg[53] + cfg[54] * f + cfg[55] * f * f - cfg[56];
+        if (R <= cfg[33]) {
+            result.temp = cfg[17];
+        } else if (R >= cfg[44]) {
+            result.temp = cfg[28];
+        } else {
+            for (size_t j = 0; j < 11; j++) {
+                if (R < cfg[34 + j]) {
+                    const float x = log10f(R / cfg[33 + j]) / log10f(cfg[34 + j] / cfg[33 + j]);
+                    result.temp = cfg[17 + j] - x * (cfg[17 + j] - cfg[18 + j]);
+                    break;
+                }
+            }
+        }
+    }
+
+    // Humidity: a cubic in the sensor frequency (cfg 49-52), limited to 0-100 %.
+    const uint64_t u_cfg = 0x001E000000000000ULL;
+    if ((valid & u_cfg) == u_cfg) {
+        f = (float)packet.ims100_word(IMS_w_u_raw) / f_ref * 4.0f;
+        float rh = cfg[49] + cfg[50] * f + cfg[51] * f * f + cfg[52] * f * f * f;
+        result.humid = rh < 0.0f ? 0.0f : (rh > 100.0f ? 100.0f : rh);
+    }
+    return result;
 }
 
 size_t Packet::length() const {
@@ -154,6 +484,15 @@ GPS_data Packet::get_GPS_data() const {
         result.alt = p / cos(phi) - R;
         result.lat = phi * 180 / PI;
         result.lon = lam * 180 / PI;
+    } else if (type_ == Type::Meisei_iMS100) {
+        // Only even frames carry the position; NMEA DDMM.mmmm x1e4 for lat and lon.
+        if (crc_ok() && (ims_w_[IMS_w_counter] % 2) == 0) {
+            const int32_t lat = ((uint32_t)ims_w_[IMS_w_lat] << 16) | ims_w_[IMS_w_lat + 1];
+            const int32_t lon = ((uint32_t)ims_w_[IMS_w_lon] << 16) | ims_w_[IMS_w_lon + 1];
+            result.lat = lat / 1000000 + (lat % 1000000) / 600000.0f;
+            result.lon = lon / 1000000 + (lon % 1000000) / 600000.0f;
+            result.alt = ((ims_w_[IMS_w_alt] << 8) | (ims_w_[IMS_w_alt + 1] >> 8)) / 100;
+        }
     } else if (type_ == Type::Meteoradiy_MRZ) {
         if (mrz_latlon()) {
             result.lat = mrz_i32(MRZ_pos_lat) / 1e6;
@@ -202,6 +541,8 @@ uint32_t Packet::battery_voltage() const {
         if ((mrz_byte(MRZ_pos_CNT1) & 0x0F) == 0x9)
             return (uint32_t)mrz_i32(MRZ_pos_CFG + (mrz_latlon() ? -3 : 0)) * 6776 / 4096;
         return NO_VALUE;
+    } else if (type_ == Type::Meisei_iMS100 || type_ == Type::Graw_DFM) {
+        return NO_VALUE;  // iMS-100: not decoded; DFM: one config channel of several, see DFMState
     } else {
         return 0;  // Unknown
     }
@@ -216,6 +557,8 @@ uint32_t Packet::frame() const {
     } else if (type_ == Type::Meteoradiy_MRZ) {
         // No running frame counter: the GPS time of day in seconds stands in for one.
         return mrz_byte(MRZ_pos_TIME) * 3600 + mrz_byte(MRZ_pos_TIME + 1) * 60 + mrz_byte(MRZ_pos_TIME + 2);
+    } else if (type_ == Type::Meisei_iMS100) {
+        return ims_w_[IMS_w_counter];
     } else {
         return 0;  // Unknown
     }
@@ -518,6 +861,10 @@ std::string Packet::type_string() const {
             return "Vaisala RS41-SG";
         case Type::Meteoradiy_MRZ:
             return "Meteo-Radiy MRZ";
+        case Type::Meisei_iMS100:
+            return "Meisei iMS-100";
+        case Type::Graw_DFM:
+            return "GRAW DFM";
         default:
             return "? 0x" + symbols_formatted().data.substr(0, 6);
     }
@@ -554,6 +901,10 @@ std::string Packet::serial_number() const {
         return to_string_dec_uint(sn);  // Serial is 3 bytes at byte #12
     } else if (type_ == Type::Meteoradiy_MRZ) {
         return "MRZ";  // no frame carries the whole serial, see serial_part()
+    } else if (type_ == Type::Meisei_iMS100) {
+        return "IMS100";  // the serial comes in the config values, see IMS100Config
+    } else if (type_ == Type::Graw_DFM) {
+        return "DFM";  // the serial comes in the config channels, see DFMState
     } else {
         return "?";
     }
@@ -585,6 +936,25 @@ FormattedSymbols Packet::symbols_formatted() const {
         for (size_t k = 0; k < frame_bytes; k++)
             hex_data += to_string_hex(mrz_byte(k), 2);
         return {hex_data, {}};
+    } else if (type_ == Type::Meisei_iMS100) {
+        // the 24 words after BCH decoding, laid out as meisei100mod.c -r prints them
+        std::string hex_data{"049DCE"};
+        hex_data.reserve(6 * 2 + 24 * 5 + 2);
+        for (size_t i = 0; i < 24; i++) {
+            if (i == 12) hex_data += " FB6230";
+            hex_data += " " + to_string_hex(ims_w_[i], 4);
+        }
+        return {hex_data, {}};
+    } else if (type_ == Type::Graw_DFM) {
+        // config and data nibbles after Hamming decoding, as dfm09mod.c --ecc -r prints them
+        std::string hex_data;
+        hex_data.reserve(33 + 4);
+        for (size_t b = 0; b < 3; b++) {
+            if (b) hex_data += "  ";
+            for (size_t i = 0; i < (b ? 13u : 7u); i++)
+                hex_data += to_string_hex(dfm_nibble(b, i), 1);
+        }
+        return {hex_data, {}};
     } else {
         return format_symbols(decoder_);
     }
@@ -600,6 +970,10 @@ bool Packet::crc_ok() const {
             return check_ok_M20();
         case Type::Meteoradiy_MRZ:
             return crc_ok_MRZ();
+        case Type::Meisei_iMS100:
+            return ims_ok_ && ims_gps_ok_;
+        case Type::Graw_DFM:
+            return dfm_ok_[0] && dfm_ok_[1] && dfm_ok_[2];
         default:
             return true;  // euquiq: it was false, but if no crc routine, then no way to check
     }
