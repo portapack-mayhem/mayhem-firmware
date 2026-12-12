@@ -53,10 +53,10 @@ void SondeProcessor::execute(const buffer_c8_t& buffer) {
         }
         if (mf_mrz.execute_once(decimator_out.p[i]))
             clock_recovery_fsk_2400(mf_mrz.get_output());
-        if (mf_ims100.execute_once(decimator_out.p[i])) {
+        if (mf_ims100.execute_once(decimator_out.p[i]))
             clock_recovery_fsk_2400_iMS100(mf_ims100.get_output());
-            clock_recovery_fsk_2500_DFM(mf_ims100.get_output());
-        }
+        if (mf_dfm.execute_once(decimator_out.p[i]))
+            clock_recovery_fsk_2500_DFM(mf_dfm.get_output());
     }
 }
 

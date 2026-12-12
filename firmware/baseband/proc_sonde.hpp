@@ -148,6 +148,29 @@ constexpr std::array<std::complex<float>, 16> ims100_taps_38k4_16{{
     {-0.05196685f, 0.03472314f},
 }};
 
+// DFM matched filter: one 2500 chip/s chip over 16 taps, tuned to 2000 Hz. The DFM-17 sends GFSK of
+// about +/-3000 Hz peak, but its Manchester chips rarely reach the peak: on the sigidwiki DFM-17 IQ
+// recording with added noise these taps decode 86/88 frames at 8 dB SNR where the iMS-100 +/-3600 Hz
+// taps decode none.
+constexpr std::array<std::complex<float>, 16> dfm_taps_38k4_16{{
+    {0.06250000f, 0.00000000f},
+    {0.05918313f, 0.02008997f},
+    {0.04958458f, 0.03804759f},
+    {0.03472314f, 0.05196685f},
+    {0.01617619f, 0.06037036f},
+    {-0.00408770f, 0.06236618f},
+    {-0.02391771f, 0.05774247f},
+    {-0.04120911f, 0.04698999f},
+    {-0.05412659f, 0.03125000f},
+    {-0.06129908f, 0.01219315f},
+    {-0.06196530f, -0.00815789f},
+    {-0.05605455f, -0.02764304f},
+    {-0.04419417f, -0.04419417f},
+    {-0.02764304f, -0.05605455f},
+    {-0.00815789f, -0.06196530f},
+    {0.01219315f, -0.06129908f},
+}};
+
 class SondeProcessor : public BasebandProcessor {
    public:
     SondeProcessor();
@@ -261,6 +284,8 @@ class SondeProcessor : public BasebandProcessor {
 
     // GRAW DFM-09 / DFM-17 (after rs1729/RS demod/mod/dfm09mod.c): 1250 bit/s Manchester, 2500 chips/s.
     // It shares the iMS-100 matched filter (one 2400/s chip long, +/-3600 Hz).
+    dsp::matched_filter::MatchedFilter mf_dfm{dfm_taps_38k4_16, 2};
+
     clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2500_DFM{
         19200,
         2500,
