@@ -48,13 +48,13 @@ void RDSProcessor::execute(const buffer_c8_t& buffer) {
     static constexpr float kBpfB0 = 0.014352936f;
     static constexpr float kBpfA1 = -1.602359897f;
     static constexpr float kBpfA2 = 0.971294128f;
-    static constexpr uint32_t kNomInc19 = 425022805U;    // 19000 * 2^32 / 192000
-    static constexpr uint32_t kNomInc57 = 1275068416U;   // 57000 * 2^32 / 192000
+    static constexpr uint32_t kNomInc19 = 425022805U;   // 19000 * 2^32 / 192000
+    static constexpr uint32_t kNomInc57 = 1275068416U;  // 57000 * 2^32 / 192000
     static constexpr float kPllKp = 22635926.35f;
     static constexpr float kPllKi = 10893.514f;
-    static constexpr float kPllMaxDf = 2236962.1f;       // +/-100 Hz pull-in range
+    static constexpr float kPllMaxDf = 2236962.1f;  // +/-100 Hz pull-in range
     static constexpr float kScaleIn = 1.0f / 32768.0f;
-    static constexpr float kEnvAlpha = 0.022222f;        // ~30 ms TC (once per 128-sample block)
+    static constexpr float kEnvAlpha = 0.022222f;  // ~30 ms TC (once per 128-sample block)
     static constexpr float kBlendAlpha = 0.05f;
 
     float x1 = bpf_x1_;
