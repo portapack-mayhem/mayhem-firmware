@@ -116,7 +116,7 @@ Packet::Packet(
 #define DFM_bits_dat2 160
 
 void Packet::dfm_decode() {
-    static constexpr uint8_t H[4] = {0x78, 0xB4, 0xD2, 0xE1};               // parity checks, bit 7 = codeword bit 0
+    static constexpr uint8_t H[4] = {0x78, 0xB4, 0xD2, 0xE1};                            // parity checks, bit 7 = codeword bit 0
     static constexpr uint8_t syndrome_of[8] = {0x7, 0xB, 0xD, 0xE, 0x8, 0x4, 0x2, 0x1};  // error in codeword bit i
     for (size_t b = 0; b < 3; b++) {
         const size_t L = b == 0 ? 7 : 13;
@@ -222,8 +222,8 @@ bool DFMState::pressure_type() const {
 void DFMState::data(const Packet& packet, const size_t b) {
     const uint8_t id = packet.dfm_nibble(b, 12);
     if (id > 8) return;
-    const uint32_t w0 = packet.dfm_bits(b, 0, 8);      // bits 0-31
-    const uint16_t w1 = packet.dfm_bits(b, 8, 4);      // bits 32-47
+    const uint32_t w0 = packet.dfm_bits(b, 0, 8);  // bits 0-31
+    const uint16_t w1 = packet.dfm_bits(b, 8, 4);  // bits 32-47
     if (id == 0) {
         const uint8_t mode = packet.dfm_bits(b, 4, 2);  // bits 16-23
         posmode = (mode > 1 && mode < 5) ? mode : -1;
