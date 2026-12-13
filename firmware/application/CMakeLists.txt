@@ -526,11 +526,14 @@ endif()
 # images are produced by objcopy and are unchanged.
 target_link_libraries(${PROJECT_NAME}.elf -Wl,--emit-relocs)
 
+set(BASEBAND_IMG_PATH ${CMAKE_BINARY_DIR}/firmware/baseband/baseband.img)
+set_source_files_properties(${BASEBAND_IMG_PATH} PROPERTIES GENERATED TRUE)
+
 add_custom_command(
 	OUTPUT ${PROJECT_NAME}.bin
 	COMMAND ${CMAKE_OBJCOPY} ${OBJCOPY_VERBOSE_FLAG} -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.bin --remove-section=.external_app_*
 	COMMAND ${EXPORT_EXTERNAL_APP_IMAGES} ${TOOL_VERBOSE_FLAG} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_OBJCOPY} ${CMAKE_READELF} ${M4_CODE_SIZE} ${EXTAPPLIST}
-	DEPENDS ${PROJECT_NAME}.elf
+	DEPENDS ${PROJECT_NAME}.elf ${BASEBAND_IMG_PATH} ${EXPORT_EXTERNAL_APP_IMAGES}
 )
 
 add_custom_target(
