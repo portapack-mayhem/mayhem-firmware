@@ -45,6 +45,7 @@ GeoPos::GeoPos(
     set_parent_rect({pos, {screen_width, UI_POS_HEIGHT(3)}});
 
     add_children({&labels_position,
+                  &label_alt_position,
                   &label_spd_position,
                   &field_altitude,
                   &field_speed,
@@ -96,10 +97,30 @@ GeoPos::GeoPos(
     field_lon_minutes.on_delta = [this](int32_t d) { adjust_lon(d * 60); };
     field_lon_seconds.on_delta = [this](int32_t d) { adjust_lon(d); };
 
-    text_alt_unit.set(altitude_unit_ ? "m" : "ft");
+    // The altitude field doubles as course over ground for marine targets: the label
+    // and unit follow the unit kind, so callers just pass COG/SOG (issue #2784).
+    switch (altitude_unit_) {
+        case COG:
+            text_alt_unit.set("\xB0");  // 0xB0 is degree ° in the 8x16 font (as used by the Lat/Lon labels)
+            label_alt_position.set_labels(
+                {{{1 * 8, UI_POS_Y(0)}, "CoG:", Theme::getInstance()->fg_light->foreground}});
+            break;
+        case METERS:
+            text_alt_unit.set("m");
+            break;
+        default:  // FEET
+            text_alt_unit.set("ft");
+            break;
+    }
+
     if (speed_unit_ == KMPH) text_speed_unit.set("kmph");
     if (speed_unit_ == MPH) text_speed_unit.set("mph");
     if (speed_unit_ == KNOTS) text_speed_unit.set("knots");
+    if (speed_unit_ == SOG) {
+        text_speed_unit.set("knots");
+        label_spd_position.set_labels(
+            {{{15 * 8, UI_POS_Y(0)}, "SoG:", Theme::getInstance()->fg_light->foreground}});
+    }
     if (speed_unit_ == HIDDEN) {
         text_speed_unit.hidden(true);
         label_spd_position.hidden(true);
