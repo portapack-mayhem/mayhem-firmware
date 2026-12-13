@@ -170,78 +170,52 @@ bool AudioOutput::is_squelched() {
     return !audio_present;
 }
 
-void AudioOutput::write_upsampled_2x(const int16_t* samples, const size_t count) {
-    if (count == 0) {
-        return;
-    }
-
-    size_t offset = 0;
-    while (offset < count) {
-        auto audio_buffer = audio::dma::tx_empty_buffer();
-        const size_t cap = audio_buffer.count / 2;
-        if (cap == 0) {
-            prev_upsample_sample = samples[count - 1];
-            break;
-        }
-        const size_t remaining = count - offset;
-        const size_t in_chunk = (remaining < cap) ? remaining : cap;
-        for (size_t i = 0; i < in_chunk; i++) {
-            const int16_t cur = samples[offset + i];
-            const int16_t mid = static_cast<int16_t>((static_cast<int32_t>(prev_upsample_sample) + cur) >> 1);
-            audio_buffer.p[2 * i].left = audio_buffer.p[2 * i].right = mid;
-            audio_buffer.p[2 * i + 1].left = audio_buffer.p[2 * i + 1].right = cur;
-            prev_upsample_sample = cur;
-        }
-        offset += in_chunk;
-    }
-}
-
 void AudioOutput::fill_audio_buffer(const buffer_s16_t& audio, const bool send_to_fifo) {
-    const bool upsample_2x = (audio.sampling_rate == 12000) && (audio::dma::hardware_sample_rate() == 24000);
-
-    if (upsample_2x) {
-        write_upsampled_2x(audio.p, audio.count);
-        if (stream && send_to_fifo) {
-            stream->write(audio.p, audio.count * sizeof(int16_t));
-        }
-    } else {
-        auto audio_buffer = audio::dma::tx_empty_buffer();
-        for (size_t i = 0; i < audio_buffer.count; i++) {
-            audio_buffer.p[i].left = audio_buffer.p[i].right = audio.p[i];
-        }
-        if (stream && send_to_fifo) {
-            stream->write(audio.p, audio_buffer.count * sizeof(int16_t));
-        }
+    auto audio_buffer = audio::dma::tx_empty_buffer();
+    for (size_t i = 0; i < audio_buffer.count; i++) {
+        audio_buffer.p[i].left = audio_buffer.p[i].right = audio.p[i];
+    }
+    if (stream && send_to_fifo) {
+        stream->write(audio.p, audio_buffer.count * sizeof(int16_t));
     }
 
     feed_audio_stats(audio);
 }
 
-void AudioOutput::fill_audio_buffer(const buffer_f32_t& audio, const bool send_to_fifo) {
+[[gnu::optimize("Os")]] void AudioOutput::fill_audio_buffer(const buffer_f32_t& audio, const bool send_to_fifo) {
     std::array<int16_t, 32> audio_int;
-    const bool upsample_2x = (audio.sampling_rate == 12000) && (audio::dma::hardware_sample_rate() == 24000);
+    for (size_t i = 0; i < audio_int.size(); i++) {
+        audio_int[i] = __SSAT(static_cast<int32_t>(audio.p[i] * k), 16);
+    }
 
-    if (upsample_2x) {
-        const size_t n = (audio.count < audio_int.size()) ? audio.count : audio_int.size();
-        for (size_t i = 0; i < n; i++) {
-            const int32_t sample_int = audio.p[i] * k;
-            audio_int[i] = __SSAT(sample_int, 16);
+    size_t stream_count = 0;
+    if ((audio.sampling_rate == 12000) && audio::dma::is_24khz_hardware_rate()) {
+        for (size_t half = 0; half < 2; half++) {
+            auto audio_buffer = audio::dma::tx_empty_buffer();
+            if (audio_buffer.count < 32) {
+                prev_upsample_sample = audio_int[31];
+                break;
+            }
+            const int16_t* src = &audio_int[half * 16];
+            for (size_t i = 0; i < 16; i++) {
+                const int16_t cur = src[i];
+                const int16_t mid = static_cast<int16_t>((static_cast<int32_t>(prev_upsample_sample) + cur) >> 1);
+                audio_buffer.p[2 * i].left = audio_buffer.p[2 * i].right = mid;
+                audio_buffer.p[2 * i + 1].left = audio_buffer.p[2 * i + 1].right = cur;
+                prev_upsample_sample = cur;
+            }
         }
-        write_upsampled_2x(audio_int.data(), n);
-        if (stream && send_to_fifo) {
-            stream->write(audio_int.data(), n * sizeof(audio_int[0]));
-        }
+        stream_count = audio_int.size();
     } else {
         auto audio_buffer = audio::dma::tx_empty_buffer();
         for (size_t i = 0; i < audio_buffer.count; i++) {
-            const int32_t sample_int = audio.p[i] * k;
-            const int32_t sample_saturated = __SSAT(sample_int, 16);
-            audio_buffer.p[i].left = audio_buffer.p[i].right = sample_saturated;
-            audio_int[i] = sample_saturated;
+            audio_buffer.p[i].left = audio_buffer.p[i].right = audio_int[i];
         }
-        if (stream && send_to_fifo) {
-            stream->write(audio_int.data(), audio_buffer.count * sizeof(audio_int[0]));
-        }
+        stream_count = audio_buffer.count;
+    }
+
+    if (stream && send_to_fifo) {
+        stream->write(audio_int.data(), stream_count * sizeof(audio_int[0]));
     }
 
     feed_audio_stats(audio);

@@ -87,7 +87,6 @@ class AudioOutput {
 
     void on_block(const buffer_f32_t& audio);
 
-    void write_upsampled_2x(const int16_t* samples, const size_t count);
     void fill_audio_buffer(const buffer_s16_t& audio, const bool send_to_fifo);
     void fill_audio_buffer(const buffer_f32_t& audio, const bool send_to_fifo);
 

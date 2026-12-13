@@ -179,14 +179,14 @@ static void rx_error() {
     disable();
 }
 
-static void configure_tx() {
+[[gnu::optimize("Os")]] static void configure_tx() {
     const auto peripheral = reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO);
     const auto control_value = control_tx(tx_transfer_samples * sizeof(sample_t));
     for (size_t i = 0; i < tx_transfers_per_buffer; i++) {
         const auto memory = reinterpret_cast<uint32_t>(&tx_storage[i * tx_transfer_samples]);
         lli_tx_loop[i].srcaddr = memory;
         lli_tx_loop[i].destaddr = peripheral;
-        lli_tx_loop[i].lli = lli_pointer(&lli_tx_loop[(i + 1) % tx_transfers_per_buffer]);
+        lli_tx_loop[i].lli = lli_pointer(&lli_tx_loop[(i + 1) & tx_transfers_mask]);
         lli_tx_loop[i].control = control_value;
     }
 }
@@ -217,9 +217,7 @@ static void enable_rx() {
 
 static void init_audio_out_ring(sample_t* storage, size_t frames_per_transfer, size_t transfer_count) {
     if (!storage || (reinterpret_cast<uintptr_t>(storage) & 3) ||
-        (frames_per_transfer != 32 && frames_per_transfer != 64) ||
-        transfer_count == 0 || transfer_count > lli_tx_loop.size() ||
-        (transfer_count & (transfer_count - 1)) != 0)
+        (frames_per_transfer != 32 && frames_per_transfer != 64))
         return;
 
     tx_storage = storage;
@@ -267,9 +265,8 @@ void shrink_tx_buffer(bool shrink) {
         lli_tx_loop[0].lli = lli_pointer(&lli_tx_loop[1]);
 }
 
-uint32_t hardware_sample_rate() {
-    const uint32_t divisor = ((LPC_CGU->IDIVD_CTRL.word >> 2) & 0x0f) + 1;
-    return 48000u / divisor;
+bool is_24khz_hardware_rate() {
+    return ((LPC_CGU->IDIVD_CTRL.word >> 2) & 0x0f) == 1;
 }
 
 void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) {
@@ -277,9 +274,8 @@ void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) 
     if (freq == 0 || sample_rate == 0)
         return;
 
-    const uint32_t hw_rate = hardware_sample_rate();
-    if (sample_rate == 12000 && hw_rate == 24000) {
-        sample_rate = hw_rate;
+    if (sample_rate == 12000 && is_24khz_hardware_rate()) {
+        sample_rate = 24000;
     }
 
     const size_t tx_buffer_samples = tx_transfers_per_buffer * tx_transfer_samples;
