@@ -77,8 +77,10 @@ __attribute__((section(".external_app.app_fmradio.application_information"), use
     /*.menu_location = */ app_location_t::RX,
     /*.desired_menu_position = */ -1,
 
-    // this has to be the biggest baseband used by the app. Radio is using AM,NFM,WFM and AM is the biggest
-    /*.m4_app_tag = portapack::spi_flash::image_tag_am_audio */ {'P', 'A', 'M', 'A'},
+    // This must be the largest baseband used by the app.  WFM grew with the
+    // stereo/RDS decoder, so bundling AM here lets loading WFM overwrite the
+    // external app's M0 code and causes an M0 Hard Fault at launch.
+    /*.m4_app_tag = portapack::spi_flash::image_tag_wfm_audio */ {'P', 'W', 'F', 'M'},
     /*.m4_app_offset = */ 0x00000000,  // will be filled at compile time
 };
 }
