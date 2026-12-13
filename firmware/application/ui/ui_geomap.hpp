@@ -213,13 +213,15 @@ class GeoPos : public View {
    public:
     enum alt_unit {
         FEET = 0,
-        METERS
+        METERS,
+        COG  // course over ground in degrees (marine targets, issue #2784)
     };
     enum spd_unit {
         NONE = 0,
         MPH,
         KMPH,
         KNOTS,
+        SOG,  // speed over ground in knots (marine targets, issue #2784)
         HIDDEN = 255
     };
 

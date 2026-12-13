@@ -305,11 +305,13 @@ AISRecentEntryDetailView::AISRecentEntryDetailView(NavigationView& nav) {
     };
 
     button_see_map.on_select = [this, &nav](Button&) {
+        // Course over ground is reported in 0.1 deg steps; 3600 means "not available".
+        const int32_t cog_deg = entry_.last_position.course_over_ground >= 3600 ? 0 : entry_.last_position.course_over_ground / 10;
         geomap_view = nav.push<GeoMapView>(
             format::text(entry_.name),
-            0,
-            GeoPos::alt_unit::METERS,
-            GeoPos::spd_unit::KNOTS,
+            cog_deg,
+            GeoPos::alt_unit::COG,
+            GeoPos::spd_unit::SOG,
             format::latlon_float(entry_.last_position.latitude.normalized()),
             format::latlon_float(entry_.last_position.longitude.normalized()),
             entry_.last_position.true_heading,
@@ -331,8 +333,11 @@ AISRecentEntryDetailView& AISRecentEntryDetailView::operator=(const AISRecentEnt
 }
 
 void AISRecentEntryDetailView::update_position() {
-    if (send_updates)
-        geomap_view->update_position(format::latlon_float(entry_.last_position.latitude.normalized()), format::latlon_float(entry_.last_position.longitude.normalized()), (float)entry_.last_position.true_heading, 0, entry_.last_position.speed_over_ground > 1022 ? 0 : entry_.last_position.speed_over_ground / 10);
+    if (send_updates) {
+        // CoG shown in place of altitude for vessels (0.1 deg steps, 3600 = n/a).
+        const int32_t cog_deg = entry_.last_position.course_over_ground >= 3600 ? 0 : entry_.last_position.course_over_ground / 10;
+        geomap_view->update_position(format::latlon_float(entry_.last_position.latitude.normalized()), format::latlon_float(entry_.last_position.longitude.normalized()), (float)entry_.last_position.true_heading, cog_deg, entry_.last_position.speed_over_ground > 1022 ? 0 : entry_.last_position.speed_over_ground / 10);
+    }
 }
 
 bool AISRecentEntryDetailView::add_map_marker(const AISRecentEntry& entry) {
