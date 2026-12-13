@@ -349,6 +349,9 @@ class WM8731 : public audio::Codec {
     bool speaker_disable_supported() const override {
         return false;
     }
+    bool supports_12khz() const override {
+        return false;
+    }
 
     void microphone_enable(int8_t wm8731_boost_GUI, bool mic_to_HP_enabled) override {
         microphone_mute(true);  // c/m to reduce "plop noise" when changing wm8731_boost_GUI.
