@@ -43,13 +43,15 @@
 #include "freqman_db.hpp"
 #include "ui_freqman.hpp"
 
+#include <cstring>
+
 using namespace ui;
 
 namespace ui::external_app::fmradio {
 
 #include "external/ui_grapheq.hpp"
 
-#define FMR_BTNGRID_TOP 60
+#define FMR_BTNGRID_TOP 76
 
 class FmRadioView : public View {
    public:
@@ -78,6 +80,10 @@ class FmRadioView : public View {
     audio::Rate audio_sampling_rate = audio::Rate::Hz_48000;
     uint8_t radio_bw = 0;
     uint32_t current_theme{0};
+    uint32_t rds_generation{0};
+    int8_t rds_last_ab{-1};
+    bool rds_rt_valid{false};
+    char rds_rt[65]{};
     app_settings::SettingsManager settings_{
         "rx_fmradio",
         app_settings::Mode::RX,
@@ -161,13 +167,17 @@ class FmRadioView : public View {
         {21 * 8, 10, 6 * 8, 4}};
 
     Waveform waveform{
-        {0, 20, UI_POS_MAXWIDTH, 2 * 16},
+        {0, 36, UI_POS_MAXWIDTH, 2 * 16},
         audio_spectrum,
         128,
         0,
         false,
         Theme::getInstance()->bg_darkest->foreground,
         true};
+
+    Text text_rds_rt{
+        {0, 20, UI_POS_MAXWIDTH, UI_POS_HEIGHT(1)},
+        ""};
 
     GraphEq gr{{2, FMR_BTNGRID_TOP, UI_POS_MAXWIDTH - 4, UI_POS_MAXHEIGHT - FMR_BTNGRID_TOP}, true};
 
@@ -190,6 +200,11 @@ class FmRadioView : public View {
     std::string to_nice_freq(rf::Frequency freq);
     void on_audio_spectrum();
     void change_mode(int32_t mod);
+    void reset_rds_state();
+    void update_rds_text();
+    bool rds_rt_has_terminator() const;
+    void update_rds_rt_segment(uint8_t segment, const char* text, size_t length, size_t offset);
+    void handle_rds_group(const RDSGroupMessage& message);
 
     void show_hide_gfx(bool show);
 
@@ -234,6 +249,12 @@ class FmRadioView : public View {
                 audio_spectrum_update = false;
                 on_audio_spectrum();
             }
+        }};
+    MessageHandlerRegistration message_handler_rds{
+        Message::ID::RdsData,
+        [this](const Message* const p) {
+            const auto message = *reinterpret_cast<const RDSGroupMessage*>(p);
+            this->handle_rds_group(message);
         }};
 };
 

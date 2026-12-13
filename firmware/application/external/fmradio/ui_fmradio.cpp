@@ -69,6 +69,7 @@ void FmRadioView::change_mode(int32_t mod) {
     audio::output::stop();
     receiver_model.disable();
     baseband::shutdown();
+    reset_rds_state();
 
     audio_spectrum_update = false;                       // Reset spectrum update flag
     std::fill(audio_spectrum, audio_spectrum + 128, 0);  // Clear spectrum buffer
@@ -134,6 +135,11 @@ void FmRadioView::change_mode(int32_t mod) {
     audio::output::start();
     receiver_model.set_headphone_volume(receiver_model.headphone_volume());  // WM8731 hack
     receiver_model.enable();
+
+    if (receiver_mode == ReceiverModel::Mode::WidebandFMAudio) {
+        ++rds_generation;
+        baseband::reset_wfm_rds(rds_generation);
+    }
 }
 
 FmRadioView::FmRadioView(NavigationView& nav)
@@ -148,6 +154,7 @@ FmRadioView::FmRadioView(NavigationView& nav)
                   &field_bw,
                   &text_mode_label,
                   &field_modulation,
+                  &text_rds_rt,
                   &btn_fav_save,
                   &txt_save_help,
                   &btn_fav_0,
@@ -167,6 +174,10 @@ FmRadioView::FmRadioView(NavigationView& nav)
 
     txt_save_help.set_focusable(false);
     txt_save_help.hidden(true);
+    text_rds_rt.set_style(Theme::getInstance()->fg_cyan);
+    text_rds_rt.hidden(true);
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
     for (uint8_t i = 0; i < 12; ++i) {
         if (freq_fav_list[i].frequency == 0) {
             freq_fav_list[i].frequency = 87000000;
@@ -179,6 +190,13 @@ FmRadioView::FmRadioView(NavigationView& nav)
     }
 
     field_frequency.set_step(25000);
+    field_frequency.updated = [this](rf::Frequency) {
+        if (receiver_mode == ReceiverModel::Mode::WidebandFMAudio) {
+            ++rds_generation;
+            baseband::reset_wfm_rds(rds_generation);
+        }
+        reset_rds_state();
+    };
     change_mode(static_cast<int32_t>(ReceiverModel::Mode::WidebandFMAudio));
     field_modulation.set_by_value(static_cast<int32_t>(ReceiverModel::Mode::WidebandFMAudio));
 
@@ -235,6 +253,9 @@ void FmRadioView::on_btn_clicked(uint8_t i) {
         set_dirty();
         return;
     }
+
+    // Clear the previous station's RadioText as soon as a preset is selected.
+    reset_rds_state();
     field_frequency.set_value(freq_fav_list[i].frequency);
     field_modulation.set_by_value(freq_fav_list[i].modulation);
     change_mode(freq_fav_list[i].modulation);
@@ -279,6 +300,116 @@ void FmRadioView::on_audio_spectrum() {
         std::fill(audio_spectrum, audio_spectrum + 128, 0);
         waveform.set_dirty();
     }
+}
+
+void FmRadioView::reset_rds_state() {
+    rds_last_ab = -1;
+    rds_rt_valid = false;
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
+    text_rds_rt.set("");
+    text_rds_rt.hidden(true);
+}
+
+void FmRadioView::update_rds_text() {
+    if (!rds_rt_valid) {
+        text_rds_rt.hidden(true);
+        return;
+    }
+
+    size_t end = 64;
+    for (size_t i = 0; i < 64; ++i) {
+        if (rds_rt[i] == '\r') {
+            end = i;
+            break;
+        }
+    }
+    size_t start = 0;
+    while (start < end && rds_rt[start] == ' ') ++start;
+    while (end > start && rds_rt[end - 1] == ' ') --end;
+
+    if (start == end) {
+        text_rds_rt.hidden(true);
+        return;
+    }
+
+    text_rds_rt.set("RT: " + std::string(rds_rt + start, end - start));
+    text_rds_rt.hidden(false);
+}
+
+bool FmRadioView::rds_rt_has_terminator() const {
+    for (size_t i = 0; i < 64; ++i) {
+        if (rds_rt[i] == '\r') {
+            return true;
+        }
+    }
+    return false;
+}
+
+void FmRadioView::update_rds_rt_segment(
+    uint8_t segment,
+    const char* text,
+    size_t length,
+    size_t offset) {
+    bool changed = false;
+    for (size_t i = 0; i < length; ++i) {
+        if (((text[i] >= 32 && text[i] <= 126) || text[i] == '\r') &&
+            rds_rt[offset + i] != text[i]) {
+            changed = true;
+            break;
+        }
+    }
+
+    // Some broadcasters update the song title without toggling the RT A/B flag.
+    // Once a complete message was received, a changed segment starts a new one.
+    if (rds_rt_valid && changed && (segment == 0 || rds_rt_has_terminator())) {
+        std::memset(rds_rt, ' ', 64);
+        rds_rt_valid = false;
+    }
+
+    for (size_t i = 0; i < length; ++i) {
+        if ((text[i] >= 32 && text[i] <= 126) || text[i] == '\r') {
+            rds_rt[offset + i] = text[i];
+        }
+    }
+    rds_rt_valid = true;
+}
+
+void FmRadioView::handle_rds_group(const RDSGroupMessage& msg) {
+    if (receiver_mode != ReceiverModel::Mode::WidebandFMAudio ||
+        msg.is_debug || msg.debug_2 != rds_generation) {
+        return;
+    }
+
+    const uint8_t group_type = (msg.block_b >> 12) & 0x0F;
+    if (group_type != 2) {
+        return;
+    }
+
+    const uint8_t segment = msg.block_b & 0x0F;
+    const uint8_t group_version = (msg.block_b >> 11) & 0x01;
+    const int8_t ab_flag = static_cast<int8_t>((msg.block_b >> 4) & 0x01);
+    if (rds_last_ab != -1 && ab_flag != rds_last_ab) {
+        std::memset(rds_rt, ' ', 64);
+        rds_rt_valid = false;
+    }
+    rds_last_ab = ab_flag;
+
+    if (group_version == 0 && !msg.is_c_prime) {
+        const char text[4] = {
+            static_cast<char>((msg.block_c >> 8) & 0xFF),
+            static_cast<char>(msg.block_c & 0xFF),
+            static_cast<char>((msg.block_d >> 8) & 0xFF),
+            static_cast<char>(msg.block_d & 0xFF)};
+        update_rds_rt_segment(segment, text, 4, segment * 4);
+    } else if (group_version == 1) {
+        const char text[2] = {
+            static_cast<char>((msg.block_d >> 8) & 0xFF),
+            static_cast<char>(msg.block_d & 0xFF)};
+        update_rds_rt_segment(segment, text, 2, segment * 2);
+    }
+
+    update_rds_text();
 }
 
 }  // namespace ui::external_app::fmradio
