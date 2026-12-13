@@ -2018,10 +2018,16 @@ class MorseRXfreqMessage : public Message {
 
 class MorseRXConfigureMessage : public Message {
    public:
-    constexpr MorseRXConfigureMessage(uint8_t mode)
+    constexpr MorseRXConfigureMessage(uint8_t mode, bool sidetone_enabled = false, uint16_t sidetone_freq = 800)
         : Message{ID::MorseRXConfig},
-          mode{mode} {}
+          mode{mode},
+          sidetone_enabled{sidetone_enabled},
+          sidetone_freq{sidetone_freq} {}
     uint8_t mode = 0;
+    // Replace the demodulated audio with a clean keyed tone so CW is audible by
+    // ear (sidetone/BFO), gated on the decoder's on/off state.
+    bool sidetone_enabled = false;
+    uint16_t sidetone_freq = 800;
 };
 
 class TXDisabledMessage : public Message {
