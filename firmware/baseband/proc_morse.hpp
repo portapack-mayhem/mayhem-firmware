@@ -39,7 +39,7 @@ class MorseProcessor : public BasebandProcessor {
     void on_message(const Message* const p) override;
 
    private:
-    void configure(uint8_t mode);
+    void configure(uint8_t mode, bool sidetone_enabled, uint16_t sidetone_freq);
     buffer_f32_t demodulate(const buffer_c16_t& channel);
     void update_goertzel_coeff(float freq);
     void measure_frequency(int32_t sample);
@@ -102,6 +102,13 @@ class MorseProcessor : public BasebandProcessor {
 
     float dc_average = 0.0f;  // DC level tracking
     int32_t dc_average_int = 0;
+
+    // --- Sidetone generator ---
+    // When enabled, the demodulated audio is replaced by a keyed tone (gated on
+    // was_signaling) so on/off CW is audible as clean beeps instead of clicks.
+    bool sidetone_enabled{false};
+    float sidetone_phase{0.0f};
+    float sidetone_phase_inc{0.0f};
 
     MorseRXDataMessage message{};
     MorseRXfreqMessage freq_message{};
