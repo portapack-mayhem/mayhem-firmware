@@ -1067,6 +1067,28 @@ static constexpr Bitmap bitmap_icon_clk_int{
     {8, 16},
     bitmap_icon_clk_int_data};
 
+static constexpr uint8_t bitmap_icon_clk_pp_data[] = {
+    0x00,
+    0x00,
+    0xDC,
+    0x54,
+    0x54,
+    0x54,
+    0x54,
+    0x76,
+    0x00,
+    0x7C,
+    0x44,
+    0x44,
+    0x44,
+    0x7C,
+    0x00,
+    0x00,
+};
+static constexpr Bitmap bitmap_icon_clk_pp{
+    {8, 16},
+    bitmap_icon_clk_pp_data};
+
 static constexpr uint8_t bitmap_icon_codetx_data[] = {
     0x00,
     0x00,

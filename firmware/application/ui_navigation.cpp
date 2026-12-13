@@ -496,9 +496,21 @@ void SystemStatusView::refresh() {
 
     status_icons.update_layout();
 
-    // Clock status
-    bool external_clk = portapack::clock_manager.get_reference().source == ClockManager::ReferenceSource::External;
-    button_clock_status.set_bitmap(external_clk ? &bitmap_icon_clk_ext : &bitmap_icon_clk_int);
+    // Clock status: distinct icon per reference source (issue #3260):
+    // external SMA/TCXO input, PortaPack onboard TCXO, or HackRF onboard crystal.
+    const Bitmap* clk_bitmap;
+    switch (portapack::clock_manager.get_reference().source) {
+        case ClockManager::ReferenceSource::External:
+            clk_bitmap = &bitmap_icon_clk_ext;
+            break;
+        case ClockManager::ReferenceSource::PortaPack:
+            clk_bitmap = &bitmap_icon_clk_pp;
+            break;
+        default:  // Xtal: HackRF onboard crystal
+            clk_bitmap = &bitmap_icon_clk_int;
+            break;
+    }
+    button_clock_status.set_bitmap(clk_bitmap);
     button_clock_status.set_foreground(pmem::clkout_enabled() ? *Theme::getInstance()->status_active : Theme::getInstance()->fg_light->foreground);
 
     // Antenna DC Bias
