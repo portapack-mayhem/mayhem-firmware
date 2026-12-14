@@ -127,17 +127,19 @@ constexpr gpdma::channel::Config config_rx() {
 /* TODO: Clean up terminology around "buffer", "transfer", "samples" */
 
 constexpr size_t buffer_samples_log2n = 7;
-constexpr size_t buffer_samples = (1 << buffer_samples_log2n);  // 2^7 = 128 byte circular DMA buffer
+constexpr size_t buffer_samples = (1 << buffer_samples_log2n);  // 128 stereo frames (512 bytes) in the legacy DMA ring
 constexpr size_t transfers_per_buffer_log2n = 2;
 constexpr size_t transfers_per_buffer = (1 << transfers_per_buffer_log2n);  // 2^2 = 4 transfer buffers in the circular buffer
 constexpr size_t transfer_samples = buffer_samples / transfers_per_buffer;  // 128/4 = 32 samples in each transfer buffer
 constexpr size_t transfers_mask = transfers_per_buffer - 1;
 
-constexpr size_t buffer_bytes = buffer_samples * sizeof(sample_t);
 constexpr size_t transfer_bytes = transfer_samples * sizeof(sample_t);
 
 static std::array<sample_t, buffer_samples> buffer_tx;
 static std::array<sample_t, buffer_samples> buffer_rx;
+
+static sample_t* tx_storage = nullptr;
+static size_t tx_transfer_samples = transfer_samples;
 
 static std::array<gpdma::channel::LLI, transfers_per_buffer> lli_tx_loop;
 static std::array<gpdma::channel::LLI, transfers_per_buffer> lli_rx_loop;
@@ -149,6 +151,8 @@ static volatile const gpdma::channel::LLI* tx_next_lli = nullptr;
 static volatile const gpdma::channel::LLI* rx_next_lli = nullptr;
 
 static bool single_tx_buffer = false;
+static bool tx_write_synced = false;
+static size_t tx_write_index = 0;
 static uint32_t beep_duration_downcounter = 0;
 
 static void tx_transfer_complete() {
@@ -173,9 +177,9 @@ static void rx_error() {
 
 static void configure_tx() {
     const auto peripheral = reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO);
-    const auto control_value = control_tx(transfer_bytes);
+    const auto control_value = control_tx(tx_transfer_samples * sizeof(sample_t));
     for (size_t i = 0; i < lli_tx_loop.size(); i++) {
-        const auto memory = reinterpret_cast<uint32_t>(&buffer_tx[i * transfer_samples]);
+        const auto memory = reinterpret_cast<uint32_t>(&tx_storage[i * tx_transfer_samples]);
         lli_tx_loop[i].srcaddr = memory;
         lli_tx_loop[i].destaddr = peripheral;
         lli_tx_loop[i].lli = lli_pointer(&lli_tx_loop[(i + 1) % lli_tx_loop.size()]);
@@ -208,6 +212,17 @@ static void enable_rx() {
 }
 
 void init_audio_out() {
+    init_audio_out(buffer_tx.data(), transfer_samples);
+}
+
+void init_audio_out(sample_t* storage, size_t frames_per_transfer) {
+    if (!storage || (reinterpret_cast<uintptr_t>(storage) & 3) ||
+        (frames_per_transfer != 32 && frames_per_transfer != 64))
+        return;
+
+    tx_storage = storage;
+    tx_transfer_samples = frames_per_transfer;
+    tx_write_synced = false;
     gpdma_channel_i2s0_tx.set_handlers(tx_transfer_complete, tx_error);
     // LPC_GPDMA->SYNC |= (1 << gpdma_tx_peripheral);
     configure_tx();
@@ -228,6 +243,8 @@ void disable() {
 
 void shrink_tx_buffer(bool shrink) {
     single_tx_buffer = shrink;
+    tx_write_synced = false;
+    memset(tx_storage, 0, transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
 
     if (transfers_per_buffer == 1)
         return;
@@ -243,15 +260,17 @@ void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) 
     if (freq == 0 || sample_rate == 0)
         return;
 
+    const size_t tx_buffer_samples = transfers_per_buffer * tx_transfer_samples;
+
     // Fill entire buffer with sine waves
     tone_gen.configure_beep(freq, sample_rate);
-    for (size_t i = 0; i < buffer_samples; i++)
-        buffer_tx[i].left = buffer_tx[i].right = tone_gen.process_beep();
+    for (size_t i = 0; i < tx_buffer_samples; i++)
+        tx_storage[i].left = tx_storage[i].right = tone_gen.process_beep();
 
     // Try to adjust DMA transfer count to align with full sine waves for a better tone
     float samples_per_sine_wave = float(sample_rate) / freq;
-    uint32_t sine_waves_per_buffer = buffer_samples / samples_per_sine_wave;
-    size_t sample_count = (sine_waves_per_buffer == 0) ? buffer_samples : sine_waves_per_buffer * samples_per_sine_wave + 0.5;
+    uint32_t sine_waves_per_buffer = tx_buffer_samples / samples_per_sine_wave;
+    size_t sample_count = (sine_waves_per_buffer == 0) ? tx_buffer_samples : sine_waves_per_buffer * samples_per_sine_wave + 0.5;
 
     // Use single larger transfer buffer with sample count determined above
     lli_tx_loop[0].lli = lli_pointer(&lli_tx_loop[0]);
@@ -267,10 +286,10 @@ void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) 
 
 void beep_stop() {
     // Clear audio DMA buffer
-    memset(&buffer_tx, 0, buffer_bytes);
+    memset(tx_storage, 0, transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
 
     // Restore DMA linked list to use multiple smaller buffers
-    lli_tx_loop[0].control = control_tx(transfer_bytes);
+    lli_tx_loop[0].control = control_tx(tx_transfer_samples * sizeof(sample_t));
     if (!single_tx_buffer && (transfers_per_buffer > 1)) {
         lli_tx_loop[0].lli = lli_pointer(&lli_tx_loop[1]);
     }
@@ -279,9 +298,21 @@ void beep_stop() {
 buffer_t tx_empty_buffer() {
     const auto next_lli = tx_next_lli;
     if (next_lli) {
+        if (single_tx_buffer) {
+            return {reinterpret_cast<sample_t*>(lli_tx_loop[0].srcaddr), tx_transfer_samples};
+        }
         const size_t next_index = next_lli - &lli_tx_loop[0];
-        const size_t free_index = (single_tx_buffer) ? 0 : (next_index + transfers_per_buffer - 2) & transfers_mask;
-        return {reinterpret_cast<sample_t*>(lli_tx_loop[free_index].srcaddr), transfer_samples};
+        const size_t active_index = (next_index + transfers_per_buffer - 1) & transfers_mask;
+        if (!tx_write_synced) {
+            tx_write_index = (next_index + 1) & transfers_mask;
+            tx_write_synced = true;
+        } else {
+            tx_write_index = (tx_write_index + 1) & transfers_mask;
+            if (tx_write_index == active_index || tx_write_index == next_index) {
+                tx_write_index = (next_index + 1) & transfers_mask;
+            }
+        }
+        return {reinterpret_cast<sample_t*>(lli_tx_loop[tx_write_index].srcaddr), tx_transfer_samples};
     } else {
         return {nullptr, 0};
     }

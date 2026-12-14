@@ -51,11 +51,11 @@ void SoundBoardView::stop() {
 
     // button_play.set_bitmap(&bitmap_play);
     ready_signal = false;
+    progressbar.set_value(0);
 }
 
 void SoundBoardView::handle_replay_thread_done(const uint32_t return_code) {
     stop();
-    progressbar.set_value(0);
 
     if (return_code == ReplayThread::END_OF_FILE) {
         if (check_random.value()) {
@@ -137,8 +137,11 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     tx_view.set_transmitting(true);
 
-    if (tone_key_index == 0)
+    if (tone_key_index == 0) {
+        audio::set_rate(audio::Rate::Hz_48000);
+        audio::headphone::set_volume(receiver_model.headphone_volume());
         audio::output::start();
+    }
 }
 
 /*void SoundBoardView::show_infos() {

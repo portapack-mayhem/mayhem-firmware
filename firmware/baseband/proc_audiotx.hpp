@@ -30,7 +30,7 @@
 #include "audio_output.hpp"
 #include "audio_dma.hpp"
 
-#define AUDIO_OUTPUT_BUFFER_SIZE 32
+#define AUDIO_OUTPUT_BUFFER_SIZE 64
 
 class AudioTXProcessor : public BasebandProcessor {
    public:
@@ -55,6 +55,7 @@ class AudioTXProcessor : public BasebandProcessor {
     uint32_t sampling_rate{48000};
 
     int16_t audio_data[AUDIO_OUTPUT_BUFFER_SIZE];
+    uint32_t audio_sample_index{0};
     AudioOutput audio_output{};
 
     size_t progress_interval_samples = 0, progress_samples = 0;

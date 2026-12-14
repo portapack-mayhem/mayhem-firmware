@@ -37,6 +37,12 @@ namespace ui::external_app::fmradio {
 
 #include "external/ui_grapheq.cpi"
 
+namespace {
+constexpr uint16_t kRdsScrollStepFrames = 24;  // ~0.4s per step at 60 Hz
+constexpr uint16_t kRdsScrollHoldFrames = 60;  // ~1.0s pause at start/end
+constexpr size_t kRdsScrollStepChars = 1;
+}  // namespace
+
 void FmRadioView::focus() {
     field_frequency.focus();
 }
@@ -69,6 +75,7 @@ void FmRadioView::change_mode(int32_t mod) {
     audio::output::stop();
     receiver_model.disable();
     baseband::shutdown();
+    reset_rds_state();
 
     audio_spectrum_update = false;                       // Reset spectrum update flag
     std::fill(audio_spectrum, audio_spectrum + 128, 0);  // Clear spectrum buffer
@@ -124,6 +131,7 @@ void FmRadioView::change_mode(int32_t mod) {
         default:
             break;
     }
+    radio_bw = field_bw.selected_index();  // keep in sync with the default selected above
 
     receiver_model.set_modulation(receiver_mode);
 
@@ -133,6 +141,11 @@ void FmRadioView::change_mode(int32_t mod) {
     audio::output::start();
     receiver_model.set_headphone_volume(receiver_model.headphone_volume());  // WM8731 hack
     receiver_model.enable();
+
+    if (receiver_mode == ReceiverModel::Mode::WidebandFMAudio) {
+        ++rds_generation;
+        baseband::reset_wfm_rds(rds_generation);
+    }
 }
 
 FmRadioView::FmRadioView(NavigationView& nav)
@@ -147,6 +160,7 @@ FmRadioView::FmRadioView(NavigationView& nav)
                   &field_bw,
                   &text_mode_label,
                   &field_modulation,
+                  &text_rds_rt,
                   &btn_fav_save,
                   &txt_save_help,
                   &btn_fav_0,
@@ -166,6 +180,10 @@ FmRadioView::FmRadioView(NavigationView& nav)
 
     txt_save_help.set_focusable(false);
     txt_save_help.hidden(true);
+    text_rds_rt.set_style(Theme::getInstance()->fg_cyan);
+    text_rds_rt.hidden(true);
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
     for (uint8_t i = 0; i < 12; ++i) {
         if (freq_fav_list[i].frequency == 0) {
             freq_fav_list[i].frequency = 87000000;
@@ -178,6 +196,13 @@ FmRadioView::FmRadioView(NavigationView& nav)
     }
 
     field_frequency.set_step(25000);
+    field_frequency.updated = [this](rf::Frequency) {
+        if (receiver_mode == ReceiverModel::Mode::WidebandFMAudio) {
+            ++rds_generation;
+            baseband::reset_wfm_rds(rds_generation);
+        }
+        reset_rds_state();
+    };
     change_mode(static_cast<int32_t>(ReceiverModel::Mode::WidebandFMAudio));
     field_modulation.set_by_value(static_cast<int32_t>(ReceiverModel::Mode::WidebandFMAudio));
 
@@ -234,9 +259,13 @@ void FmRadioView::on_btn_clicked(uint8_t i) {
         set_dirty();
         return;
     }
+
+    // Clear the previous station's RadioText as soon as a preset is selected.
+    reset_rds_state();
     field_frequency.set_value(freq_fav_list[i].frequency);
     field_modulation.set_by_value(freq_fav_list[i].modulation);
     change_mode(freq_fav_list[i].modulation);
+    field_bw.set_selected_index(freq_fav_list[i].bandwidth);  // restore saved bandwidth, triggers on_change
 }
 
 std::string FmRadioView::to_nice_freq(rf::Frequency freq) {
@@ -276,6 +305,193 @@ void FmRadioView::on_audio_spectrum() {
         // Fallback: Clear waveform if no valid data
         std::fill(audio_spectrum, audio_spectrum + 128, 0);
         waveform.set_dirty();
+    }
+}
+
+void FmRadioView::on_frame_sync() {
+    if (audio_spectrum_update) {
+        audio_spectrum_update = false;
+        on_audio_spectrum();
+    }
+
+    if (!rds_rt_valid || text_rds_rt.hidden()) {
+        return;
+    }
+
+    size_t end = 64;
+    for (size_t i = 0; i < 64; ++i) {
+        if (rds_rt[i] == '\r') {
+            end = i;
+            break;
+        }
+    }
+    size_t start = 0;
+    while (start < end && rds_rt[start] == ' ') ++start;
+    while (end > start && rds_rt[end - 1] == ' ') --end;
+
+    if (end <= start) {
+        return;
+    }
+
+    const size_t full_len = end - start;
+    const size_t max_rt_length = screen_width / 8;
+
+    if (max_rt_length == 0 || full_len <= max_rt_length) {
+        rds_scroll_ticks = 0;
+        rds_scroll_offset = 0;
+        return;
+    }
+
+    const size_t max_offset = full_len - max_rt_length;
+    if (rds_scroll_offset > max_offset) {
+        rds_scroll_offset = 0;
+        rds_scroll_ticks = 0;
+        update_rds_text();
+        return;
+    }
+
+    ++rds_scroll_ticks;
+    uint16_t threshold = kRdsScrollStepFrames;
+    if (rds_scroll_offset == 0 || rds_scroll_offset == max_offset) {
+        threshold = kRdsScrollHoldFrames;
+    }
+    if (rds_scroll_ticks >= threshold) {
+        rds_scroll_ticks = 0;
+        if (rds_scroll_offset < max_offset) {
+            rds_scroll_offset = std::min(max_offset, rds_scroll_offset + kRdsScrollStepChars);
+        } else {
+            rds_scroll_offset = 0;
+        }
+        update_rds_text();
+    }
+}
+
+void FmRadioView::reset_rds_scroll() {
+    rds_scroll_ticks = 0;
+    rds_scroll_offset = 0;
+}
+
+void FmRadioView::reset_rds_state() {
+    rds_last_ab = -1;
+    rds_rt_valid = false;
+    rds_pi_valid = false;
+    rds_pi = 0;
+    reset_rds_scroll();
+    std::memset(rds_rt, ' ', 64);
+    rds_rt[64] = '\0';
+    text_rds_rt.set("");
+    text_rds_rt.hidden(true);
+}
+
+void FmRadioView::update_rds_text() {
+    if (!rds_rt_valid) {
+        text_rds_rt.hidden(true);
+        return;
+    }
+
+    size_t end = 64;
+    for (size_t i = 0; i < 64; ++i) {
+        if (rds_rt[i] == '\r') {
+            end = i;
+            break;
+        }
+    }
+    size_t start = 0;
+    while (start < end && rds_rt[start] == ' ') ++start;
+    while (end > start && rds_rt[end - 1] == ' ') --end;
+
+    if (start == end) {
+        text_rds_rt.hidden(true);
+        return;
+    }
+
+    const size_t full_len = end - start;
+    const size_t max_rt_length = screen_width / 8;
+    if (max_rt_length == 0) {
+        text_rds_rt.hidden(true);
+        return;
+    }
+
+    const size_t max_offset = (full_len > max_rt_length) ? (full_len - max_rt_length) : 0;
+    const size_t effective_offset = std::min(rds_scroll_offset, max_offset);
+    const size_t length = std::min(full_len - effective_offset, max_rt_length);
+
+    text_rds_rt.set(std::string(rds_rt + start + effective_offset, length));
+    text_rds_rt.hidden(false);
+}
+
+void FmRadioView::update_rds_rt_segment(
+    const char* text,
+    size_t length,
+    size_t offset) {
+    if (length == 0 || offset + length > 64) {
+        return;
+    }
+
+    bool updated = false;
+    for (size_t i = 0; i < length; ++i) {
+        if ((text[i] >= 32 && text[i] <= 126) || text[i] == '\r') {
+            if (rds_rt[offset + i] != text[i]) {
+                rds_rt[offset + i] = text[i];
+                updated = true;
+            }
+            if (text[i] == '\r') {
+                std::memset(rds_rt + offset + i + 1, ' ', 64 - (offset + i + 1));
+                break;
+            }
+        }
+    }
+
+    rds_rt[64] = '\0';
+    if (!rds_rt_valid || updated) {
+        rds_rt_valid = true;
+        update_rds_text();
+    }
+}
+
+void FmRadioView::handle_rds_group(const RDSGroupMessage& msg) {
+    if (receiver_mode != ReceiverModel::Mode::WidebandFMAudio ||
+        msg.is_debug || msg.debug_2 != rds_generation) {
+        return;
+    }
+
+    if (rds_pi_valid && msg.block_a != rds_pi) {
+        // A different programme appeared on this frequency; drop prior PI/RT state.
+        reset_rds_state();
+    }
+    rds_pi = msg.block_a;
+    rds_pi_valid = true;
+
+    const uint8_t group_type = (msg.block_b >> 12) & 0x0F;
+    if (group_type != 2) {
+        return;
+    }
+
+    const uint8_t segment = msg.block_b & 0x0F;
+    const uint8_t group_version = (msg.block_b >> 11) & 0x01;
+    const int8_t ab_flag = static_cast<int8_t>((msg.block_b >> 4) & 0x01);
+    if (rds_last_ab != -1 && ab_flag != rds_last_ab) {
+        std::memset(rds_rt, ' ', 64);
+        rds_rt[64] = '\0';
+        rds_rt_valid = false;
+        reset_rds_scroll();
+        text_rds_rt.set("");
+        text_rds_rt.hidden(true);
+    }
+    rds_last_ab = ab_flag;
+
+    if (group_version == 0 && !msg.is_c_prime) {
+        const char text[4] = {
+            static_cast<char>((msg.block_c >> 8) & 0xFF),
+            static_cast<char>(msg.block_c & 0xFF),
+            static_cast<char>((msg.block_d >> 8) & 0xFF),
+            static_cast<char>(msg.block_d & 0xFF)};
+        update_rds_rt_segment(text, 4, segment * 4);
+    } else if (group_version == 1) {
+        const char text[2] = {
+            static_cast<char>((msg.block_d >> 8) & 0xFF),
+            static_cast<char>(msg.block_d & 0xFF)};
+        update_rds_rt_segment(text, 2, segment * 2);
     }
 }
 

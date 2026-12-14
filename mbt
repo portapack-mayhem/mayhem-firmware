@@ -9,6 +9,12 @@ mbt_log() {
     printf "mbt: %s\n" "$*"
 }
 
+mbt_verbose_log() {
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        mbt_log "$*"
+    fi
+}
+
 mbt_error() {
     printf "mbt: error: %s\n" "$*" >&2
 }
@@ -36,7 +42,28 @@ mbt_default_jobs() {
     printf "%s" "$jobs"
 }
 
+# Inside the environment of ./shell.nix: dependencies and the toolchain come from nix.
+mbt_in_nix_shell() {
+    [[ -n "${MAYHEM_NIX_SHELL:-}" ]]
+}
+
+# On NixOS, re-run inside ./shell.nix. Nothing can be installed with a package
+# manager there, and the generic-Linux toolchain in ./armbin can't run.
+# MBT_NO_NIX=1 opts out (e.g. when using your own environment).
+mbt_maybe_enter_nix_shell() {
+    if [[ ! -e /etc/NIXOS ]] || mbt_in_nix_shell || [[ -n "${MBT_NO_NIX:-}" ]]; then
+        return 0
+    fi
+    mbt_command_exists nix-shell || mbt_die "NixOS detected but nix-shell is not in PATH."
+    mbt_log "NixOS detected; re-running inside nix-shell ($SCRIPT_PATH/shell.nix). Set MBT_NO_NIX=1 to skip."
+    exec nix-shell "$SCRIPT_PATH/shell.nix" --run "$(printf '%q ' "$SCRIPT_PATH/mbt" "$@")"
+}
+
 mbt_detect_distro() {
+    if mbt_in_nix_shell; then
+        printf "nix"
+        return 0
+    fi
     if mbt_command_exists apt-get; then
         printf "debian"
         return 0
@@ -66,6 +93,9 @@ mbt_install_deps() {
     distro="$(mbt_detect_distro)"
 
     case "$distro" in
+    nix)
+        mbt_log "dependencies are provided by shell.nix; nothing to install."
+        ;;
     debian)
         mbt_log "detected Debian-like environment; installing required packages."
         mbt_run_privileged apt-get update
@@ -89,11 +119,19 @@ mbt_install_deps() {
 mbt_sync_submodules() {
     local jobs
     jobs="$(mbt_default_jobs)"
-    mbt_log "syncing submodules."
-    git -C "$SCRIPT_PATH" submodule update --init --recursive --jobs "$((jobs * 2))"
+    mbt_verbose_log "syncing submodules."
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        git -C "$SCRIPT_PATH" submodule update --init --recursive --jobs "$((jobs * 2))"
+    else
+        git -C "$SCRIPT_PATH" submodule update --init --recursive --quiet --jobs "$((jobs * 2))"
+    fi
 }
 
 mbt_enable_toolchain_env() {
+    if mbt_in_nix_shell; then
+        mbt_log "using toolchain from shell.nix: $(command -v arm-none-eabi-gcc)"
+        return 0
+    fi
     export MBT_ROOT="$SCRIPT_PATH"
     export MBT_TOOLCHAIN_DIR="${MBT_TOOLCHAIN_DIR:-$SCRIPT_PATH/armbin}"
     export MBT_TOOLCHAIN_URL="${MBT_TOOLCHAIN_URL:-$DEFAULT_TOOLCHAIN_URL}"
@@ -117,7 +155,7 @@ mbt_enable_toolchain_env() {
 mbt_use_existing_toolchain_env() {
     local repo_toolchain_bin="$SCRIPT_PATH/armbin/bin"
 
-    if [[ ! -d "$repo_toolchain_bin" ]]; then
+    if mbt_in_nix_shell || [[ ! -d "$repo_toolchain_bin" ]]; then
         return 0
     fi
 
@@ -203,6 +241,7 @@ Build options:
   --clean                        Remove build directory, run libopencm3 clean, and exit
   --cmake-arg <arg>              Extra CMake configure arg (repeatable)
   --build-arg <arg>              Extra cmake --build arg (repeatable)
+  -v, --verbose                  Enable verbose configure and build output
   -y, --non-interactive          Fail instead of prompting when required input is missing
   -h, --help                     Show this help
 
@@ -254,7 +293,7 @@ mbt_doctor() {
     done
 
     toolchain_cc="$SCRIPT_PATH/armbin/bin/arm-none-eabi-gcc"
-    if [[ -x "$toolchain_cc" ]]; then
+    if [[ -x "$toolchain_cc" ]] && ! mbt_in_nix_shell; then
         toolchain_version="$("$toolchain_cc" -dumpfullversion 2>/dev/null || "$toolchain_cc" -dumpversion 2>/dev/null || true)"
         printf "  [ok] arm-none-eabi-gcc %s (%s)\n" "$toolchain_version" "$toolchain_cc"
         if [[ "$toolchain_version" != "9.2.1" ]]; then
@@ -340,8 +379,12 @@ mbt_clean_libopencm3() {
     if [[ "$quiet" -eq 1 ]]; then
         make -C "$libopencm3_dir" clean >/dev/null 2>&1
     else
-        mbt_log "cleaning libopencm3: $libopencm3_dir"
-        make -C "$libopencm3_dir" clean
+        mbt_verbose_log "cleaning libopencm3: $libopencm3_dir"
+        if [[ -n "${MBT_VERBOSE:-}" ]]; then
+            make -C "$libopencm3_dir" clean
+        else
+            make -C "$libopencm3_dir" clean >/dev/null
+        fi
     fi
 }
 
@@ -464,16 +507,25 @@ mbt_build() {
         fi
     fi
 
+    local verbose_cmake="OFF"
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        verbose_cmake="ON"
+    fi
+
     cmake_args=(
         -S "$SCRIPT_PATH"
         -B "$build_dir"
         -G "$generator"
         "-DUSE_CCACHE=$use_ccache"
+        "-DVERBOSE_BUILD=$verbose_cmake"
     )
+    if [[ "$verbose_cmake" == "OFF" ]]; then
+        cmake_args+=(--log-level=WARNING)
+    fi
     cmake_args+=("${device_args[@]}")
     cmake_args+=("${cmake_extra_args[@]}")
 
-    mbt_log "configuring build for $device in $build_dir"
+    mbt_verbose_log "configuring build for $device in $build_dir"
     if ! cmake "${cmake_args[@]}"; then
         mbt_report_build_error
         return 1
@@ -486,15 +538,15 @@ mbt_build() {
     fi
     build_args+=("${build_extra_args[@]}")
 
-    mbt_log "building..."
+    mbt_verbose_log "building..."
     if ! cmake "${build_args[@]}"; then
         mbt_report_build_error
         return 1
     fi
     mbt_log "build complete. Outputs are in $build_dir."
-    mbt_log "The bare binary (for the hackrf_spiflash host tool), excluding external apps, is located at $build_dir/firmware/portapack-mayhem-firmware.bin"
-    mbt_log "The full tar.gz package (for MayhemHub and the Flash Utility OTA app), including external apps and the firmware file, is located at $build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
-    mbt_log "If you have the dev's SD card switcher hardware, the fast flash script is at $build_dir/flash.py"
+    mbt_verbose_log "The bare binary (for the hackrf_spiflash host tool), excluding external apps, is located at $build_dir/firmware/portapack-mayhem-firmware.bin"
+    mbt_verbose_log "The full tar.gz package (for MayhemHub and the Flash Utility OTA app), including external apps and the firmware file, is located at $build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
+    mbt_verbose_log "If you have the dev's SD card switcher hardware, the fast flash script is at $build_dir/flash.py"
     # have to hard code the name here cuz it's too expensive to read cmake for just a file name.
 }
 
@@ -860,11 +912,18 @@ main() {
     local target=""
     local clean_build=0
     local non_interactive=0
+    local verbose=0
     local benchmark_generators=""
     local benchmark_ccache=""
     local benchmark_tbw=""
     local -a cmake_extra_args=()
     local -a build_extra_args=()
+
+    mbt_maybe_enter_nix_shell "$@"
+
+    if [[ -n "${MBT_VERBOSE:-}" && "${MBT_VERBOSE}" != "0" ]]; then
+        verbose=1
+    fi
 
     FORCE_TOOLCHAIN=0
     jobs="$(mbt_default_jobs)"
@@ -873,6 +932,18 @@ main() {
         quickstart=1
         with_deps=1
     fi
+
+    while [[ "$#" -gt 0 ]]; do
+        case "$1" in
+        -v|--verbose)
+            verbose=1
+            shift
+            ;;
+        *)
+            break
+            ;;
+        esac
+    done
 
     if [[ "$#" -gt 0 ]]; then
         case "$1" in
@@ -1001,6 +1072,10 @@ main() {
             build_extra_args+=("${1#*=}")
             shift
             ;;
+        -v|--verbose)
+            verbose=1
+            shift
+            ;;
         -y|--non-interactive)
             non_interactive=1
             shift
@@ -1015,6 +1090,12 @@ main() {
         esac
     done
 
+    if [[ "$verbose" -eq 1 ]]; then
+        export MBT_VERBOSE=1
+    else
+        export MBT_VERBOSE=""
+    fi
+
     if ! mbt_validate_jobs "$jobs"; then
         mbt_die "invalid jobs value: $jobs"
     fi
@@ -1027,7 +1108,7 @@ main() {
     toolchain)
         NO_TOOLCHAIN_DOWNLOAD=0
         mbt_enable_toolchain_env
-        mbt_log "toolchain ready: $SCRIPT_PATH/armbin"
+        mbt_log "toolchain ready: $(dirname "$(command -v arm-none-eabi-gcc)")"
         exit 0
         ;;
     doctor)

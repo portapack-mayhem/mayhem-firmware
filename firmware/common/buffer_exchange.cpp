@@ -24,30 +24,41 @@
 BufferExchange* BufferExchange::obj{nullptr};
 
 BufferExchange::BufferExchange(
-    CaptureConfig* const config)  // : config_capture { config }
-{
-    obj = this;
+    CaptureConfig* const config,
+    BufferExchange*& owner)
+    : owner{owner} {
     // In capture mode, baseband wants empty buffers, app waits for full buffers
     fifo_buffers_for_baseband = config->fifo_buffers_empty;
     fifo_buffers_for_application = config->fifo_buffers_full;
+    chSysLock();
+    obj = this;
+    owner = this;
+    chSysUnlock();
 }
 
 BufferExchange::BufferExchange(
-    ReplayConfig* const config)  // : config_replay { config }
-{
-    obj = this;
+    ReplayConfig* const config,
+    BufferExchange*& owner)
+    : owner{owner} {
     // In replay mode, baseband wants full buffers, app waits for empty buffers
     fifo_buffers_for_baseband = config->fifo_buffers_full;
     fifo_buffers_for_application = config->fifo_buffers_empty;
+    chSysLock();
+    obj = this;
+    owner = this;
+    chSysUnlock();
 }
 
 BufferExchange::~BufferExchange() {
-    obj = nullptr;
-    fifo_buffers_for_baseband = nullptr;
-    fifo_buffers_for_application = nullptr;
+    chSysLock();
+    owner = nullptr;
+    if (obj == this) {
+        obj = nullptr;
+    }
+    chSysUnlock();
 }
 
-StreamBuffer* BufferExchange::get(FIFO<StreamBuffer*>* fifo) {
+StreamBuffer* BufferExchange::get(FIFO<StreamBuffer*>* fifo, bool stop_on_terminate) {
     while (true) {
         StreamBuffer* p{nullptr};
         fifo->out(p);
@@ -56,13 +67,33 @@ StreamBuffer* BufferExchange::get(FIFO<StreamBuffer*>* fifo) {
             return p;
         }
 
-        // Put thread to sleep, woken up by M4 IRQ
+        // Check again under the lock before sleeping, so an IRQ cannot be lost.
         chSysLock();
+        if (stop_on_terminate && chThdShouldTerminate()) {
+            chSysUnlock();
+            return nullptr;
+        }
+        if (!fifo->is_empty()) {
+            chSysUnlock();
+            continue;
+        }
         thread = chThdSelf();
         chSchGoSleepS(THD_STATE_SUSPENDED);
         chSysUnlock();
     }
 }
+
+#if defined(LPC43XX_M0)
+void BufferExchange::terminate_and_wake(Thread* target, BufferExchange*& owner) {
+    chThdTerminate(target);
+    chSysLock();
+    if (owner && owner->thread == target) {
+        owner->wakeup_isr();
+        chSchRescheduleS();
+    }
+    chSysUnlock();
+}
+#endif
 
 StreamBuffer* BufferExchange::get_prefill(FIFO<StreamBuffer*>* fifo) {
     StreamBuffer* p{nullptr};

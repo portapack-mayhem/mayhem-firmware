@@ -25,7 +25,6 @@
 #include "baseband_api.hpp"
 
 #include "portapack_persistent_memory.hpp"
-#include "hackrf_gpio.hpp"
 #include "portapack.hpp"
 #include "radio.hpp"
 #include "audio.hpp"
@@ -231,6 +230,15 @@ void ReceiverModel::set_wfm_configuration(uint8_t n) {
     }
 }
 
+bool ReceiverModel::wfm_stereo() const {
+    return wfm_stereo_;
+}
+
+void ReceiverModel::set_wfm_stereo(bool enabled) {
+    wfm_stereo_ = enabled;
+    update_modulation();
+}
+
 uint8_t ReceiverModel::wfmam_configuration() const {
     return settings_.wfmam_config_index;
 }
@@ -336,8 +344,10 @@ void ReceiverModel::initialize() {
     settings_ = settings_t{};
 #ifdef PRALINE
     narrowband_capture_enabled_ = false;
+    wide_lpf_enabled_ = false;
 #endif
     hidden_offset = 0;
+    wfm_stereo_ = false;
     application_fs4_direction_ = RxFs4Direction::Down;
     am_spectrum_zoom_ = spectrum_zoom_for_am_config(settings_.am_config_index);
 }
@@ -376,6 +386,13 @@ void ReceiverModel::set_narrowband_capture_enabled(bool enabled) {
         return;
     narrowband_capture_enabled_ = enabled;
     update_tuning_frequency();
+}
+
+void ReceiverModel::set_wide_lpf_enabled(bool enabled) {
+    if (wide_lpf_enabled_ == enabled)
+        return;
+    wide_lpf_enabled_ = enabled;
+    update_baseband_bandwidth();
 }
 
 rx_afe::CapturePolicy ReceiverModel::capture_afe_policy() const {
@@ -456,10 +473,12 @@ void ReceiverModel::update_baseband_bandwidth() {
         uint32_t lpf_bandwidth = afe_policy.useful_bandwidth_hz;
 
         const uint8_t quarter_shift = radio::debug::get_cached_quarter_shift();
-        if (quarter_shift != 0) {
+        if (quarter_shift != 0 || wide_lpf_enabled_) {
             const uint32_t offset = afe_rate / 4;
             lpf_bandwidth += offset * 2;
         }
+        if (wide_lpf_enabled_)
+            lpf_bandwidth += lpf_bandwidth / 2;
 
         radio::set_baseband_filter_bandwidth_rx(lpf_bandwidth, afe_policy.narrowband);
 #else
@@ -546,7 +565,7 @@ void ReceiverModel::update_nbfm_configuration() {
 }
 
 void ReceiverModel::update_wfm_configuration() {
-    wfm_configs[wfm_configuration()].apply();
+    wfm_configs[wfm_configuration()].apply(wfm_stereo_);
 }
 
 void ReceiverModel::update_wfmam_configuration() {

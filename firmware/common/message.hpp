@@ -180,6 +180,19 @@ class Message {
         SpecAnCaptured = 121,
         SpecAnSlice = 122,
         WMBusPacketMessageID = 123,
+        VDL2Frame = 124,
+        SubGhzChatPacket = 125,
+        HorusPacket = 126,
+        HorusRxStatus = 127,
+        WSPRPacket = 128,
+        WSPRRxStatus = 129,
+        WFMStereoStatus = 130,
+        WFMRdsReset = 131,
+        WSPRRestart = 132,
+        DabConfigure = 133,
+        DabFib = 134,
+        DabPad = 135,
+        DabStatus = 136,
         MAX
     };
 
@@ -491,6 +504,125 @@ class FT8RxStatusMessage : public Message {
     uint8_t decode_count;
 };
 
+/* A Horus Binary frame that passed its CRC. The payload is passed on raw (CRC
+ * included); the Horus RX app decodes the v1/v2 struct or the v3 ASN.1 content. */
+class HorusPacketMessage : public Message {
+   public:
+    static constexpr size_t max_size = 128;
+
+    constexpr HorusPacketMessage()
+        : Message{ID::HorusPacket} {
+    }
+
+    uint8_t data[max_size]{};
+    uint8_t size{0};
+    uint8_t version{0};         // 1, 2 or 3
+    uint8_t bits_corrected{0};  // Golay-corrected bit errors
+    int16_t snr_x10{0};         // per-symbol SNR, dB * 10
+    int16_t freq_hz{0};         // centre of the four tones, relative to the tuned frequency
+};
+
+/* Horus RX link state, sent twice a second. */
+class HorusRxStatusMessage : public Message {
+   public:
+    constexpr HorusRxStatusMessage()
+        : Message{ID::HorusRxStatus} {
+    }
+
+    int16_t tone_hz[4]{};     // estimated tones relative to the tuned frequency
+    int16_t snr_x10{0};       // per-symbol SNR, dB * 10
+    int16_t signal_x10{0};    // tone power over the spectrum noise floor, dB * 10
+    bool tones_valid{false};  // four tones have been found at least once
+};
+
+class WSPRPacketMessage : public Message {
+   public:
+    constexpr WSPRPacketMessage(
+        const char* message_callsign,
+        const char* message_grid,
+        int8_t message_dbm,
+        int8_t message_snr_db,
+        uint32_t message_start_br = 0,
+        uint32_t message_session_id = 0,
+        bool message_early_report = false)
+        : Message{ID::WSPRPacket},
+          callsign{},
+          grid{},
+          dbm{message_dbm},
+          snr_db{message_snr_db},
+          start_br{message_start_br},
+          early_report{message_early_report},
+          session_id{message_session_id} {
+        size_t i = 0;
+        for (; i < sizeof(callsign) - 1 && message_callsign[i] != '\0'; i++)
+            callsign[i] = message_callsign[i];
+        callsign[i] = '\0';
+        for (i = 0; i < sizeof(grid) - 1 && message_grid[i] != '\0'; i++)
+            grid[i] = message_grid[i];
+        grid[i] = '\0';
+    }
+
+    char callsign[13];
+    char grid[5];
+    int8_t dbm;  // Declared transmit power, dBm.
+    int8_t snr_db;
+    uint32_t start_br;  // Absolute transmission-start block-row.
+    bool early_report;
+    /* Capture-session generation the packet was decoded in. start_br restarts
+     * at 0 in every session, so (session_id, start_br) is the physical TX
+     * identity; the session alone is not a station identity. */
+    uint32_t session_id;
+};
+
+class WSPRRxStatusMessage : public Message {
+   public:
+    /* FILLING: the ring does not yet hold WSPR_RX_BLOCK_ROWS rows.
+     * DECODING: a scan/decode pass is running (NOT a statement that FEC
+     * succeeded). RECEIVING: the ring is full and the decode thread is idle.
+     * No LOCKED/HEARD/SEARCHING wording: those mixed capture state with a
+     * decoder verdict. */
+    enum class SyncState : uint8_t {
+        Filling = 0,
+        Decoding = 1,
+        Receiving = 2,
+    };
+
+    constexpr WSPRRxStatusMessage(
+        SyncState sync_state,
+        uint16_t message_ring_rows,
+        uint32_t message_session_id = 0,
+        uint16_t message_restart_ack = 0xFFFF)
+        : Message{ID::WSPRRxStatus},
+          state{sync_state},
+          ring_rows{message_ring_rows},
+          session_id{message_session_id},
+          restart_ack{message_restart_ack} {
+    }
+
+    SyncState state;
+    uint16_t ring_rows;  // absolute stream position % 352 (0..351)
+    /* Capture-session generation this status belongs to (0 = first session of
+     * the process launch). The producer increments it after an in-place reset. */
+    uint32_t session_id;
+    /* Request id the reset that produced session_id acknowledged; 0xFFFF when
+     * no restart has been acknowledged in this process. Repeated on ordinary
+     * statuses so a queue drop of the first ACK cannot wedge the UI. */
+    uint16_t restart_ack;
+};
+
+class WSPRRestartMessage : public Message {
+   public:
+    constexpr WSPRRestartMessage(uint16_t message_request_id = 0)
+        : Message{ID::WSPRRestart},
+          request_id{message_request_id} {
+    }
+
+    /* Monotonic M0 request id. The M4 echoes the id it actually serviced in
+     * WSPRRxStatusMessage::restart_ack; a status arriving for any other
+     * reason is NOT proof that a particular restart completed. */
+    uint16_t request_id;
+};
+
 class TPMSPacketMessage : public Message {
    public:
     constexpr TPMSPacketMessage(
@@ -744,14 +876,16 @@ class WFMConfigureMessage : public Message {
         const fir_taps_real<64> audio_filter,
         const size_t deviation,
         const iir_biquad_config_t audio_hpf_config,
-        const iir_biquad_config_t audio_deemph_config)
+        const iir_biquad_config_t audio_deemph_config,
+        const bool stereo = false)
         : Message{ID::WFMConfigure},
           decim_0_filter(decim_0_filter),
           decim_1_filter(decim_1_filter),
           audio_filter(audio_filter),
           deviation{deviation},
           audio_hpf_config(audio_hpf_config),
-          audio_deemph_config(audio_deemph_config) {
+          audio_deemph_config(audio_deemph_config),
+          stereo{stereo} {
     }
 
     const fir_taps_real<24> decim_0_filter;
@@ -760,6 +894,32 @@ class WFMConfigureMessage : public Message {
     const size_t deviation;
     const iir_biquad_config_t audio_hpf_config;
     const iir_biquad_config_t audio_deemph_config;
+    const bool stereo;
+};
+
+class WFMStereoStatusMessage : public Message {
+   public:
+    constexpr WFMStereoStatusMessage(
+        const bool locked,
+        const uint8_t blend_pct)
+        : Message{ID::WFMStereoStatus},
+          locked{locked},
+          blend_pct{blend_pct} {
+    }
+
+    const bool locked;
+    const uint8_t blend_pct;
+};
+
+class WFMRdsResetMessage : public Message {
+   public:
+    constexpr WFMRdsResetMessage(
+        const uint32_t generation)
+        : Message{ID::WFMRdsReset},
+          generation{generation} {
+    }
+
+    const uint32_t generation;
 };
 
 class WFMAMConfigureMessage : public Message {
@@ -937,15 +1097,19 @@ struct ReplayConfig {
     uint64_t baseband_bytes_received;
     FIFO<StreamBuffer*>* fifo_buffers_empty;
     FIFO<StreamBuffer*>* fifo_buffers_full;
+    // Opt-in only for native C8 direct IQ Replay. Audio/GPS default unchanged.
+    const bool input_is_c8;
 
     constexpr ReplayConfig(
         const size_t read_size,
-        const size_t buffer_count)
+        const size_t buffer_count,
+        bool input_is_c8 = false)
         : read_size{read_size},
           buffer_count{buffer_count},
           baseband_bytes_received{0},
           fifo_buffers_empty{nullptr},
-          fifo_buffers_full{nullptr} {
+          fifo_buffers_full{nullptr},
+          input_is_c8{input_is_c8} {
     }
 };
 
@@ -1112,6 +1276,9 @@ enum class OversampleRate : uint8_t {
     /* Use either to indicate there's no oversampling needed. */
     None = 1,
     x1 = None,
+
+    /* Replay-only x2; Capture's historical selection is unchanged. */
+    x2 = 2,
 
     /* Oversample rate of 4 times the sample rate. */
     x4 = 4,
@@ -1295,25 +1462,31 @@ class SSTVConfigureMessage : public Message {
    public:
     constexpr SSTVConfigureMessage(
         const uint8_t vis_code,
-        const uint32_t pixel_duration)
+        const uint32_t pixel_duration,
+        const uint8_t modulation)
         : Message{ID::SSTVConfigure},
           vis_code(vis_code),
-          pixel_duration(pixel_duration) {
+          pixel_duration(pixel_duration),
+          modulation(modulation) {
     }
 
     const uint8_t vis_code;
     const uint32_t pixel_duration;
+    const uint8_t modulation;  // sstv::sstv_modulation
 };
 
 class SSTVRXConfigureMessage : public Message {
    public:
     constexpr SSTVRXConfigureMessage(
-        const uint8_t code)
+        const uint8_t code,
+        const uint8_t modulation)
         : Message{ID::SSTVRXConfigure},
-          code(code) {
+          code(code),
+          modulation(modulation) {
     }
 
     const uint8_t code;
+    const uint8_t modulation;  // sstv::sstv_modulation
 };
 
 class SSTVRXProgressMessage : public Message {
@@ -1575,6 +1748,8 @@ class WeatherDataMessage : public Message {
     }
     uint8_t sensorType = 0;
     uint64_t decode_data = 0;
+    uint8_t payload_len = 0;
+    uint8_t payload[32]{};  // raw frame for protocols longer than 64 bits (WS_MAX_PAYLOAD)
 };
 
 class SubGhzDDataMessage : public Message {
@@ -1877,10 +2052,16 @@ class MorseRXfreqMessage : public Message {
 
 class MorseRXConfigureMessage : public Message {
    public:
-    constexpr MorseRXConfigureMessage(uint8_t mode)
+    constexpr MorseRXConfigureMessage(uint8_t mode, bool sidetone_enabled = false, uint16_t sidetone_freq = 800)
         : Message{ID::MorseRXConfig},
-          mode{mode} {}
+          mode{mode},
+          sidetone_enabled{sidetone_enabled},
+          sidetone_freq{sidetone_freq} {}
     uint8_t mode = 0;
+    // Replace the demodulated audio with a clean keyed tone so CW is audible by
+    // ear (sidetone/BFO), gated on the decoder's on/off state.
+    bool sidetone_enabled = false;
+    uint16_t sidetone_freq = 800;
 };
 
 class TXDisabledMessage : public Message {
@@ -2121,6 +2302,31 @@ struct RDSGroupMessage : public Message {
     uint32_t debug_2;
 };
 
+// One AVLC frame from VHF Data Link mode 2 (vdl2_rx), FCS checked and taken off.
+struct VDL2FrameMessage : public Message {
+    static constexpr size_t MAX_LENGTH = 320;
+
+    constexpr VDL2FrameMessage()
+        : Message{ID::VDL2Frame} {}
+
+    uint16_t length{0};    // as received; the data holds at most MAX_LENGTH of it
+    int16_t offset_hz{0};  // carrier offset seen at the sync
+    uint8_t data[MAX_LENGTH]{};
+};
+
+// One CC1101 packet for the Sub-GHz chat (subghz_chat), CRC checked.
+struct SubGhzChatPacketMessage : public Message {
+    static constexpr size_t MAX_LENGTH = 60;
+    // receiver noise for the app's encryption, kept up by the image at the start of bb_data
+    static constexpr size_t NOISE_POOL_BYTES = 32;
+
+    constexpr SubGhzChatPacketMessage()
+        : Message{ID::SubGhzChatPacket} {}
+
+    uint8_t length{0};
+    uint8_t data[MAX_LENGTH]{};
+};
+
 struct TetraBurstMessage : public Message {
     constexpr TetraBurstMessage(
         const uint8_t* bits,
@@ -2257,5 +2463,107 @@ struct WMBusPacketMessage : public Message {
 
     uint16_t length = 0;
     uint8_t data[500] = {0};
+};
+
+/* DAB/DAB+ receiver messages. The M4 runs demodulation, FEC and the codec; the
+ * M0 runs FIG parsing, the service database and the UI. Only control, FIB and
+ * PAD bytes and status cross; PCM stays on the M4. Over the 2 KB queue, FIBs
+ * are 12 x 32 bytes per 96 ms frame (~4 kB/s) and PAD a few kB/s. */
+
+/* size_cu 0 means FIC only: acquire and decode the ensemble, no audio. */
+struct DabConfigureMessage : public Message {
+    constexpr DabConfigureMessage(
+        uint16_t start_cu,
+        uint16_t size_cu,
+        uint8_t protection_level,
+        bool protection_option_b,
+        bool is_dab_plus,
+        uint32_t carrier_hz,
+        bool restart = false)
+        : Message(Message::ID::DabConfigure),
+          start_cu(start_cu),
+          size_cu(size_cu),
+          protection_level(protection_level),
+          protection_option_b(protection_option_b),
+          is_dab_plus(is_dab_plus),
+          restart(restart),
+          carrier_hz(carrier_hz) {
+    }
+
+    uint16_t start_cu;
+    uint16_t size_cu;
+    uint8_t protection_level;
+    bool protection_option_b;
+    bool is_dab_plus;
+    /* Re-acquire from a null hunt: the block was retuned or the lock is lost. */
+    bool restart;
+    /* Block centre, 0 if unknown. One crystal clocks tuner and sampler, so the
+     * measured carrier offset as a fraction of this is the sample clock's. */
+    uint32_t carrier_hz;
+};
+
+/* A FIB that passed its CRC. */
+struct DabFibMessage : public Message {
+    constexpr DabFibMessage(const uint8_t* bytes)
+        : Message(Message::ID::DabFib),
+          payload{} {
+        for (size_t i = 0; i < 32; i++)
+            payload[i] = bytes[i];
+    }
+
+    std::array<uint8_t, 32> payload;
+};
+
+/* Lifted out before decoding, so DLS and slideshow survive when the codec
+ * tier cannot play the audio. */
+struct DabPadMessage : public Message {
+    static constexpr size_t max_payload = 128;
+
+    constexpr DabPadMessage(const uint8_t* bytes, uint8_t length)
+        : Message(Message::ID::DabPad),
+          length(length),
+          payload{} {
+        for (size_t i = 0; i < length && i < max_payload; i++)
+            payload[i] = bytes[i];
+    }
+
+    uint8_t length;
+    std::array<uint8_t, max_payload> payload;
+};
+
+/* Once per 96 ms frame, and once a frame's worth of samples while hunting. */
+struct DabStatusMessage : public Message {
+    enum class Sync : uint8_t {
+        Searching = 0,
+        Locked = 2,
+    };
+
+    constexpr DabStatusMessage(
+        Sync sync,
+        uint8_t fib_errors,
+        uint16_t constellation_r4,
+        uint16_t null_dip_ratio,
+        uint16_t msc_state,
+        uint8_t units_decoded,
+        uint8_t audio_dry)
+        : Message(Message::ID::DabStatus),
+          sync(sync),
+          fib_errors(fib_errors),
+          constellation_r4(constellation_r4),
+          null_dip_ratio(null_dip_ratio),
+          msc_state(msc_state),
+          units_decoded(units_decoded),
+          audio_dry(audio_dry) {}
+
+    Sync sync;
+    uint8_t fib_errors;         // failed FIBs out of the 12 in this frame
+    uint16_t constellation_r4;  // FIC DQPSK tightness, thousandths: noise ~20, good 600+
+    uint16_t null_dip_ratio;    // reference power over null power, (S+N)/N
+    /* Bit 0 a subchannel runs, bit 1 DAB+, bit 2 its audio is a format the
+     * decoder cannot play, bits 4-10 its size in CU, bits 11-15 its start /
+     * 32: a change means a new station. */
+    uint16_t msc_state;
+    uint8_t units_decoded;  // audio units decoded since the last report
+    uint8_t audio_dry;      // audio DMA transfers concealed since the last report
 };
 #endif /*__MESSAGE_H__*/

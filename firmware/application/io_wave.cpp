@@ -24,6 +24,8 @@
 #include "io_wave.hpp"
 #include "utility.hpp"
 
+#include <algorithm>
+
 bool WAVFileReader::open(const std::filesystem::path& path) {
     size_t i = 0;
     char ch;
@@ -112,6 +114,14 @@ bool WAVFileReader::open(const std::filesystem::path& path) {
     }
 }
 
+File::Result<File::Size> WAVFileReader::read(void* buffer, File::Size bytes) {
+    const auto position = file_.tell();
+    const uint64_t end = uint64_t(data_start) + data_size_;
+    if (position < data_start || position >= end)
+        return {File::Size{0}};
+    return FileReader::read(buffer, std::min(bytes, end - position));
+}
+
 void WAVFileReader::rewind() {
     file_.seek(data_start);
 }
@@ -160,8 +170,10 @@ uint16_t WAVFileReader::bits_per_sample() {
 Optional<File::Error> WAVFileWriter::create(
     const std::filesystem::path& filename,
     size_t sampling_rate_set,
-    const std::string& title_set) {
+    const std::string& title_set,
+    uint16_t num_channels_set) {
     sampling_rate = sampling_rate_set;
+    num_channels = num_channels_set;
     title = title_set;
     const auto create_error = FileWriter::create(filename);
     if (create_error.is_valid()) {
@@ -172,7 +184,7 @@ Optional<File::Error> WAVFileWriter::create(
 }
 
 Optional<File::Error> WAVFileWriter::update_header() {
-    header_t header{sampling_rate, (uint32_t)bytes_written_ - sizeof(header_t), info_chunk_size};
+    header_t header{sampling_rate, (uint32_t)bytes_written_ - sizeof(header_t), info_chunk_size, num_channels};
 
     const auto seek_0_result = file_.seek(0);
     if (seek_0_result.is_error()) {
