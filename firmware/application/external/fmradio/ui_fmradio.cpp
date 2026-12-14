@@ -38,8 +38,8 @@ namespace ui::external_app::fmradio {
 #include "external/ui_grapheq.cpi"
 
 namespace {
-constexpr uint16_t kRdsScrollStepFrames = 24;   // ~0.4s per step at 60 Hz
-constexpr uint16_t kRdsScrollHoldFrames = 60;   // ~1.0s pause at start/end
+constexpr uint16_t kRdsScrollStepFrames = 24;  // ~0.4s per step at 60 Hz
+constexpr uint16_t kRdsScrollHoldFrames = 60;  // ~1.0s pause at start/end
 constexpr size_t kRdsScrollStepChars = 1;
 }  // namespace
 
@@ -351,9 +351,10 @@ void FmRadioView::on_frame_sync() {
     }
 
     ++rds_scroll_ticks;
-    const uint16_t threshold = (rds_scroll_offset == 0 || rds_scroll_offset == max_offset)
-                                    ? kRdsScrollHoldFrames
-                                    : kRdsScrollStepFrames;
+    uint16_t threshold = kRdsScrollStepFrames;
+    if (rds_scroll_offset == 0 || rds_scroll_offset == max_offset) {
+        threshold = kRdsScrollHoldFrames;
+    }
     if (rds_scroll_ticks >= threshold) {
         rds_scroll_ticks = 0;
         if (rds_scroll_offset < max_offset) {
