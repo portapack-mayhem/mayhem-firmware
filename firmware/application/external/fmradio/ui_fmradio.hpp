@@ -83,6 +83,10 @@ class FmRadioView : public View {
     uint32_t rds_generation{0};
     int8_t rds_last_ab{-1};
     bool rds_rt_valid{false};
+    bool rds_pi_valid{false};
+    uint16_t rds_pi{0};
+    uint16_t rds_scroll_ticks{0};
+    size_t rds_scroll_offset{0};
     char rds_rt[65]{};
     app_settings::SettingsManager settings_{
         "rx_fmradio",
@@ -199,11 +203,12 @@ class FmRadioView : public View {
     void update_fav_btn_texts();
     std::string to_nice_freq(rf::Frequency freq);
     void on_audio_spectrum();
+    void on_frame_sync();
     void change_mode(int32_t mod);
     void reset_rds_state();
+    void reset_rds_scroll();
     void update_rds_text();
-    bool rds_rt_has_terminator() const;
-    void update_rds_rt_segment(uint8_t segment, const char* text, size_t length, size_t offset);
+    void update_rds_rt_segment(const char* text, size_t length, size_t offset);
     void handle_rds_group(const RDSGroupMessage& message);
 
     void show_hide_gfx(bool show);
@@ -245,10 +250,7 @@ class FmRadioView : public View {
     MessageHandlerRegistration message_handler_frame_sync{
         Message::ID::DisplayFrameSync,
         [this](const Message* const) {
-            if (audio_spectrum_update) {
-                audio_spectrum_update = false;
-                on_audio_spectrum();
-            }
+            on_frame_sync();
         }};
     MessageHandlerRegistration message_handler_rds{
         Message::ID::RdsData,
