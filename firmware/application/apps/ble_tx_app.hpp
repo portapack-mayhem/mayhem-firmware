@@ -94,7 +94,7 @@ enum PKT_TYPE {
 
 struct BLETxPacket {
     char macAddress[13];
-    char advertisementData[63];
+    char advertisementData[64];  // up to 62 hex chars (31 bytes); one spare to detect over-long fields
     char packetCount[11];
     char packetType[17];
     uint32_t packet_count;  // repeat the same packet count times
@@ -182,7 +182,7 @@ class BLETxView : public View {
     uint8_t advCount = 0;
 
     static constexpr uint8_t mac_address_size_str{12};
-    static constexpr uint8_t max_packet_size_str{62};
+    static constexpr uint8_t max_packet_size_str{62};  // 31-byte legacy advertising payload
     static constexpr uint8_t max_packet_repeat_str{10};
     static constexpr uint8_t max_packet_type_str{16};
     static constexpr uint32_t max_packet_repeat_count{UINT32_MAX};
