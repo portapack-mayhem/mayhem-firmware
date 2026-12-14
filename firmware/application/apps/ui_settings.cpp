@@ -1226,12 +1226,14 @@ void SetBatteryView::focus() {
 SetSplash::SetSplash(NavigationView& nav) {
     add_children({&checkbox_showsplash,
                   &checkbox_randomsplash,
+                  &checkbox_splash_timeout,
                   &message,
                   &button_picture_select,
                   &button_save,
                   &button_cancel});
 
     checkbox_showsplash.set_value(pmem::config_splash());
+    checkbox_splash_timeout.set_value(pmem::config_splash_timeout());
     splash_bmp_exists = file_exists(splash_dot_bmp);
     checkbox_randomsplash.set_value(!splash_bmp_exists);
     message.hidden(splash_bmp_exists);
@@ -1248,6 +1250,7 @@ SetSplash::SetSplash(NavigationView& nav) {
     button_save.on_select = [&nav, this](Button&) {
         if (random_enabled == true) delete_file(splash_dot_bmp);
         pmem::set_config_splash(checkbox_showsplash.value());
+        pmem::set_config_splash_timeout(checkbox_splash_timeout.value());
         send_system_refresh();
         nav.pop();
     };

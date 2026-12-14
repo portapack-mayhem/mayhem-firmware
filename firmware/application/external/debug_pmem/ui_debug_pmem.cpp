@@ -107,6 +107,7 @@ bool DebugDumpView::debug_dump_func() {
     pmem_dump_file.write_line("ui_config stealth_mode: " + to_string_dec_uint(stealth_mode()));
     pmem_dump_file.write_line("ui_config config_login: " + to_string_dec_uint(config_login()));
     pmem_dump_file.write_line("ui_config config_splash: " + to_string_dec_uint(config_splash()));
+    pmem_dump_file.write_line("ui_config2 splash_timeout: " + to_string_dec_uint(config_splash_timeout()));
 
     // ui_config2 bits
     pmem_dump_file.write_line("ui_config2 hide_speaker: " + to_string_dec_uint(ui_hide_speaker()));

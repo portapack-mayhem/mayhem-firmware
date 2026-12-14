@@ -206,6 +206,7 @@ bool config_tx_amp_disabled();
 uint8_t config_tx_gain_max_db();
 
 bool config_splash();
+bool config_splash_timeout();
 bool config_converter();
 bool config_updown_converter();
 int64_t config_converter_freq();
@@ -232,6 +233,7 @@ void set_config_tx_amp_disabled(bool v);
 void set_config_tx_gain_max_db(uint8_t v);
 
 void set_config_splash(bool v);
+void set_config_splash_timeout(bool v);
 bool config_converter();
 bool config_updown_converter();
 int64_t config_converter_freq();

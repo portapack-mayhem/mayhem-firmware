@@ -1112,7 +1112,12 @@ SystemView::SystemView(
     add_child(&notification_view);
 
     if (pmem::config_splash()) {
-        navigation_view.push<SplashScreenView>();
+        auto splash = navigation_view.push<SplashScreenView>();
+        if (pmem::config_splash_timeout()) {
+            // Show the splash briefly, then auto-dismiss into the menu (#3394).
+            splash_view_ = splash;
+            splash_dismiss_time_ = chTimeNow() + ((CH_FREQUENCY * 3) / 2);  // ~1.5s
+        }
     }
     status_view.set_back_enabled(false);
     status_view.set_title_image_enabled(true);
@@ -1159,6 +1164,18 @@ void SystemView::toggle_overlay() {
 }
 
 void SystemView::paint_overlay() {
+    // Auto-dismiss the boot splash after a short delay (#3394). This runs on
+    // the main loop (after message dispatch), so popping the view here is safe.
+    if (splash_view_ != nullptr) {
+        if (!navigation_view.is_showing(splash_view_)) {
+            // User dismissed it or navigated away; cancel auto-dismiss.
+            splash_view_ = nullptr;
+        } else if (chTimeNow() >= splash_dismiss_time_) {
+            splash_view_ = nullptr;
+            navigation_view.pop();
+        }
+    }
+
     // Static variable to store the timestamp of the last update
     static systime_t last_update_time = 0;
 

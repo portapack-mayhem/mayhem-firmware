@@ -138,6 +138,7 @@ struct ui_config2_t {
     bool button_repeat_speed : 1;
     bool button_long_press_delay : 1;
     bool battery_charge_hint : 1;
+    bool splash_timeout : 1;  // Auto-dismiss boot splash after a short delay (#3394)
 
     uint8_t theme_id;
 };
@@ -678,6 +679,10 @@ bool config_splash() {
     return data->ui_config.config_splash;
 }
 
+bool config_splash_timeout() {
+    return data->ui_config2.splash_timeout;
+}
+
 uint8_t config_cpld() {
     return data->hardware_config;
 }
@@ -778,6 +783,10 @@ void set_config_login(bool v) {
 
 void set_config_splash(bool v) {
     data->ui_config.config_splash = v;
+}
+
+void set_config_splash_timeout(bool v) {
+    data->ui_config2.splash_timeout = v;
 }
 
 void set_config_cpld(uint8_t i) {

@@ -108,6 +108,9 @@ class NavigationView : public View {
     bool is_top() const;
     bool is_valid() const;
 
+    // True if w is the view currently on top of the stack.
+    bool is_showing(const Widget* w) const { return view() == w; }
+
     template <class T, class... Args>
     T* push(Args&&... args) {
         return reinterpret_cast<T*>(push_view(std::unique_ptr<View>(new T(*this, std::forward<Args>(args)...))));
@@ -493,6 +496,12 @@ class SystemView : public View {
     std::unique_ptr<DfuMenu> overlay{nullptr};
     std::unique_ptr<DfuMenu2> overlay2{nullptr};
     Context& context_;
+
+    // Auto-dismiss of the boot splash (#3394). splash_view_ points at the
+    // pushed SplashScreenView while it is still on top; checked each frame in
+    // paint_overlay() (which runs on the main loop, so popping there is safe).
+    Widget* splash_view_{nullptr};
+    uint32_t splash_dismiss_time_{0};
 };
 
 /*class NotImplementedView : public View {

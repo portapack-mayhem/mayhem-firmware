@@ -1120,7 +1120,12 @@ class SetSplash : public View {
         20,
         "Random splash on boot"};
 
-    Text message{{UI_POS_X(1), UI_POS_Y(6), UI_POS_WIDTH(26), UI_POS_HEIGHT(1)}, "Pick image to stop random."};
+    Checkbox checkbox_splash_timeout{
+        {3 * 8, 5 * 16},
+        20,
+        "Auto-close splash"};
+
+    Text message{{UI_POS_X(1), UI_POS_Y(7), UI_POS_WIDTH(26), UI_POS_HEIGHT(1)}, "Pick image to stop random."};
 
     Button button_picture_select{
         {UI_POS_X_CENTER(8) - UI_POS_WIDTH(4), UI_POS_Y_BOTTOM(7), UI_POS_WIDTH(13), UI_POS_HEIGHT(2)},
