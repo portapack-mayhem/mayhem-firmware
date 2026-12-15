@@ -83,6 +83,7 @@ class AudioOutput {
 
     bool audio_present = false;
     bool do_processing = true;
+    int16_t prev_upsample_sample = 0;
 
     void on_block(const buffer_f32_t& audio);
 

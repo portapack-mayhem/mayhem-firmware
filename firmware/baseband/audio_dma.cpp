@@ -134,14 +134,18 @@ constexpr size_t transfer_samples = buffer_samples / transfers_per_buffer;  // 1
 constexpr size_t transfers_mask = transfers_per_buffer - 1;
 
 constexpr size_t transfer_bytes = transfer_samples * sizeof(sample_t);
+constexpr size_t tx_default_transfers_per_buffer = 8;
+constexpr size_t tx_default_buffer_samples = tx_default_transfers_per_buffer * transfer_samples;
 
-static std::array<sample_t, buffer_samples> buffer_tx;
+static std::array<sample_t, tx_default_buffer_samples> buffer_tx;
 static std::array<sample_t, buffer_samples> buffer_rx;
 
 static sample_t* tx_storage = nullptr;
 static size_t tx_transfer_samples = transfer_samples;
+static size_t tx_transfers_per_buffer = transfers_per_buffer;
+static size_t tx_transfers_mask = transfers_mask;
 
-static std::array<gpdma::channel::LLI, transfers_per_buffer> lli_tx_loop;
+static std::array<gpdma::channel::LLI, tx_default_transfers_per_buffer> lli_tx_loop;
 static std::array<gpdma::channel::LLI, transfers_per_buffer> lli_rx_loop;
 
 static constexpr auto& gpdma_channel_i2s0_tx = gpdma::channels[portapack::i2s0_tx_gpdma_channel_number];
@@ -175,14 +179,14 @@ static void rx_error() {
     disable();
 }
 
-static void configure_tx() {
+[[gnu::optimize("Os")]] static void configure_tx() {
     const auto peripheral = reinterpret_cast<uint32_t>(&LPC_I2S0->TXFIFO);
     const auto control_value = control_tx(tx_transfer_samples * sizeof(sample_t));
-    for (size_t i = 0; i < lli_tx_loop.size(); i++) {
+    for (size_t i = 0; i < tx_transfers_per_buffer; i++) {
         const auto memory = reinterpret_cast<uint32_t>(&tx_storage[i * tx_transfer_samples]);
         lli_tx_loop[i].srcaddr = memory;
         lli_tx_loop[i].destaddr = peripheral;
-        lli_tx_loop[i].lli = lli_pointer(&lli_tx_loop[(i + 1) % lli_tx_loop.size()]);
+        lli_tx_loop[i].lli = lli_pointer(&lli_tx_loop[(i + 1) & tx_transfers_mask]);
         lli_tx_loop[i].control = control_value;
     }
 }
@@ -211,22 +215,28 @@ static void enable_rx() {
     gpdma_channel_i2s0_rx.enable();
 }
 
-void init_audio_out() {
-    init_audio_out(buffer_tx.data(), transfer_samples);
-}
-
-void init_audio_out(sample_t* storage, size_t frames_per_transfer) {
+static void init_audio_out_ring(sample_t* storage, size_t frames_per_transfer, size_t transfer_count) {
     if (!storage || (reinterpret_cast<uintptr_t>(storage) & 3) ||
         (frames_per_transfer != 32 && frames_per_transfer != 64))
         return;
 
     tx_storage = storage;
     tx_transfer_samples = frames_per_transfer;
+    tx_transfers_per_buffer = transfer_count;
+    tx_transfers_mask = transfer_count - 1;
     tx_write_synced = false;
     gpdma_channel_i2s0_tx.set_handlers(tx_transfer_complete, tx_error);
     // LPC_GPDMA->SYNC |= (1 << gpdma_tx_peripheral);
     configure_tx();
     enable_tx();
+}
+
+void init_audio_out() {
+    init_audio_out_ring(buffer_tx.data(), transfer_samples, tx_default_transfers_per_buffer);
+}
+
+void init_audio_out(sample_t* storage, size_t frames_per_transfer) {
+    init_audio_out_ring(storage, frames_per_transfer, transfers_per_buffer);
 }
 
 void init_audio_in() {
@@ -244,9 +254,9 @@ void disable() {
 void shrink_tx_buffer(bool shrink) {
     single_tx_buffer = shrink;
     tx_write_synced = false;
-    memset(tx_storage, 0, transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
+    memset(tx_storage, 0, tx_transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
 
-    if (transfers_per_buffer == 1)
+    if (tx_transfers_per_buffer == 1)
         return;
 
     if (single_tx_buffer)
@@ -255,12 +265,20 @@ void shrink_tx_buffer(bool shrink) {
         lli_tx_loop[0].lli = lli_pointer(&lli_tx_loop[1]);
 }
 
+bool is_24khz_hardware_rate() {
+    return ((LPC_CGU->IDIVD_CTRL.word >> 2) & 0x0f) == 1;
+}
+
 void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) {
     // Prevent divide-by-0
     if (freq == 0 || sample_rate == 0)
         return;
 
-    const size_t tx_buffer_samples = transfers_per_buffer * tx_transfer_samples;
+    if (sample_rate == 12000 && is_24khz_hardware_rate()) {
+        sample_rate = 24000;
+    }
+
+    const size_t tx_buffer_samples = tx_transfers_per_buffer * tx_transfer_samples;
 
     // Fill entire buffer with sine waves
     tone_gen.configure_beep(freq, sample_rate);
@@ -286,11 +304,11 @@ void beep_start(uint32_t freq, uint32_t sample_rate, uint32_t beep_duration_ms) 
 
 void beep_stop() {
     // Clear audio DMA buffer
-    memset(tx_storage, 0, transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
+    memset(tx_storage, 0, tx_transfers_per_buffer * tx_transfer_samples * sizeof(sample_t));
 
     // Restore DMA linked list to use multiple smaller buffers
     lli_tx_loop[0].control = control_tx(tx_transfer_samples * sizeof(sample_t));
-    if (!single_tx_buffer && (transfers_per_buffer > 1)) {
+    if (!single_tx_buffer && (tx_transfers_per_buffer > 1)) {
         lli_tx_loop[0].lli = lli_pointer(&lli_tx_loop[1]);
     }
 }
@@ -302,14 +320,14 @@ buffer_t tx_empty_buffer() {
             return {reinterpret_cast<sample_t*>(lli_tx_loop[0].srcaddr), tx_transfer_samples};
         }
         const size_t next_index = next_lli - &lli_tx_loop[0];
-        const size_t active_index = (next_index + transfers_per_buffer - 1) & transfers_mask;
+        const size_t active_index = (next_index + tx_transfers_per_buffer - 1) & tx_transfers_mask;
         if (!tx_write_synced) {
-            tx_write_index = (next_index + 1) & transfers_mask;
+            tx_write_index = (next_index + 1) & tx_transfers_mask;
             tx_write_synced = true;
         } else {
-            tx_write_index = (tx_write_index + 1) & transfers_mask;
+            tx_write_index = (tx_write_index + 1) & tx_transfers_mask;
             if (tx_write_index == active_index || tx_write_index == next_index) {
-                tx_write_index = (next_index + 1) & transfers_mask;
+                tx_write_index = (next_index + 1) & tx_transfers_mask;
             }
         }
         return {reinterpret_cast<sample_t*>(lli_tx_loop[tx_write_index].srcaddr), tx_transfer_samples};
