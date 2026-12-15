@@ -206,6 +206,7 @@ void SondeView::on_packet(const sonde::Packet& packet) {
         }
 
         gps_info = dfm ? (dfm_state_.gps_new ? dfm_state_.gps : sonde::GPS_data{}) : packet.get_GPS_data();
+        dfm_state_.gps_new = false;  // kept until a frame passes the CRC check above
 
         if (!gps_info.is_valid()) {
             // iMS-100 odd frames and most DFM frames complete no position: leave the speed alone

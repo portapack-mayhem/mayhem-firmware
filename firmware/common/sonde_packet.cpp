@@ -159,7 +159,6 @@ void DFMState::reset() {
 }
 
 void DFMState::add(const Packet& packet) {
-    gps_new = false;
     if (packet.dfm_block_ok(0))
         config(packet);
     for (size_t b = 1; b < 3; b++)
@@ -243,7 +242,7 @@ void DFMState::data(const Packet& packet, const size_t b) {
     if (id == 8) {
         hour = (w0 >> 6) & 0x1F;
         minute = w0 & 0x3F;
-        const uint16_t pos_ids = posmode <= 2 ? 0x1C : 0x0E;
+        const uint16_t pos_ids = posmode <= 2 ? 0x1E : 0x0F;  // time and position of this cycle
         if ((seen & pos_ids) == pos_ids && msec < 60000) {
             gps.lat = lat / 1e7f;
             gps.lon = lon / 1e7f;

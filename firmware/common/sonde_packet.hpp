@@ -218,7 +218,7 @@ struct DFMState {
     uint16_t msec{0};
     uint8_t hour{0}, minute{0};
     GPS_data gps{};       // last complete position
-    bool gps_new{false};  // set when gps was updated by the last packet
+    bool gps_new{false};  // gps was updated and not yet shown: the UI clears it
     uint32_t seconds{0};  // time of day of the last complete position
 
     // config channels
