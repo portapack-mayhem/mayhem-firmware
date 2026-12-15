@@ -403,6 +403,10 @@ set(EXTCPPSRC
 	external/ais_rx/main.cpp
 	external/ais_rx/ais_app.cpp
 
+	#odid rx (drone remote id)
+	external/odid_rx/main.cpp
+	external/odid_rx/odid_app.cpp
+
 	#aprs rx
 	external/aprs_rx/main.cpp
 	external/aprs_rx/ui_aprs_rx.cpp
@@ -560,6 +564,7 @@ set(EXTAPPLIST
 	tetra_rx
 	adsbrx
 	ais_rx
+	odid_rx
 	aprs_rx
 	aprs_tx
 	ft8_rx
