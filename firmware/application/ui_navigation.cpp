@@ -69,6 +69,7 @@
 #include "external/adsbrx/ui_adsb_rx.hpp"
 #include "external/aprs_rx/ui_aprs_rx.hpp"
 #include "external/ais_rx/ais_app.hpp"
+#include "external/odid_rx/odid_app.hpp"
 #include "external/flippertx/ui_flippertx.hpp"
 #endif
 
@@ -116,6 +117,7 @@ const NavigationView::AppList NavigationView::appList = {
     {"adsbrx", "ADS-B", RX, Color::green(), &bitmap_icon_adsb, new ViewFactory<ui::external_app::adsbrx::ADSBRxView>()},
     {"aprsrx", "APRS", RX, Color::green(), &bitmap_icon_aprs, new ViewFactory<ui::external_app::aprs_rx::APRSRXView>()},
     {"aisrx", "AIS", RX, Color::green(), &bitmap_icon_ais, new ViewFactory<ui::external_app::ais_rx::AISAppView>()},
+    {"odidrx", "Drone RID", RX, Color::cyan(), &bitmap_icon_drone, new ViewFactory<ui::external_app::odid_rx::ODIDAppView>()},
 #endif
 #if FLASH_TIER >= 2
     {"analogtv", "Analog TV", RX, Color::yellow(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::analogtv::AnalogTvView>()},
