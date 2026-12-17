@@ -93,7 +93,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     stop();
 
-    if (!reader->open(u"/WAV/" + file_list[id].native())) {
+    if (!reader->open(u"/WAV/" + file_list[id].native()) || !reader->sample_count()) {
         file_error();
         return;
     }
@@ -108,15 +108,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     tone_key_index = options_tone_key.selected_index();
     bits_per_sample = reader->bits_per_sample();
-
-    replay_thread = std::make_unique<ReplayThread>(
-        std::move(reader),
-        read_size, buffer_count,
-        &ready_signal,
-        [](uint32_t return_code) {
-            ReplayThreadDoneMessage message{return_code};
-            EventDispatcher::send_message(message);
-        });
+    channels = reader->channels();
 
     // TODO: Delete all this and use tx model.
     baseband::set_audiotx_config(
@@ -129,9 +121,20 @@ void SoundBoardView::start_tx(const uint32_t id) {
         false,  // AM
         false,  // DSB
         false,  // USB
-        false   // LSB
-    );
+        false,  // LSB
+        channels);
     baseband::set_sample_rate(sample_rate);
+
+    // Set the format before replay starts. The FillRequest handshake gates PCM
+    // until this handler returns, after the clocks and monitor are configured.
+    replay_thread = std::make_unique<ReplayThread>(
+        std::move(reader),
+        read_size, buffer_count,
+        &ready_signal,
+        [](uint32_t return_code) {
+            ReplayThreadDoneMessage message{return_code};
+            EventDispatcher::send_message(message);
+        });
 
     transmitter_model.enable();
 
@@ -169,8 +172,8 @@ void SoundBoardView::update_config() {
         false,  // AM
         false,  // DSB
         false,  // USB
-        false   // LSB
-    );
+        false,  // LSB
+        channels);
 }
 
 void SoundBoardView::on_select_entry() {
@@ -196,7 +199,7 @@ void SoundBoardView::refresh_list() {
                 if (entry_extension == ".WAV" && entry.path().string().find("shopping_cart") == std::string::npos) {
                     /*                           ^ because the shopping cart lock app using the speaker to send the LF signal, it's meaningless to be here */
                     if (reader->open(wav_dir / entry.path())) {
-                        if ((reader->channels() == 1) && ((reader->bits_per_sample() == 8) || (reader->bits_per_sample() == 16))) {
+                        if ((reader->channels() == 1 || reader->channels() == 2) && ((reader->bits_per_sample() == 8) || (reader->bits_per_sample() == 16))) {
                             // sounds[c].ms_duration = reader->ms_duration();
                             // sounds[c].path = u"WAV/" + entry.path().native();
                             if (count >= (page - 1) * FILE_PER_PAGE && count < page * FILE_PER_PAGE) {

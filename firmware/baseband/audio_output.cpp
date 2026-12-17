@@ -50,6 +50,17 @@ void AudioOutput::write_unprocessed(const buffer_s16_t& audio) {
     fill_audio_buffer(audio, audio_present);
 }
 
+void AudioOutput::write_unprocessed_stereo(const audio::buffer_t& audio) {
+    auto audio_buffer = audio::dma::tx_empty_buffer();
+    if (!audio_buffer.p || audio_buffer.count != audio.count)
+        return;
+
+    audio_present = true;
+    for (size_t i = 0; i < audio.count; i++) {
+        audio_buffer.p[i] = audio.p[i];
+    }
+}
+
 void AudioOutput::apt_write(const buffer_s16_t& audio) {
     std::array<float, 32> audio_f;
     for (size_t i = 0; i < audio.count; i++) {

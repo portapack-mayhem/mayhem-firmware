@@ -114,6 +114,7 @@ class WAVFileReader : public FileReader {
 
     bool open(const std::filesystem::path& path);
     File::Result<File::Size> read(void* buffer, File::Size bytes) override;
+    // Positions and sample counts are complete audio frames (one sample per channel).
     void data_seek(const uint64_t Offset);
     void rewind();
     uint32_t ms_duration();
@@ -153,11 +154,10 @@ class WAVFileReader : public FileReader {
     header_t header{};
 
     uint32_t data_start{};
-    uint32_t bytes_per_sample{};
+    uint32_t bytes_per_frame{};
     uint32_t data_size_{0};
     uint32_t sample_rate_{};
     std::string title_string{};
-    std::filesystem::path last_path{};
 };
 
 class WAVFileWriter : public FileWriter {

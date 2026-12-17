@@ -259,7 +259,8 @@ void set_audiotx_config(
     const bool am_enabled,
     const bool dsb_enabled,
     const bool usb_enabled,
-    const bool lsb_enabled) {
+    const bool lsb_enabled,
+    uint8_t channels) {
     const AudioTXConfigMessage message{
         divider,
         deviation_hz,
@@ -271,7 +272,8 @@ void set_audiotx_config(
         am_enabled,
         dsb_enabled,
         usb_enabled,
-        lsb_enabled};
+        lsb_enabled,
+        channels};
     send_message(&message);
 }
 

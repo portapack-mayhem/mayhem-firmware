@@ -34,11 +34,18 @@ namespace {
 alignas(4) std::array<audio::sample_t, 4 * AUDIO_OUTPUT_BUFFER_SIZE> audio_tx_dma_ring{};
 }  // namespace
 
-void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
-    if (!configured) return;
+AudioTXProcessor::AudioTXProcessor() {
+    chMtxInit(&state_mutex);
+    baseband_thread.start();
+}
 
-    buffer_s16_t audio_buffer{audio_data, AUDIO_OUTPUT_BUFFER_SIZE, 48000};
-    int16_t audio_sample_s16;
+void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
+    // Serialize control messages with complete execution blocks, never individual samples.
+    chMtxLock(&state_mutex);
+    if (!configured || !bytes_per_frame) {
+        chMtxUnlock();
+        return;
+    }
 
     // Zero-order hold (poop)
     for (size_t i = 0; i < buffer.count; i++) {
@@ -47,32 +54,40 @@ void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
             resample_acc -= 0x10000;
             if (stream) {
                 uint32_t next_sample = 0;
-                if (stream->read(&next_sample, bytes_per_sample) == bytes_per_sample) {
-                    audio_sample = next_sample;
+                if (stream->read(&next_sample, bytes_per_frame) == bytes_per_frame) {
+                    if (bytes_per_sample == 1) {
+                        audio_sample.left = (int32_t(next_sample & 0xff) - 0x80) * 256;
+                        audio_sample.right = (channels == 2) ? (int32_t((next_sample >> 8) & 0xff) - 0x80) * 256 : audio_sample.left;
+                    } else {
+                        audio_sample.left = static_cast<int16_t>(next_sample);
+                        audio_sample.right = (channels == 2) ? static_cast<int16_t>(next_sample >> 16) : audio_sample.left;
+                    }
+                    // Sum in 32 bits, average before applying the existing RF quantization.
+                    const int32_t mono = (channels == 2) ? (int32_t(audio_sample.left) + audio_sample.right) / 2 : audio_sample.left;
+                    source_sample = mono / 256;
                     samples_read++;
                 }
             }
         }
 
-        if (bytes_per_sample == 1) {
-            sample = audio_sample - 0x80;
-            audio_sample_s16 = sample * 256;
-        } else {
-            audio_sample_s16 = (int16_t)audio_sample;
-            sample = audio_sample_s16 / 256;
-        }
-
         // Output to speaker too (decimate 1.536 MHz baseband to 48 kHz audio: 1536000 / 32 = 48000)
         // One 2048-sample baseband buffer produces exactly 64 audio samples (1 DMA transfer).
         if (!tone_key_enabled && ((i & 31) == 0)) {
-            audio_data[audio_sample_index++] = audio_sample_s16;
+            if (channels == 2)
+                audio_data.stereo[audio_sample_index] = audio_sample;
+            else
+                audio_data.mono[audio_sample_index] = audio_sample.left;
+            audio_sample_index++;
             if (audio_sample_index == AUDIO_OUTPUT_BUFFER_SIZE) {
                 audio_sample_index = 0;
-                audio_output.write_unprocessed(audio_buffer);
+                if (channels == 2)
+                    audio_output.write_unprocessed_stereo({audio_data.stereo, AUDIO_OUTPUT_BUFFER_SIZE, 48000});
+                else
+                    audio_output.write_unprocessed({audio_data.mono, AUDIO_OUTPUT_BUFFER_SIZE, 48000});
             }
         }
 
-        sample = tone_gen.process(sample);
+        sample = tone_gen.process(source_sample);
 
         // FM
         delta = sample * fm_delta;
@@ -94,9 +109,11 @@ void AudioTXProcessor::execute(const buffer_c8_t& buffer) {
         txprogress_message.done = false;
         shared_memory.application_queue.push(txprogress_message);
     }
+    chMtxUnlock();
 }
 
 void AudioTXProcessor::on_message(const Message* const message) {
+    chMtxLock(&state_mutex);
     switch (message->id) {
         case Message::ID::AudioTXConfig:
             audio_config(*reinterpret_cast<const AudioTXConfigMessage*>(message));
@@ -119,25 +136,48 @@ void AudioTXProcessor::on_message(const Message* const message) {
         default:
             break;
     }
+    chMtxUnlock();
 }
 
 void AudioTXProcessor::audio_config(const AudioTXConfigMessage& message) {
-    fm_delta = message.deviation_hz * (0xFFFFFFULL / baseband_fs);
-    tone_gen.configure(message.tone_key_delta, message.tone_key_mix_weight);
-    progress_interval_samples = message.divider;
-    resample_acc = 0;
+    if ((message.bits_per_sample != 8 && message.bits_per_sample != 16) ||
+        (message.channels != 1 && message.channels != 2)) {
+        bytes_per_frame = 0;
+        return;
+    }
+
+    const bool format_changed = !bytes_per_frame || bytes_per_sample != message.bits_per_sample / 8 || channels != message.channels;
     bytes_per_sample = message.bits_per_sample / 8;
-    audio_sample = (bytes_per_sample == 1) ? 0x80 : 0;
-    audio_output.configure(false);
+    channels = message.channels;
+    bytes_per_frame = bytes_per_sample * channels;
+    fm_delta = message.deviation_hz * (0xFFFFFFULL / baseband_fs);
+    if (tone_key_delta != message.tone_key_delta || tone_key_mix_weight != message.tone_key_mix_weight) {
+        tone_key_delta = message.tone_key_delta;
+        tone_key_mix_weight = message.tone_key_mix_weight;
+        tone_gen.configure(tone_key_delta, tone_key_mix_weight);
+    }
+    progress_interval_samples = message.divider;
 
     tone_key_enabled = (message.tone_key_delta != 0);
+    // Bandwidth-only updates must not disturb source pacing or queued monitor audio.
+    if (!stream || format_changed)
+        reset_audio();
+}
+
+void AudioTXProcessor::reset_audio() {
+    resample_acc = 0;
+    audio_sample.left = audio_sample.right = 0;
+    source_sample = 0;
     audio_sample_index = 0;
+    tone_gen.configure(tone_key_delta, tone_key_mix_weight);
+    audio_output.configure(false);
     audio::dma::shrink_tx_buffer(false);
 }
 
 void AudioTXProcessor::replay_config(const ReplayConfigMessage& message) {
     if (message.config) {
         stream = std::make_unique<StreamOutput>(message.config);
+        reset_audio();
 
         // Tell application that the buffers and FIFO pointers are ready, prefill
         shared_memory.application_queue.push(sig_message);
