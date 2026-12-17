@@ -250,6 +250,7 @@ class Labels : public Widget {
     Labels(std::initializer_list<Label> labels);
 
     void set_labels(std::initializer_list<Label> labels);
+    void change_label(size_t index, std::string label);
 
     void paint(Painter& painter) override;
     void getAccessibilityText(std::string& result) override;

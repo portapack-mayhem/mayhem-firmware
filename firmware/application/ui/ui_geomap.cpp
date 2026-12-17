@@ -101,10 +101,7 @@ GeoPos::GeoPos(
     switch (altitude_unit_) {
         case COG:
             text_alt_unit.set("\xB0");
-            labels_position.set_labels(
-                {{{1 * 8, UI_POS_Y(0)}, "CoG:", Theme::getInstance()->fg_light->foreground},
-                 {{1 * 8, 1 * 16}, "Lat:    \xB0  '  \"", Theme::getInstance()->fg_light->foreground},
-                 {{1 * 8, 2 * 16}, "Lon:    \xB0  '  \"", Theme::getInstance()->fg_light->foreground}});
+            labels_position.change_label(0, "CoG:");
             break;
         case METERS:
             text_alt_unit.set("m");
@@ -119,8 +116,7 @@ GeoPos::GeoPos(
     if (speed_unit_ == KNOTS) text_speed_unit.set("knots");
     if (speed_unit_ == SOG) {
         text_speed_unit.set("knots");
-        label_spd_position.set_labels(
-            {{{15 * 8, UI_POS_Y(0)}, "SoG:", Theme::getInstance()->fg_light->foreground}});
+        label_spd_position.change_label(0, "SoG:");
     }
     if (speed_unit_ == HIDDEN) {
         text_speed_unit.hidden(true);
