@@ -150,7 +150,10 @@ void AudioTXProcessor::audio_config(const AudioTXConfigMessage& message) {
     bytes_per_sample = message.bits_per_sample / 8;
     channels = message.channels;
     bytes_per_frame = bytes_per_sample * channels;
-    fm_delta = message.deviation_hz * (0xFFFFFFULL / baseband_fs);
+    // Peak frequency deviation (±Hz) at full-scale modulation.
+    // 2^25 = 2^32 / 128 for a signed 8-bit modulation sample.
+    fm_delta = message.deviation_hz *
+               (static_cast<float>(0x2000000ULL) / baseband_fs);
     if (tone_key_delta != message.tone_key_delta || tone_key_mix_weight != message.tone_key_mix_weight) {
         tone_key_delta = message.tone_key_delta;
         tone_key_mix_weight = message.tone_key_mix_weight;
