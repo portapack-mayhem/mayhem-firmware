@@ -472,6 +472,13 @@ void Labels::set_labels(std::initializer_list<Label> labels) {
     set_dirty();
 }
 
+void Labels::change_label(size_t index, std::string label) {
+    if (index < labels_.size()) {
+        labels_[index].text = label;
+        set_dirty();
+    }
+}
+
 void Labels::paint(Painter& painter) {
     for (auto& label : labels_) {
         painter.draw_string(
