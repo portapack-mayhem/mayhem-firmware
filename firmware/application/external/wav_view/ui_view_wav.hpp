@@ -51,12 +51,13 @@ class ViewWavView : public View {
 
     void update_scale(int32_t new_scale);
     void refresh_waveform();
-    int16_t read_waveform_sample(uint64_t frame_index);
+    int16_t read_waveform_sample(uint32_t frame_index);
     void refresh_overview();
     void refresh_measurements();
     void on_pos_time_changed();
     void on_pos_sample_changed();
     void load_wav(std::filesystem::path file_path);
+    void reset_position();
     void reset_controls();
     bool is_active();
     void stop();
@@ -79,7 +80,7 @@ class ViewWavView : public View {
     std::vector<uint8_t> amplitude_buffer{};
     int32_t scale{1};
     uint64_t ns_per_pixel{};
-    uint64_t position{};
+    uint32_t position{};
     bool updating_position{false};
     bool playback_in_progress{false};
     bool waveform_update_needed{false};

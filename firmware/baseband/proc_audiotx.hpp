@@ -27,15 +27,12 @@
 #include "baseband_thread.hpp"
 #include "tone_gen.hpp"
 #include "stream_output.hpp"
-#include "audio_output.hpp"
 #include "audio_dma.hpp"
 
 #define AUDIO_OUTPUT_BUFFER_SIZE 64
 
 class AudioTXProcessor : public BasebandProcessor {
    public:
-    AudioTXProcessor();
-
     void execute(const buffer_c8_t& buffer) override;
 
     void on_message(const Message* const msg) override;
@@ -43,35 +40,28 @@ class AudioTXProcessor : public BasebandProcessor {
    private:
     static constexpr size_t baseband_fs = 1536000;
 
-    Mutex state_mutex{};
+    // Initialized before the last-member BasebandThread can start execute().
+    struct StateMutex {
+        Mutex mutex{};
+        StateMutex() { chMtxInit(&mutex); }
+    } state_mutex{};
     std::unique_ptr<StreamOutput> stream{};
 
     ToneGen tone_gen{};
 
     uint32_t resample_inc{}, resample_acc{};
     uint32_t fm_delta{0};
-    uint32_t phase{0}, sphase{0};
+    uint32_t phase{0};
     audio::sample_t audio_sample{};
     int32_t source_sample{0};
-    int32_t sample{0}, delta{};
-    int8_t re{0}, im{0};
     uint8_t bytes_per_sample{1};
     uint8_t channels{1};
     uint8_t bytes_per_frame{0};
-    uint32_t sampling_rate{48000};
-
-    union {
-        int16_t mono[AUDIO_OUTPUT_BUFFER_SIZE];
-        audio::sample_t stereo[AUDIO_OUTPUT_BUFFER_SIZE];
-    } audio_data{};
-    uint32_t audio_sample_index{0};
-    AudioOutput audio_output{};
 
     size_t progress_interval_samples = 0, progress_samples = 0;
 
     bool configured{false};
     uint32_t samples_read{0};
-    bool tone_key_enabled{false};
     uint32_t tone_key_delta{0};
     float tone_key_mix_weight{0};
 
@@ -84,7 +74,7 @@ class AudioTXProcessor : public BasebandProcessor {
     RequestSignalMessage sig_message{RequestSignalMessage::Signal::FillRequest};
 
     /* NB: Threads should be the last members in the class definition. */
-    BasebandThread baseband_thread{baseband_fs, this, baseband::Direction::Transmit, false};
+    BasebandThread baseband_thread{baseband_fs, this, baseband::Direction::Transmit};
 };
 
 #endif

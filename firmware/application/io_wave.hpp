@@ -127,36 +127,12 @@ class WAVFileReader : public FileReader {
     std::string title();
 
    private:
-    struct fmt_pcm_t {
-        uint8_t ckID[4];  // fmt
-        uint32_t cksize;
-        uint16_t wFormatTag;
-        uint16_t nChannels;
-        uint32_t nSamplesPerSec;
-        uint32_t nAvgBytesPerSec;
-        uint16_t nBlockAlign;
-        uint16_t wBitsPerSample;
-    };
-
-    struct data_t {
-        uint8_t ckID[4];  // data
-        uint32_t cksize;
-    };
-
-    struct header_t {
-        uint8_t riff_id[4];  // RIFF
-        uint32_t cksize;
-        uint8_t wave_id[4];  // WAVE
-        fmt_pcm_t fmt;
-        data_t data;
-    };
-
-    header_t header{};
-
     uint32_t data_start{};
-    uint32_t bytes_per_frame{};
     uint32_t data_size_{0};
     uint32_t sample_rate_{};
+    uint8_t channels_{0};
+    uint8_t bits_per_sample_{0};
+    uint8_t bytes_per_frame_{0};
     std::string title_string{};
 };
 

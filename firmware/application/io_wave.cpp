@@ -26,114 +26,138 @@
 
 #include <algorithm>
 
+namespace {
+
+constexpr uint32_t fourcc(const char (&s)[5]) {
+    return uint32_t(uint8_t(s[0])) | (uint32_t(uint8_t(s[1])) << 8) |
+           (uint32_t(uint8_t(s[2])) << 16) | (uint32_t(uint8_t(s[3])) << 24);
+}
+
+bool read_exact(File& file, void* dst, uint32_t size) {
+    const auto result = file.read(dst, size);
+    return result.is_ok() && result.value() == size;
+}
+
+}  // namespace
+
 bool WAVFileReader::open(const std::filesystem::path& path) {
     // Revalidate even the same path: the file may have changed since it was listed.
     file_.close();
-    header = {};
     title_string.clear();
-    sample_rate_ = 0;
-    bytes_per_frame = 0;
     data_start = 0;
     data_size_ = 0;
+    sample_rate_ = 0;
+    channels_ = 0;
+    bits_per_sample_ = 0;
+    bytes_per_frame_ = 0;
 
     if (file_.open(path).is_valid())
         return false;
 
-    const auto header_read = file_.read(&header, sizeof(header));
-    if (header_read.is_error() || header_read.value() != sizeof(header))
+    struct {
+        uint32_t riff_id;
+        uint32_t cksize;
+        uint32_t wave_id;
+        uint32_t fmt_id;
+        uint32_t fmt_cksize;
+        uint16_t wFormatTag;
+        uint16_t nChannels;
+        uint32_t nSamplesPerSec;
+        uint32_t nAvgBytesPerSec;
+        uint16_t nBlockAlign;
+        uint16_t wBitsPerSample;
+    } hdr;
+    static_assert(sizeof(hdr) == 36);
+
+    if (!read_exact(file_, &hdr, sizeof(hdr)) ||
+        hdr.riff_id != fourcc("RIFF") || hdr.wave_id != fourcc("WAVE") ||
+        hdr.fmt_id != fourcc("fmt ") || hdr.fmt_cksize < 16 ||
+        (hdr.wFormatTag != 1 && hdr.wFormatTag != 0xfffe) ||
+        (hdr.nChannels != 1 && hdr.nChannels != 2) ||
+        (hdr.wBitsPerSample != 8 && hdr.wBitsPerSample != 16) ||
+        hdr.nSamplesPerSec == 0 || hdr.cksize > UINT32_MAX - 8)
         return false;
 
-    if (memcmp(header.riff_id, "RIFF", 4) || memcmp(header.wave_id, "WAVE", 4) ||
-        memcmp(header.fmt.ckID, "fmt ", 4) || header.fmt.cksize < 16 ||
-        (header.fmt.wFormatTag != 1 && header.fmt.wFormatTag != 0xfffe) ||
-        (header.fmt.nChannels != 1 && header.fmt.nChannels != 2) ||
-        (header.fmt.wBitsPerSample != 8 && header.fmt.wBitsPerSample != 16) ||
-        header.fmt.nSamplesPerSec == 0)
+    const uint8_t frame_size = (hdr.wBitsPerSample / 8) * hdr.nChannels;
+    const uint32_t riff_end = hdr.cksize + 8;
+    if (hdr.nBlockAlign != frame_size || riff_end < 44 ||
+        riff_end > file_.size() || hdr.fmt_cksize > riff_end - 28)
         return false;
 
-    const uint32_t bytes_per_sample = header.fmt.wBitsPerSample / 8;
-    const uint32_t frame_size = bytes_per_sample * header.fmt.nChannels;
-    const uint64_t riff_end = uint64_t(header.cksize) + 8;
-    if (header.fmt.nBlockAlign != frame_size || riff_end > file_.size())
-        return false;
-
-    if (header.fmt.wFormatTag == 0xfffe) {
-        if (header.fmt.cksize < 40 ||
-            20ULL + header.fmt.cksize > riff_end ||
-            file_.seek(36).is_error())
-            return false;
-
+    if (hdr.wFormatTag == 0xfffe) {
         static constexpr uint8_t pcm_subformat[16] = {
             0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
             0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71};
-        uint8_t extension[24];
-        const auto extension_read = file_.read(extension, sizeof(extension));
-        if (extension_read.is_error() || extension_read.value() != sizeof(extension))
-            return false;
-
-        const uint16_t cb_size = extension[0] | (extension[1] << 8);
-        const uint16_t valid_bits = extension[2] | (extension[3] << 8);
-        if (cb_size < 22 || cb_size > header.fmt.cksize - 18 ||
-            valid_bits > header.fmt.wBitsPerSample ||
-            memcmp(extension + 8, pcm_subformat, sizeof(pcm_subformat)))
+        struct {
+            uint16_t cb_size;
+            uint16_t valid_bits;
+            uint32_t channel_mask;
+            uint8_t subformat[16];
+        } ext;
+        static_assert(sizeof(ext) == 24);
+        if (hdr.fmt_cksize < 40 || !read_exact(file_, &ext, sizeof(ext)) ||
+            ext.cb_size < 22 || ext.cb_size > hdr.fmt_cksize - 18 ||
+            ext.valid_bits > hdr.wBitsPerSample ||
+            memcmp(ext.subformat, pcm_subformat, sizeof(pcm_subformat)))
             return false;
     }
 
     // Keep the existing layout support: fmt first, then data or one intervening chunk.
-    // Locate the chunk explicitly so a PCM fmt extension is not mistaken for data.
-    uint64_t chunk_offset = 20ULL + header.fmt.cksize + (header.fmt.cksize & 1);
-    if (chunk_offset + sizeof(data_t) > riff_end || file_.seek(chunk_offset).is_error())
-        return false;
-    data_t data_header{};
-    const auto chunk_read = file_.read(&data_header, sizeof(data_header));
-    if (chunk_read.is_error() || chunk_read.value() != sizeof(data_header))
-        return false;
-
-    uint64_t inam_search_start;
-    if (memcmp(data_header.ckID, "data", 4) != 0) {
+    struct {
+        uint32_t id;
+        uint32_t size;
+    } chunk;
+    uint32_t chunk_offset = 20 + hdr.fmt_cksize + (hdr.fmt_cksize & 1);
+    uint32_t inam_search_start = riff_end;
+    uint32_t data_offset = 0;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (chunk_offset > riff_end - sizeof(chunk) || file_.seek(chunk_offset).is_error() ||
+            !read_exact(file_, &chunk, sizeof(chunk)))
+            return false;
+        const uint32_t payload_offset = chunk_offset + sizeof(chunk);
+        const uint32_t remaining = riff_end - payload_offset;
+        if (chunk.id == fourcc("data")) {
+            if (chunk.size > remaining || (chunk.size & (frame_size - 1)) != 0)
+                return false;
+            data_offset = payload_offset;
+            if (attempt == 0 && chunk.size < remaining) {
+                const uint32_t skip = chunk.size + (chunk.size & 1);
+                inam_search_start = (skip < remaining) ? (payload_offset + skip) : riff_end;
+            }
+            break;
+        }
+        if (attempt == 1 || chunk.size >= remaining)
+            return false;
+        const uint32_t skip = chunk.size + (chunk.size & 1);
+        if (skip > remaining)
+            return false;
         inam_search_start = chunk_offset;
-        chunk_offset += sizeof(data_t) + uint64_t(data_header.cksize) + (data_header.cksize & 1);
-        if (chunk_offset + sizeof(data_t) > riff_end || file_.seek(chunk_offset).is_error())
-            return false;
-        const auto data_read = file_.read(&data_header, sizeof(data_header));
-        if (data_read.is_error() || data_read.value() != sizeof(data_header) ||
-            memcmp(data_header.ckID, "data", 4) != 0)
-            return false;
-    } else {
-        inam_search_start = chunk_offset + sizeof(data_t) + data_header.cksize + (data_header.cksize & 1);
+        chunk_offset = payload_offset + skip;
     }
-
-    const uint64_t data_offset = chunk_offset + sizeof(data_t);
-    if (data_offset > UINT32_MAX || data_offset + data_header.cksize > riff_end ||
-        data_header.cksize % frame_size != 0)
-        return false;
 
     // Look for the existing optional title tag, bounded by RIFF and the search limit.
     if (inam_search_start < riff_end && !file_.seek(inam_search_start).is_error()) {
-        const char tag_INAM[] = "INAM";
+        static constexpr char tag_INAM[4] = {'I', 'N', 'A', 'M'};
         size_t matched = 0;
-        for (size_t searched = 0; searched < 256 && file_.tell() < riff_end; searched++) {
+        const uint32_t limit = std::min<uint32_t>(256, riff_end - inam_search_start);
+        for (uint32_t searched = 0; searched < limit; searched++) {
             char ch;
-            const auto result = file_.read(&ch, 1);
-            if (result.is_error() || result.value() != 1)
+            if (!read_exact(file_, &ch, 1))
                 break;
             if (ch == tag_INAM[matched]) {
                 if (++matched == 4) {
                     uint32_t title_size;
-                    if (file_.tell() + sizeof(title_size) > riff_end)
-                        break;
-                    const auto size_read = file_.read(&title_size, sizeof(title_size));
-                    if (size_read.is_error() || size_read.value() != sizeof(title_size))
-                        break;
-                    char title_buffer[33]{};
-                    const auto length = std::min<uint64_t>(std::min<uint32_t>(title_size, 32), riff_end - file_.tell());
-                    const auto title_read = file_.read(title_buffer, length);
-                    if (title_read.is_ok() && title_read.value() == length)
-                        title_string = title_buffer;
+                    const uint32_t pos = file_.tell();
+                    if (pos <= riff_end - sizeof(title_size) && read_exact(file_, &title_size, sizeof(title_size))) {
+                        char title_buffer[33]{};
+                        const uint32_t length = std::min<uint32_t>(std::min<uint32_t>(title_size, 32), riff_end - (pos + sizeof(title_size)));
+                        if (read_exact(file_, title_buffer, length))
+                            title_string = title_buffer;
+                    }
                     break;
                 }
             } else {
-                matched = (ch == tag_INAM[0]) ? 1 : 0;
+                matched = (ch == 'I') ? 1 : 0;
             }
         }
     }
@@ -141,9 +165,11 @@ bool WAVFileReader::open(const std::filesystem::path& path) {
     if (file_.seek(data_offset).is_error())
         return false;
     data_start = data_offset;
-    data_size_ = data_header.cksize;
-    bytes_per_frame = frame_size;
-    sample_rate_ = header.fmt.nSamplesPerSec;
+    data_size_ = chunk.size;
+    channels_ = hdr.nChannels;
+    bits_per_sample_ = hdr.wBitsPerSample;
+    bytes_per_frame_ = frame_size;
+    sample_rate_ = hdr.nSamplesPerSec;
     return true;
 }
 
@@ -173,7 +199,7 @@ uint32_t WAVFileReader::ms_duration() {
 }
 
 void WAVFileReader::data_seek(const uint64_t Offset) {
-    file_.seek(data_start + std::min<uint64_t>(Offset, sample_count()) * bytes_per_frame);
+    file_.seek(data_start + std::min<uint64_t>(Offset, sample_count()) * bytes_per_frame_);
 }
 
 /*int WAVFileReader::seek_mss(const uint16_t minutes, const uint8_t seconds, const uint32_t samples) {
@@ -186,7 +212,7 @@ void WAVFileReader::data_seek(const uint64_t Offset) {
 }*/
 
 uint16_t WAVFileReader::channels() {
-    return header.fmt.nChannels;
+    return channels_;
 }
 
 uint32_t WAVFileReader::sample_rate() {
@@ -198,11 +224,11 @@ uint32_t WAVFileReader::data_size() {
 }
 
 uint32_t WAVFileReader::sample_count() {
-    return bytes_per_frame ? data_size_ / bytes_per_frame : 0;
+    return bytes_per_frame_ ? data_size_ / bytes_per_frame_ : 0;
 }
 
 uint16_t WAVFileReader::bits_per_sample() {
-    return header.fmt.wBitsPerSample;
+    return bits_per_sample_;
 }
 
 Optional<File::Error> WAVFileWriter::create(

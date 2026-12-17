@@ -25,7 +25,6 @@
 #define __AUDIO_OUTPUT_H__
 
 #include "dsp_types.hpp"
-#include "audio_dma.hpp"
 
 #include "dsp_iir.hpp"
 #include "dsp_squelch.hpp"
@@ -48,7 +47,6 @@ class AudioOutput {
 
     // Input must contain one complete block matching the selected TX DMA geometry.
     void write_unprocessed(const buffer_s16_t& audio);
-    void write_unprocessed_stereo(const audio::buffer_t& audio);
     void apt_write(const buffer_s16_t& audio);
     void apt_write(const buffer_s16_t& audio, std::array<float, 32>& audio_f);
     void write(const buffer_s16_t& audio);

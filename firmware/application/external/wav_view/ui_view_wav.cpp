@@ -54,7 +54,7 @@ void ViewWavView::refresh_waveform() {
     }
 
     for (size_t i = 0; i < screen_width; i++) {
-        waveform_buffer[i] = read_waveform_sample(position + uint64_t(i) * scale);
+        waveform_buffer[i] = read_waveform_sample(position + uint32_t(i) * scale);
     }
 
     waveform.set_dirty();
@@ -64,14 +64,14 @@ void ViewWavView::refresh_waveform() {
     const auto frames = wav_reader->sample_count();
     if (!frames)
         return;
-    const uint64_t w_start = std::min<uint64_t>(screen_width, position * screen_width / frames);
-    const uint64_t w_width = std::min<uint64_t>(screen_width - w_start, uint64_t(scale) * screen_width * screen_width / frames + 1);
+    const uint32_t w_start = std::min<uint64_t>(screen_width, uint64_t(position) * screen_width / frames);
+    const uint32_t w_width = std::min<uint64_t>(screen_width - w_start, uint64_t(scale) * screen_width * screen_width / frames + 1);
     display.fill_rectangle({(Coord)w_start, 21 * 8, (Dim)w_width, 8}, Theme::getInstance()->bg_darkest->foreground);
     display.draw_line({0, 10 * 16 + 1}, {(Coord)w_start, 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
     display.draw_line({screen_width - 1, 10 * 16 + 1}, {(Coord)(w_start + w_width), 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
 }
 
-int16_t ViewWavView::read_waveform_sample(uint64_t frame_index) {
+int16_t ViewWavView::read_waveform_sample(uint32_t frame_index) {
     if (frame_index >= wav_reader->sample_count())
         return 0;
 
@@ -89,14 +89,14 @@ int16_t ViewWavView::read_waveform_sample(uint64_t frame_index) {
 
 void ViewWavView::refresh_overview() {
     const auto frames = wav_reader->sample_count();
-    const uint64_t skip = frames / (screen_width * subsampling_factor);
+    const uint32_t skip = frames / (screen_width * subsampling_factor);
     const auto bits = wav_reader->bits_per_sample();
     for (size_t i = 0; i < screen_width; i++) {
         uint32_t average = 0;
         for (size_t s = 0; frames && s < subsampling_factor; s++) {
             const int32_t sample = read_waveform_sample(((i * subsampling_factor) + s) * skip);
             // Retain the existing PCM8 overview mapping; PCM16 shows magnitude.
-            average += (bits == 8) ? (sample / 256 + 0x80) / 2 : abs(sample) >> 8;
+            average += (bits == 8) ? ((sample >> 8) + 0x80) >> 1 : abs(sample) >> 8;
         }
         amplitude_buffer[i] = std::min<uint32_t>(127, average / subsampling_factor);
     }
@@ -123,26 +123,18 @@ void ViewWavView::paint(Painter& painter) {
 }
 
 void ViewWavView::on_pos_time_changed() {
-    if (updating_position) return;
-    position = (uint64_t)((field_pos_seconds.value() * 1000) + field_pos_milliseconds.value()) * wav_reader->sample_rate() / 1000;
+    position = uint64_t((field_pos_seconds.value() * 1000) + field_pos_milliseconds.value()) * wav_reader->sample_rate() / 1000;
     field_pos_milliseconds.set_range(0, ((uint32_t)field_pos_seconds.value() == wav_reader->ms_duration() / 1000) ? wav_reader->ms_duration() % 1000 : 999);
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_samples.set_value(position);
-        updating_position = false;
-    }
+    field_pos_samples.set_value(position, false);
     refresh_waveform();
 }
 
 void ViewWavView::on_pos_sample_changed() {
-    if (updating_position || !wav_reader->sample_rate()) return;
+    const auto sample_rate = wav_reader->sample_rate();
+    if (!sample_rate) return;
     position = field_pos_samples.value();
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_seconds.set_value(field_pos_samples.value() / wav_reader->sample_rate());
-        field_pos_milliseconds.set_value((field_pos_samples.value() * 1000ull / wav_reader->sample_rate()) % 1000);
-        updating_position = false;
-    }
+    field_pos_seconds.set_value(position / sample_rate, false);
+    field_pos_milliseconds.set_value((uint64_t(position) * 1000 / sample_rate) % 1000, false);
     refresh_waveform();
 }
 
@@ -163,11 +155,16 @@ void ViewWavView::load_wav(std::filesystem::path file_path) {
     options_waveform_channel.hidden(wav_reader->channels() != 2);
     text_title.set(wav_reader->title());
 
-    refresh_overview();
-    overview_update_needed = false;
-
+    overview_update_needed = true;
     reset_controls();
     update_scale(1);
+}
+
+void ViewWavView::reset_position() {
+    position = 0;
+    field_pos_seconds.set_value(0, false);
+    field_pos_milliseconds.set_value(0, false);
+    field_pos_samples.set_value(0, false);
 }
 
 void ViewWavView::reset_controls() {
@@ -177,10 +174,7 @@ void ViewWavView::reset_controls() {
     field_pos_samples.set_range(0, std::min<uint32_t>(INT32_MAX, frames ? frames - 1 : 0));
     field_scale.set_range(1, std::max(1ul, std::min(99999ul, frames / screen_width)));
     field_scale.set_value(1, false);
-    field_pos_seconds.set_value(0, false);
-    field_pos_milliseconds.set_value(0, false);
-    field_pos_samples.set_value(0, false);
-    position = 0;
+    reset_position();
     field_cursor_a.set_value(0);
     field_cursor_b.set_value(0);
 }
@@ -210,10 +204,7 @@ void ViewWavView::stop() {
 
 void ViewWavView::handle_replay_thread_done(const uint32_t return_code) {
     if (return_code == ReplayThread::END_OF_FILE && playback_in_progress) {
-        position = 0;
-        field_pos_seconds.set_value(0, false);
-        field_pos_milliseconds.set_value(0, false);
-        field_pos_samples.set_value(0, false);
+        reset_position();
         waveform_update_needed = true;
     }
     stop();
@@ -344,13 +335,9 @@ ViewWavView::ViewWavView(
         auto open_view = nav.push<FileLoadView>(".WAV");
         open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
             // Can't show new dialogs in an on_changed handler, so use continuation.
-            nav.set_on_pop([this, &nav, file_path]() {
+            nav.set_on_pop([this, file_path]() {
                 if (!wav_reader->open(file_path)) {
                     file_error();
-                    return;
-                }
-                if ((wav_reader->channels() != 1 && wav_reader->channels() != 2) || ((wav_reader->bits_per_sample() != 8) && (wav_reader->bits_per_sample() != 16))) {
-                    nav_.display_modal("Error", "Wrong format.\nWav viewer only accepts\n8/16-bit mono or stereo.");
                     return;
                 }
                 load_wav(file_path);

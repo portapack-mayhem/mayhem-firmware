@@ -111,18 +111,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
     channels = reader->channels();
 
     // TODO: Delete all this and use tx model.
-    baseband::set_audiotx_config(
-        1536000 / 20,  // Update vu-meter at 20Hz
-        transmitter_model.channel_bandwidth(),
-        0,  // Gain is unused
-        8,  // shift_bits_s16, default 8 bits, but also unused
-        bits_per_sample,
-        TONES_F2D(tone_key_frequency(tone_key_index), TONES_SAMPLERATE),
-        false,  // AM
-        false,  // DSB
-        false,  // USB
-        false,  // LSB
-        channels);
+    update_config();
     baseband::set_sample_rate(sample_rate);
 
     // Set the format before replay starts. The FillRequest handshake gates PCM
@@ -199,18 +188,14 @@ void SoundBoardView::refresh_list() {
                 if (entry_extension == ".WAV" && entry.path().string().find("shopping_cart") == std::string::npos) {
                     /*                           ^ because the shopping cart lock app using the speaker to send the LF signal, it's meaningless to be here */
                     if (reader->open(wav_dir / entry.path())) {
-                        if ((reader->channels() == 1 || reader->channels() == 2) && ((reader->bits_per_sample() == 8) || (reader->bits_per_sample() == 16))) {
-                            // sounds[c].ms_duration = reader->ms_duration();
-                            // sounds[c].path = u"WAV/" + entry.path().native();
-                            if (count >= (page - 1) * FILE_PER_PAGE && count < page * FILE_PER_PAGE) {
-                                file_list.push_back(entry.path());
-                                if (file_list.size() == FILE_PER_PAGE) {
-                                    page++;
-                                    break;
-                                }
+                        if (count >= (page - 1) * FILE_PER_PAGE && count < page * FILE_PER_PAGE) {
+                            file_list.push_back(entry.path());
+                            if (file_list.size() == FILE_PER_PAGE) {
+                                page++;
+                                break;
                             }
-                            count++;
                         }
+                        count++;
                     }
                 }
             }
