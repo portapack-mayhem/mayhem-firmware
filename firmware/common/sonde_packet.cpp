@@ -85,11 +85,13 @@ static uint8_t calfrchk[51];        // so subframes are preserved while populate
 
 Packet::Packet(
     const baseband::Packet& packet,
-    const Type type)
+    const Type type,
+    State* const state)
     : packet_{packet},
       decoder_{packet_},
       reader_bi_m{decoder_},
-      type_{type} {
+      type_{type},
+      state_{state} {
     if (type_ == Type::Meteomodem_unknown) {
         // Right now we're just sure that the sync is from a Meteomodem sonde, differentiate between models now
         const uint32_t id_byte = reader_bi_m.read(0 * 8, 16);
@@ -104,6 +106,33 @@ Packet::Packet(
         ims100_decode();
     } else if (type_ == Type::Graw_DFM) {
         dfm_decode();
+    }
+    if (state_)
+        collect();
+}
+
+void Packet::collect() {
+    if (type_ == Type::Meteoradiy_MRZ) {
+        if (!crc_ok())
+            return;
+        for (size_t i = 0; i < 2; i++) {
+            const uint32_t part = serial_part(i);
+            if (part == NO_VALUE)
+                continue;
+            if (state_->mrz_serial[i] && part != state_->mrz_serial[i])
+                state_->mrz_serial[1 - i] = 0;  // another sonde: drop the other half
+            state_->mrz_serial[i] = part;
+        }
+    } else if (type_ == Type::Meisei_iMS100) {
+        state_->ims100.add(*this);  // checks its own BCH blocks: also from frames failing crc_ok()
+    } else if (type_ == Type::Graw_DFM) {
+        DFMState& dfm = state_->dfm;
+        dfm.add(*this);  // takes each Hamming-decoded block on its own
+        if (dfm.gps_new) {
+            dfm_gps_ = dfm.gps;
+            if (crc_ok())
+                dfm.gps_new = false;  // else keep it for the next frame, in case the UI drops this one
+        }
     }
 }
 
@@ -492,6 +521,8 @@ GPS_data Packet::get_GPS_data() const {
             result.lon = lon / 1000000 + (lon % 1000000) / 600000.0f;
             result.alt = ((ims_w_[IMS_w_alt] << 8) | (ims_w_[IMS_w_alt + 1] >> 8)) / 100;
         }
+    } else if (type_ == Type::Graw_DFM) {
+        result = dfm_gps_;  // most frames complete no position, see collect()
     } else if (type_ == Type::Meteoradiy_MRZ) {
         if (mrz_latlon()) {
             result.lat = mrz_i32(MRZ_pos_lat) / 1e6;
@@ -540,8 +571,10 @@ uint32_t Packet::battery_voltage() const {
         if ((mrz_byte(MRZ_pos_CNT1) & 0x0F) == 0x9)
             return (uint32_t)mrz_i32(MRZ_pos_CFG + (mrz_latlon() ? -3 : 0)) * 6776 / 4096;
         return NO_VALUE;
-    } else if (type_ == Type::Meisei_iMS100 || type_ == Type::Graw_DFM) {
-        return NO_VALUE;  // iMS-100: not decoded; DFM: one config channel of several, see DFMState
+    } else if (type_ == Type::Meisei_iMS100) {
+        return NO_VALUE;  // not decoded
+    } else if (type_ == Type::Graw_DFM) {
+        return (state_ && state_->dfm.voltage_mv) ? state_->dfm.voltage_mv : NO_VALUE;
     } else {
         return 0;  // Unknown
     }
@@ -558,6 +591,8 @@ uint32_t Packet::frame() const {
         return mrz_byte(MRZ_pos_TIME) * 3600 + mrz_byte(MRZ_pos_TIME + 1) * 60 + mrz_byte(MRZ_pos_TIME + 2);
     } else if (type_ == Type::Meisei_iMS100) {
         return ims_w_[IMS_w_counter];
+    } else if (type_ == Type::Graw_DFM) {
+        return state_ ? state_->dfm.seconds : 0;  // time of day of the last complete position
     } else {
         return 0;  // Unknown
     }
@@ -841,6 +876,12 @@ temp_humid Packet::get_temp_humid() const {
         result.humid = mrz_i16(MRZ_pos_H16 + ofs) / 100.0f;
     }
 
+    if (type_ == Type::Meisei_iMS100 && state_)
+        result = state_->ims100.ptu(*this);  // needs the calibration from earlier frames
+
+    if (type_ == Type::Graw_DFM && state_)
+        result.temp = state_->dfm.temperature();  // from the config channels of earlier frames
+
     return result;
 }
 
@@ -863,7 +904,7 @@ std::string Packet::type_string() const {
         case Type::Meisei_iMS100:
             return "Meisei iMS-100";
         case Type::Graw_DFM:
-            return "GRAW DFM";
+            return state_ ? state_->dfm.type_string() : "GRAW DFM";
         default:
             return "? 0x" + symbols_formatted().data.substr(0, 6);
     }
@@ -899,11 +940,16 @@ std::string Packet::serial_number() const {
         uint32_t sn = reader_bi_m.read(0x12 * 8, 8) | (reader_bi_m.read(0x13 * 8, 8) << 8) | (reader_bi_m.read(0x14 * 8, 8) << 16);
         return to_string_dec_uint(sn);  // Serial is 3 bytes at byte #12
     } else if (type_ == Type::Meteoradiy_MRZ) {
-        return "MRZ";  // no frame carries the whole serial, see serial_part()
+        // no frame carries the whole serial, see serial_part()
+        if (state_ && state_->mrz_serial[0] && state_->mrz_serial[1])
+            return "MRZ-" + to_string_dec_uint(state_->mrz_serial[0]) + "-" + to_string_dec_uint(state_->mrz_serial[1]);
+        return "MRZ";
     } else if (type_ == Type::Meisei_iMS100) {
-        return "IMS100";  // the serial comes in the config values, see IMS100Config
+        // the serial comes in the config values, see IMS100Config
+        return (state_ && state_->ims100.serial) ? "IMS100-" + to_string_dec_uint(state_->ims100.serial) : "IMS100";
     } else if (type_ == Type::Graw_DFM) {
-        return "DFM";  // the serial comes in the config channels, see DFMState
+        // the serial comes in the config channels, see DFMState
+        return (state_ && state_->dfm.serial) ? "DFM-" + to_string_dec_uint(state_->dfm.serial) : "DFM";
     } else {
         return "?";
     }

@@ -53,6 +53,8 @@ struct temp_humid {
     float humid{0};
 };
 
+struct State;
+
 class Packet {
    public:
     enum class Type : uint32_t {
@@ -67,7 +69,9 @@ class Packet {
         Graw_DFM = 8,        // GRAW DFM-09 / DFM-17, 400-406 MHz
     };
 
-    Packet(const baseband::Packet& packet, const Type type);
+    // Some sondes spread their serial, calibration or position over several frames: with a State
+    // that lives from packet to packet, the getters below give the whole result for every type.
+    Packet(const baseband::Packet& packet, const Type type, State* const state = nullptr);
 
     size_t length() const;
 
@@ -76,12 +80,12 @@ class Packet {
     Type type() const;
     std::string type_string() const;
 
-    // A value this frame doesn't carry; the UI then keeps showing the last one it got.
+    // A value this frame (and the State) doesn't carry; the UI then keeps showing the last one it got.
     static constexpr uint32_t NO_VALUE = 0xFFFFFFFF;
 
     std::string serial_number() const;
     // The MRZ serial is two numbers, sent in config subframes 0xC and 0xD of different frames:
-    // part 0 or 1 of it, or NO_VALUE when this frame doesn't carry that part.
+    // part 0 or 1 of it, or NO_VALUE when this frame doesn't carry that part. See State.
     uint32_t serial_part(const size_t part) const;
     uint32_t battery_voltage() const;  // mV, or NO_VALUE when this frame doesn't carry it
     GPS_data get_GPS_data() const;
@@ -200,7 +204,11 @@ class Packet {
     bool ims_gps_ok_{false};  // checksum over the GPS words right
     bool ims_cfg_ok_{false};
 
+    State* state_;
+    void collect();  // adds what this frame carries to state_
+
     void dfm_decode();
+    GPS_data dfm_gps_{};  // a position the DFM State completed, see collect()
     static constexpr size_t dfm_block_start(const size_t b) { return b == 0 ? 0 : 7 + 13 * (b - 1); }
     uint8_t dfm_nib_[33]{};
     bool dfm_ok_[3]{};
@@ -218,7 +226,7 @@ struct DFMState {
     uint16_t msec{0};
     uint8_t hour{0}, minute{0};
     GPS_data gps{};       // last complete position
-    bool gps_new{false};  // gps was updated and not yet shown: the UI clears it
+    bool gps_new{false};  // gps was updated and no frame that passed the CRC check has taken it yet
     uint32_t seconds{0};  // time of day of the last complete position
 
     // config channels
@@ -251,6 +259,13 @@ struct IMS100Config {
 
     void add(const Packet& packet);
     temp_humid ptu(const Packet& packet) const;
+};
+
+// What a sonde sends over several frames; the UI keeps one and passes it to every Packet.
+struct State {
+    uint32_t mrz_serial[2]{};  // MRZ: the two halves of the serial
+    IMS100Config ims100{};
+    DFMState dfm{};
 };
 
 } /* namespace sonde */

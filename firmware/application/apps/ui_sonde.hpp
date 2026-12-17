@@ -91,9 +91,7 @@ class SondeView : public View {
     sonde::GPS_data gps_info{};
     sonde::temp_humid temp_humid_info{};
     std::string sonde_id{};
-    uint32_t serial_parts_[2]{};           // MRZ: the two halves of the serial, from different frames
-    sonde::IMS100Config ims100_config_{};  // iMS-100: serial and calibration, from different frames
-    sonde::DFMState dfm_state_{};          // DFM: position, serial and sensors, from different frames
+    sonde::State sonde_state_{};  // what a sonde sends over several frames, see sonde::Packet
 
     // AudioOutput audio_output { };
 
@@ -197,7 +195,7 @@ class SondeView : public View {
         Message::ID::SondePacket,
         [this](Message* const p) {
             const auto message = static_cast<const SondePacketMessage*>(p);
-            const sonde::Packet packet{message->packet, message->type};
+            const sonde::Packet packet{message->packet, message->type, &sonde_state_};
             this->on_packet(packet);
         }};
 
