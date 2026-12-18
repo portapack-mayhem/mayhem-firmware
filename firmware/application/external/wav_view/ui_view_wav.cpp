@@ -234,6 +234,9 @@ void ViewWavView::start_playback() {
         return;
     }
 
+    reset_position();
+    refresh_waveform();
+
     playback_in_progress = true;
     if (options_waveform_channel.has_focus())
         button_play.focus();
