@@ -436,6 +436,7 @@ set(EXTCPPSRC
   	#rds_rx
     external/rds_rx/main.cpp
   	external/rds_rx/ui_rds_rx.cpp
+  	external/rds_rx/rds_decoder.cpp
 
 
 	#wmbus
