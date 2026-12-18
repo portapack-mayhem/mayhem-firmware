@@ -331,6 +331,6 @@ class LteRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::lte_rx
 
 #endif

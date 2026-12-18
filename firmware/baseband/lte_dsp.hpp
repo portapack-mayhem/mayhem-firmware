@@ -100,6 +100,6 @@ void process_crs_and_pbch(
     CrsMetrics& out_crs,
     PbchResult& out_pbch);
 
-}
+}  // namespace lte
 
 #endif

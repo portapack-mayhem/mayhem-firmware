@@ -17,8 +17,7 @@ static constexpr int16_t kCos128[64] = {
     0, -1608, -3212, -4808, -6393, -7962, -9512, -11039,
     -12539, -14010, -15446, -16846, -18204, -19519, -20787, -22005,
     -23170, -24279, -25329, -26319, -27245, -28105, -28898, -29621,
-    -30273, -30852, -31356, -31785, -32137, -32412, -32609, -32728
-};
+    -30273, -30852, -31356, -31785, -32137, -32412, -32609, -32728};
 
 static constexpr int16_t kSin128[64] = {
     0, 1608, 3212, 4808, 6393, 7962, 9512, 11039,
@@ -28,8 +27,7 @@ static constexpr int16_t kSin128[64] = {
     32767, 32728, 32609, 32412, 32137, 31785, 31356, 30852,
     30273, 29621, 28898, 28105, 27245, 26319, 25329, 24279,
     23170, 22005, 20787, 19519, 18204, 16846, 15446, 14010,
-    12539, 11039, 9512, 7962, 6393, 4808, 3212, 1608
-};
+    12539, 11039, 9512, 7962, 6393, 4808, 3212, 1608};
 
 static constexpr int16_t kZcCos63[63] = {
     16384, 16303, 16059, 15656, 15097, 14389, 13537, 12551,
@@ -39,8 +37,7 @@ static constexpr int16_t kZcCos63[63] = {
     -16364, -16201, -15877, -15396, -14761, -13980, -13060, -12010,
     -10841, -9564, -8192, -6739, -5218, -3646, -2037, -408,
     1224, 2845, 4437, 5986, 7475, 8889, 10215, 11440,
-    12551, 13537, 14389, 15097, 15656, 16059, 16303
-};
+    12551, 13537, 14389, 15097, 15656, 16059, 16303};
 
 static constexpr int16_t kZcSin63[63] = {
     0, -1631, -3246, -4829, -6364, -7836, -9229, -10531,
@@ -50,31 +47,26 @@ static constexpr int16_t kZcSin63[63] = {
     817, 2442, 4043, 5604, 7109, 8543, 9893, 11144,
     12284, 13303, 14189, 14934, 15531, 15973, 16257, 16379,
     16338, 16135, 15772, 15251, 14580, 13763, 12810, 11729,
-    10531, 9229, 7836, 6364, 4829, 3246, 1631
-};
+    10531, 9229, 7836, 6364, 4829, 3246, 1631};
 
 static constexpr uint8_t kPssRoots[3] = {25u, 29u, 34u};
 
 static constexpr int8_t kSTilde[31] = {
     1, 1, 1, 1, -1, 1, 1, -1, 1, -1, -1, 1, 1, -1, -1, -1,
-    -1, -1, 1, 1, 1, -1, -1, 1, -1, -1, -1, 1, -1, 1, -1
-};
+    -1, -1, 1, 1, 1, -1, -1, 1, -1, -1, -1, 1, -1, 1, -1};
 
 static constexpr int8_t kCTilde[31] = {
     1, 1, 1, 1, -1, 1, -1, 1, -1, -1, -1, 1, -1, -1, 1, 1,
-    1, -1, -1, -1, -1, -1, 1, 1, -1, -1, 1, -1, 1, 1, -1
-};
+    1, -1, -1, -1, -1, -1, 1, 1, -1, -1, 1, -1, 1, 1, -1};
 
 static constexpr int8_t kZTilde[31] = {
     1, 1, 1, 1, -1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, -1,
-    -1, 1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, 1, -1, -1
-};
+    -1, 1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, 1, -1, -1};
 
 static constexpr uint8_t kPbchInterleave40[40] = {
     9, 25, 17, 1, 33, 13, 29, 21, 5, 37, 11, 27, 19, 3, 35, 15,
     31, 23, 7, 39, 8, 24, 16, 0, 32, 12, 28, 20, 4, 36, 10, 26,
-    18, 2, 34, 14, 30, 22, 6, 38
-};
+    18, 2, 34, 14, 30, 22, 6, 38};
 
 static constexpr uint8_t kTbccG0 = 0x6Du;
 static constexpr uint8_t kTbccG1 = 0x4Fu;
@@ -394,16 +386,18 @@ void estimate_crs_port(
                 h_out[k] = pilots[11];
             } else {
                 const int32_t hi = (static_cast<int32_t>(pilots[m].real()) * static_cast<int32_t>(6u - rem) +
-                                    static_cast<int32_t>(pilots[m + 1u].real()) * static_cast<int32_t>(rem)) / 6;
+                                    static_cast<int32_t>(pilots[m + 1u].real()) * static_cast<int32_t>(rem)) /
+                                   6;
                 const int32_t hq = (static_cast<int32_t>(pilots[m].imag()) * static_cast<int32_t>(6u - rem) +
-                                    static_cast<int32_t>(pilots[m + 1u].imag()) * static_cast<int32_t>(rem)) / 6;
+                                    static_cast<int32_t>(pilots[m + 1u].imag()) * static_cast<int32_t>(rem)) /
+                                   6;
                 h_out[k] = {static_cast<int16_t>(hi), static_cast<int16_t>(hq)};
             }
         }
     }
 }
 
-}
+}  // namespace
 
 void fft_128(complex16_t* data, bool inverse) {
     for (size_t i = 1u, j = 0u; i < 128u; ++i) {
@@ -438,12 +432,10 @@ void fft_128(complex16_t* data, bool inverse) {
 
                 data[i + j] = {
                     static_cast<int16_t>((ur + tr) >> 1),
-                    static_cast<int16_t>((ui + ti) >> 1)
-                };
+                    static_cast<int16_t>((ui + ti) >> 1)};
                 data[i + j + half] = {
                     static_cast<int16_t>((ur - tr) >> 1),
-                    static_cast<int16_t>((ui - ti) >> 1)
-                };
+                    static_cast<int16_t>((ui - ti) >> 1)};
             }
         }
     }
@@ -478,8 +470,7 @@ void init_pss_templates(PssTemplates& tpl, WorkScratch& scratch) {
         for (size_t i = 0u; i < 128u; ++i) {
             tpl.pss_td[r][i] = {
                 static_cast<int16_t>((static_cast<int32_t>(fd_full[i].real()) * 8192) / max_abs),
-                static_cast<int16_t>((static_cast<int32_t>(fd_full[i].imag()) * 8192) / max_abs)
-            };
+                static_cast<int16_t>((static_cast<int32_t>(fd_full[i].imag()) * 8192) / max_abs)};
         }
 
         for (size_t i = 0u; i < 128u; ++i) {
@@ -501,8 +492,7 @@ void init_pss_templates(PssTemplates& tpl, WorkScratch& scratch) {
         for (size_t i = 0u; i < 128u; ++i) {
             tpl.pss_fft_dec2[r][i] = {
                 static_cast<int16_t>((static_cast<int32_t>(dec2_pad[i].real()) * 16384) / fmax),
-                static_cast<int16_t>(-(static_cast<int32_t>(dec2_pad[i].imag()) * 16384) / fmax)
-            };
+                static_cast<int16_t>(-(static_cast<int32_t>(dec2_pad[i].imag()) * 16384) / fmax)};
         }
     }
 }
@@ -639,8 +629,7 @@ PssResult detect_pss(
                 const int32_t yi = ref[k].imag();
                 prod[k] = {
                     static_cast<int16_t>((xr * yr - xi * yi) >> 14),
-                    static_cast<int16_t>((xr * yi + xi * yr) >> 14)
-                };
+                    static_cast<int16_t>((xr * yi + xi * yr) >> 14)};
             }
             fft_128(prod, true);
 
@@ -692,9 +681,11 @@ SssResult decode_sss(
     for (size_t n = 0u; n < 62u; ++n) {
         const complex16_t y = pss_fft[pss_bin_for_idx(n)];
         const int32_t hr = (static_cast<int32_t>(y.real()) * pss_ref[n].real() +
-                            static_cast<int32_t>(y.imag()) * pss_ref[n].imag()) >> 14;
+                            static_cast<int32_t>(y.imag()) * pss_ref[n].imag()) >>
+                           14;
         const int32_t hq = (static_cast<int32_t>(y.imag()) * pss_ref[n].real() -
-                            static_cast<int32_t>(y.real()) * pss_ref[n].imag()) >> 14;
+                            static_cast<int32_t>(y.real()) * pss_ref[n].imag()) >>
+                           14;
         h_pss[n] = {static_cast<int16_t>(hr), static_cast<int16_t>(hq)};
     }
 
@@ -729,9 +720,11 @@ SssResult decode_sss(
             const complex16_t ye = sss_fft[pss_bin_for_idx(e_idx)];
             const complex16_t yo = sss_fft[pss_bin_for_idx(o_idx)];
             const int32_t re_e = (static_cast<int32_t>(ye.real()) * h_pss[e_idx].real() +
-                                  static_cast<int32_t>(ye.imag()) * h_pss[e_idx].imag()) >> 8;
+                                  static_cast<int32_t>(ye.imag()) * h_pss[e_idx].imag()) >>
+                                 8;
             const int32_t re_o = (static_cast<int32_t>(yo.real()) * h_pss[o_idx].real() +
-                                  static_cast<int32_t>(yo.imag()) * h_pss[o_idx].imag()) >> 8;
+                                  static_cast<int32_t>(yo.imag()) * h_pss[o_idx].imag()) >>
+                                 8;
             const int8_t c0 = kCTilde[(n + pss.nid2) % 31u];
             const int8_t c1 = kCTilde[(n + pss.nid2 + 3u) % 31u];
             eq_even[n] = re_e * c0;
@@ -833,8 +826,7 @@ void process_crs_and_pbch(
         slot1_sym0 + sym_stride,
         slot1_sym0 + sym_stride * 2,
         slot1_sym0 + sym_stride * 3,
-        slot1_sym0 + sym_stride * 4
-    };
+        slot1_sym0 + sym_stride * 4};
 
     const size_t need_syms = sss.ext_cp ? 4u : 5u;
     if (sym_pos[0] < 0 || sym_pos[need_syms - 1u] + 128 > static_cast<int32_t>(cap_len)) {
@@ -955,9 +947,11 @@ void process_crs_and_pbch(
         for (size_t i = 0u; i < re_count; ++i) {
             const size_t k = scratch.re_k[i];
             const int32_t xr = (static_cast<int32_t>(scratch.re_y[i].real()) * h0[k].real() +
-                                static_cast<int32_t>(scratch.re_y[i].imag()) * h0[k].imag()) >> 8;
+                                static_cast<int32_t>(scratch.re_y[i].imag()) * h0[k].imag()) >>
+                               8;
             const int32_t xq = (static_cast<int32_t>(scratch.re_y[i].imag()) * h0[k].real() -
-                                static_cast<int32_t>(scratch.re_y[i].real()) * h0[k].imag()) >> 8;
+                                static_cast<int32_t>(scratch.re_y[i].real()) * h0[k].imag()) >>
+                               8;
             scratch.tmp_i[i] = xr;
             scratch.tmp_q[i] = xq;
             const int32_t a = (xr < 0 ? -xr : xr) | (xq < 0 ? -xq : xq);
@@ -1011,4 +1005,4 @@ void process_crs_and_pbch(
     run_4tx_sfbc();
 }
 
-}
+}  // namespace lte

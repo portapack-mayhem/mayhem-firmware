@@ -112,9 +112,9 @@ uint32_t step_value_for_idx(uint8_t idx) {
     return 1u;
 }
 
-}
+}  // namespace
 
-}
+}  // namespace ui::external_app::lte_rx
 
 namespace ui {
 
@@ -183,7 +183,7 @@ void RecentEntriesTable<external_app::lte_rx::LteCellEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui
 
 namespace ui::external_app::lte_rx {
 
@@ -804,9 +804,7 @@ void LteRxView::advance_scan_channel() {
 
 void LteRxView::sort_entries() {
     if (sort_idx_ == 1u) {
-        sortEntriesBy(recent_, [](const LteCellEntry& e) {
-            return (e.info.rsrp_dbm > -140) ? e.info.rsrp_dbm : e.info.rssi_dbm;
-        }, false);
+        sortEntriesBy(recent_, [](const LteCellEntry& e) { return (e.info.rsrp_dbm > -140) ? e.info.rsrp_dbm : e.info.rssi_dbm; }, false);
     } else if (sort_idx_ == 2u) {
         sortEntriesBy(recent_, [](const LteCellEntry& e) { return e.earfcn; }, true);
     } else {
@@ -1040,4 +1038,4 @@ void LteRxView::on_show_detail(const LteCellEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::lte_rx

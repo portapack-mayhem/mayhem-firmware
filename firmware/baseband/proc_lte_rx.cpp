@@ -37,7 +37,7 @@ int8_t adc_power_to_dbm(uint32_t mean_p) {
     return static_cast<int8_t>(dbm);
 }
 
-}
+}  // namespace
 
 void* LteRxProcessor::operator new(size_t size) {
     (void)size;

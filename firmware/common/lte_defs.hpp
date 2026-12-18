@@ -200,6 +200,6 @@ static inline constexpr const char* phich_ng_str(uint8_t ng) {
     return "?";
 }
 
-}
+}  // namespace lte
 
 #endif
