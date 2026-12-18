@@ -766,8 +766,11 @@ void GsmRxView::set_parent_rect(const Rect new_parent_rect) {
 
 void GsmRxView::paint(Painter& painter) {
     const Rect r = screen_rect();
-    const Dim clear_h = locked_detail_ ? 16 : kHeaderHeight;
-    painter.fill_rectangle({r.left(), r.top(), r.width(), clear_h}, style().background);
+    if (locked_detail_) {
+        painter.fill_rectangle({r.left(), r.top(), r.width(), 16}, style().background);
+    } else {
+        painter.fill_rectangle(r, style().background);
+    }
 }
 
 void GsmRxView::focus() {

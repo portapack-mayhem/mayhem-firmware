@@ -470,6 +470,10 @@ set(EXTCPPSRC
 	#gsm_rx
 	external/gsm_rx/main.cpp
 	external/gsm_rx/ui_gsm_rx.cpp
+
+	#lte_rx
+	external/lte_rx/main.cpp
+	external/lte_rx/ui_lte_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -583,6 +587,7 @@ set(EXTAPPLIST
 	horus_rx
 	dab_rx
 	gsm_rx
+	lte_rx
 )
 
 

@@ -976,6 +976,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PGSM gsm_rx)
 
+### LTE RX
+
+set(MODE_CPPSRC
+	proc_lte_rx.cpp
+	lte_dsp.cpp
+)
+DeclareTargets(PLTE lte_rx)
+
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp

@@ -72,6 +72,8 @@ class Packet {
     // Some sondes spread their serial, calibration or position over several frames: with a State
     // that lives from packet to packet, the getters below give the whole result for every type.
     Packet(const baseband::Packet& packet, const Type type, State* const state = nullptr);
+    Packet(const Packet&) = delete;
+    Packet& operator=(const Packet&) = delete;
 
     size_t length() const;
 
