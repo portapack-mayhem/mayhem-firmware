@@ -52,8 +52,8 @@ class GlassView : public View {
    public:
     GlassView(NavigationView& nav);
 
-    GlassView(const GlassView&);
-    GlassView& operator=(const GlassView& nav);
+    GlassView(const GlassView&) = delete;
+    GlassView& operator=(const GlassView&) = delete;
 
     ~GlassView();
     std::string title() const override { return "Looking Glass"; };
@@ -61,6 +61,7 @@ class GlassView : public View {
     void on_show() override;
     void on_hide() override;
     void focus() override;
+    bool on_touch(const TouchEvent event) override;
 
    private:
     NavigationView& nav_;
@@ -70,12 +71,12 @@ class GlassView : public View {
     rf::Frequency f_min = 260 * MHZ_DIV;  // Default to 315/433 remote range.
     rf::Frequency f_max = 500 * MHZ_DIV;
     uint8_t preset_index = 0;  // Manual
-    uint8_t filter_index = 0;  // OFF
+    uint8_t filter_index = 0;  // OFF (SNR gate in dB)
     uint8_t trigger = 32;
     uint8_t mode = LOOKING_GLASS_FASTSCAN;
     uint8_t live_frequency_view = 0;       // Spectrum
     uint8_t live_frequency_integrate = 3;  // Default (3 * old value + new_value) / 4
-    int32_t beep_squelch = 20;             // range from -100 to +20, >=20 disabled
+    int32_t beep_squelch = 12;             // SNR threshold in dB (3..45)
     bool beep_enabled = false;             // activate on bip button click
     app_settings::SettingsManager settings_{
         "rx_glass"sv,
@@ -99,6 +100,16 @@ class GlassView : public View {
         std::string label{};
     };
 
+    struct PeakEntry {
+        uint16_t x{0};
+        int16_t snr_cdb{0};
+        rf::Frequency freq{0};
+    };
+
+    static constexpr uint8_t kMaxPeaks = 10;
+    static constexpr uint8_t kPeakMinSep = 4;
+    static constexpr int32_t kDisplaySpanCdb = 4500;  // 45 dB above noise floor -> full scale
+
     void on_freqchg(int64_t freq);
     // Function to map the value from one range to another
     int32_t map(int32_t value, int32_t fromLow, int32_t fromHigh, int32_t toLow, int32_t toHigh);
@@ -109,8 +120,16 @@ class GlassView : public View {
     void update_max(int32_t v);
     void update_range_field();
     rf::Frequency get_freq_from_bin_pos(uint16_t pos);
+    rf::Frequency get_peak_freq(uint16_t pos);
+    void set_marker_pos(uint16_t pos, rf::Frequency exact_freq = 0);
     void on_marker_change(int8_t delta);
+    void select_next_peak();
+    void update_marker_snr_text();
+    void update_peak_stats_text();
+    void compute_snr_and_peaks();
+    uint8_t cdb_to_level(int16_t cdb, int16_t local_snr_cdb) const;
     void start_sweep();
+    void clear_peak_state();
     void on_slice(const SpecAnSliceMessage& message);
     void on_frame_sync();
     void draw_line();
@@ -129,37 +148,51 @@ class GlassView : public View {
     uint16_t marker_pixel_index{0};
 
     rf::Frequency looking_glass_range{0};
-    uint8_t min_color_power{0};  // Filter cutoff level.
+    int32_t bin_hz{0};
+    int16_t snr_gate_cdb{0};  // Minimum local SNR in centi-dB to display (0 = OFF)
 
     // Swept on the M4 by the spectrum analyzer engine, see spec_an_shared.hpp.
     spec_an::Sweep sweep{};
-    uint16_t points{0};                // display points across the screen
-    std::vector<uint8_t> sweep_max{};  // the sweep in progress
-    std::vector<uint8_t> line_max{};   // max hold of the sweeps completed since the last drawn line
-    bool line_ready{false};            // line_max holds at least one whole sweep
+    uint16_t points{0};                     // display points across the screen
+    std::unique_ptr<int16_t[]> cdb_buf_{};  // 4 contiguous slices: sweep, line, smooth, snr
+    int16_t* sweep_cdb{nullptr};            // current sweep in centi-dBFS
+    int16_t* line_cdb{nullptr};             // max hold of complete sweeps since last drawn frame
+    int16_t* smooth_cdb{nullptr};           // IIR-smoothed centi-dBFS for SNR / level view
+    int16_t* snr_cdb{nullptr};              // per-bin local SNR in centi-dB (peak-held in PEAK-V)
+    bool line_ready{false};                 // line_cdb holds at least one whole sweep
     systime_t last_beep{0};
     bool sweep_enabled{false};  // set once the constructor has set up the fields
 
+    int16_t noise_floor_cdb{spec_an::kPowerFloorCdb};
+    bool noise_floor_valid{false};
+
+    std::array<PeakEntry, kMaxPeaks> peaks{};
+    uint8_t peak_count{0};
+    uint8_t peak_cycle_index{0};
+    bool peak_cycle_started{false};
+
+    int16_t last_marker_snr_db{-1};
+    uint8_t last_peak_idx{0xFF};
+    int16_t last_peak_snr_db{-1};
+    rf::Frequency last_peak_freq{0};
+
     std::vector<Color> spectrum_row{};
-    std::vector<uint8_t> spectrum_data{};
 
     int32_t steps = 1;
     bool locked_range = false;
 
-    uint8_t range_max_power = 0;
-    rf::Frequency max_freq_hold = 0;
-    rf::Frequency last_max_freq = 0;
-    int16_t max_freq_power = -1000;
-    bool show_rssi_guides = false;
+    bool show_snr_guides = false;
 
-    // start of spectrum area
+    // Marker bar and spectrum/waterfall area (screen coordinates, consistent across all views)
+    static constexpr int marker_bar_y = 113;
+    static constexpr int marker_bar_height = 10;
     static constexpr int spectrum_y = (108 + 16);
 
     Labels labels{
         {{0, UI_POS_Y(0)}, "MIN:     MAX:     LNA   VGA  ", Theme::getInstance()->fg_light->foreground},
-        {{0, UI_POS_Y(1)}, "RANGE:       FILTER:     AMP:", Theme::getInstance()->fg_light->foreground},
+        {{0, UI_POS_Y(1)}, "RANGE:        SNR:      AMP: ", Theme::getInstance()->fg_light->foreground},
         {{0, UI_POS_Y(2)}, "P:", Theme::getInstance()->fg_light->foreground},
-        {{0, UI_POS_Y(3)}, "MARKER( / ):          MHz", Theme::getInstance()->fg_light->foreground},
+        {{0, UI_POS_Y(3)}, "MKR( / ):", Theme::getInstance()->fg_light->foreground},
         {{0, UI_POS_Y(4)}, "RES:     VOL:", Theme::getInstance()->fg_light->foreground}};
 
     NumberField field_frequency_min{
@@ -187,12 +220,14 @@ class GlassView : public View {
         ""};
 
     OptionsField filter_config{
-        {UI_POS_X(20), UI_POS_Y(1)},
-        4,
+        {UI_POS_X(18), UI_POS_Y(1)},
+        5,
         {
-            {"OFF ", 0},
-            {"MID ", 118},  // 85 + 25 (110) + a bit more to kill all blue
-            {"HIGH", 202},  // 168 + 25 (193)
+            {"OFF  ", 0},
+            {"+6dB ", 600},
+            {"+10dB", 1000},
+            {"+15dB", 1500},
+            {"+20dB", 2000},
         }};
 
     RFAmpField field_rf_amp{
@@ -214,15 +249,19 @@ class GlassView : public View {
         Theme::getInstance()->fg_green->background};
 
     TextField field_marker{
-        {UI_POS_X(12), UI_POS_Y(3), UI_POS_WIDTH(9), UI_POS_HEIGHT(1)},
+        {UI_POS_X(9), UI_POS_Y(3), UI_POS_WIDTH(9), UI_POS_HEIGHT(1)},
+        ""};
+
+    Text text_marker_snr{
+        {UI_POS_X(19), UI_POS_Y(3), UI_POS_WIDTH(7), UI_POS_HEIGHT(1)},
         ""};
 
     Button button_marker_minus{
-        {UI_POS_X(7), UI_POS_Y(3.25), UI_POS_WIDTH(1), UI_POS_HEIGHT(0.5)},
+        {UI_POS_X(4), UI_POS_Y(3.25), UI_POS_WIDTH(1), UI_POS_HEIGHT(0.5)},
         "-"};
 
     Button button_marker_plus{
-        {UI_POS_X(9), UI_POS_Y(3.25), UI_POS_WIDTH(1), UI_POS_HEIGHT(0.5)},
+        {UI_POS_X(6), UI_POS_Y(3.25), UI_POS_WIDTH(1), UI_POS_HEIGHT(0.5)},
         "+"};
 
     NumberField field_trigger{
@@ -234,18 +273,6 @@ class GlassView : public View {
 
     AudioVolumeField field_volume{
         {UI_POS_X(13), UI_POS_Y(4)}};
-
-    /*OptionsField steps_config{
-        {UI_POS_X(13), UI_POS_Y(4)},
-        3,
-        {
-            {"1", 1},
-            {"25", 25},
-            {"50", 50},
-            {"100", 100},
-            {"250", 250},
-            {"500", 500},
-        }};*/
 
     OptionsField scan_type{
         {UI_POS_X(17), UI_POS_Y(4)},
@@ -285,15 +312,19 @@ class GlassView : public View {
         "JMP"};
 
     Button button_rst{
-        {UI_POS_X_RIGHT(9), UI_POS_Y(5), UI_POS_WIDTH(4), UI_POS_HEIGHT(1)},
+        {UI_POS_X_RIGHT(7), UI_POS_Y(5), UI_POS_WIDTH(3), UI_POS_HEIGHT(1)},
         "RST"};
 
     Button button_rssi{
-        {UI_POS_X_RIGHT(15), UI_POS_Y(5), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)},
-        "RSSI"};
+        {UI_POS_X_RIGHT(11), UI_POS_Y(5), UI_POS_WIDTH(4), UI_POS_HEIGHT(1)},
+        "GRD"};
+
+    Button button_peak{
+        {UI_POS_X_RIGHT(14), UI_POS_Y(5), UI_POS_WIDTH(3), UI_POS_HEIGHT(1)},
+        "PK"};
 
     Text freq_stats{
-        {UI_POS_X(0), UI_POS_Y(5), UI_POS_WIDTH(14), UI_POS_HEIGHT(1)},
+        {UI_POS_X(0), UI_POS_Y(5), UI_POS_WIDTH(16), UI_POS_HEIGHT(1)},
         ""};
 
     MessageHandlerRegistration message_handler_captured{
