@@ -968,6 +968,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PCHT subghz_chat)
 
+### GSM RX
+
+set(MODE_CPPSRC
+	proc_gsm_rx.cpp
+	gsm_l1_l2_l3.cpp
+)
+DeclareTargets(PGSM gsm_rx)
+
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp

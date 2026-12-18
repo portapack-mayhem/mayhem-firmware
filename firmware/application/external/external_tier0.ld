@@ -130,6 +130,7 @@ MEMORY
     ram_external_app_fileshare             (rwx) : org = 0xAE190000, len = 32k
     ram_external_app_dab_rx                (rwx) : org = 0xAE1A0000, len = 32k
     ram_external_app_odid_rx               (rwx) : org = 0xAE1B0000, len = 32k
+    ram_external_app_gsm_rx                (rwx) : org = 0xAE1C0000, len = 32k
 }
 
 SECTIONS
@@ -775,4 +776,10 @@ SECTIONS
         KEEP(*(.external_app.app_odid_rx.application_information));
         */external/odid_rx/*(*ui*external_app*odid_rx*);
     } > ram_external_app_odid_rx
+
+    .external_app_gsm_rx : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_gsm_rx.application_information));
+        */external/gsm_rx/*(*ui*external_app*gsm_rx*);
+    } > ram_external_app_gsm_rx
 }
