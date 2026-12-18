@@ -70,6 +70,6 @@ L3ParseResult parse_bcch_l3(
     const uint8_t l2[23],
     CellInfo& cell);
 
-}
+}  // namespace gsm
 
 #endif

@@ -119,9 +119,9 @@ const char* sync_label(gsm::SyncState s) {
     return "SRCH";
 }
 
-}
+}  // namespace
 
-}
+}  // namespace ui::external_app::gsm_rx
 
 namespace ui {
 
@@ -194,7 +194,7 @@ void RecentEntriesTable<external_app::gsm_rx::GsmCellEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui
 
 namespace ui::external_app::gsm_rx {
 
@@ -1236,4 +1236,4 @@ void GsmRxView::on_show_detail(const GsmCellEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::gsm_rx

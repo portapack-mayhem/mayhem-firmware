@@ -202,6 +202,6 @@ static inline constexpr int8_t txpwr_to_dbm(Band band, uint8_t pwr_ctrl) {
     return 5;
 }
 
-}
+}  // namespace gsm
 
 #endif

@@ -12,8 +12,7 @@ static constexpr int8_t kSchTraining[64] = {
     -1, 1, -1, -1, -1, 1, 1, -1, 1, -1, -1, 1, 1, 1, -1, 1,
     1, 1, 1, 1, 1, -1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1,
     1, 1, -1, 1, -1, -1, 1, -1, 1, -1, 1, 1, 1, -1, 1, -1,
-    1, -1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, -1, -1
-};
+    1, -1, -1, -1, 1, -1, -1, 1, 1, 1, 1, -1, -1, 1, -1, -1};
 
 static constexpr int8_t kNormalTsc[8][26] = {
     {1, 1, -1, 1, 1, -1, 1, -1, -1, -1, 1, 1, 1, 1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, -1, -1},
@@ -23,15 +22,13 @@ static constexpr int8_t kNormalTsc[8][26] = {
     {1, 1, 1, -1, -1, 1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, 1, -1, -1, 1, -1, 1, -1, -1},
     {1, -1, 1, 1, -1, -1, -1, 1, -1, 1, -1, -1, 1, 1, 1, 1, 1, -1, 1, 1, -1, -1, -1, 1, -1, 1},
     {-1, 1, -1, 1, 1, -1, -1, -1, -1, -1, 1, -1, -1, 1, 1, 1, -1, 1, -1, 1, 1, -1, -1, -1, -1, -1},
-    {-1, -1, -1, 1, -1, -1, -1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, -1, -1, 1, -1, -1, -1, -1, 1, 1}
-};
+    {-1, -1, -1, 1, -1, -1, -1, -1, 1, 1, 1, -1, 1, 1, -1, 1, -1, -1, -1, 1, -1, -1, -1, -1, 1, 1}};
 
 static constexpr uint8_t kConvOut[32] = {
     0, 3, 1, 2, 0, 3, 1, 2,
     3, 0, 2, 1, 3, 0, 2, 1,
     3, 0, 2, 1, 3, 0, 2, 1,
-    0, 3, 1, 2, 0, 3, 1, 2
-};
+    0, 3, 1, 2, 0, 3, 1, 2};
 
 static constexpr uint16_t kSchCrcPoly = 0x175u;
 static constexpr uint16_t kSchCrcMask = 0x3FFu;
@@ -311,8 +308,7 @@ void parse_ba_list(const uint8_t bytes[16], uint8_t si_type, NeighborList& out) 
         const uint16_t orig = br.read(10u);
         static constexpr uint8_t bits_128[28] = {
             7, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4,
-            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
-        };
+            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
         for (size_t i = 0; i < 28u; ++i) {
             const uint16_t val = br.read(bits_128[i]);
             if (val == 0u) break;
@@ -348,7 +344,7 @@ void parse_cell_selection(const uint8_t* p, CellInfo& cell) {
     cell.rxlev_access_min = p[1] & 0x3Fu;
 }
 
-}
+}  // namespace
 
 int8_t log2_db_from_ratio(uint32_t num, uint32_t den) {
     if (den == 0u) {
@@ -868,4 +864,4 @@ L3ParseResult parse_bcch_l3(
     return res;
 }
 
-}
+}  // namespace gsm

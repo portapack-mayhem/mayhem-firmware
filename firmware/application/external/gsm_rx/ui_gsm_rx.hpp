@@ -375,6 +375,6 @@ class GsmRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::gsm_rx
 
 #endif

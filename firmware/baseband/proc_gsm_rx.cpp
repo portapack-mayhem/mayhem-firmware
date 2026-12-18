@@ -22,11 +22,9 @@ inline void mem_barrier() {
     __asm__ volatile("" ::: "memory");
 }
 
-static constexpr std::array<int16_t, 24> kTapsGsmDecim0{{
-    -18, -88, -208, -330, -359, -166, 355, 1236,
-    2393, 3627, 4670, 5269, 5269, 4670, 3627, 2393,
-    1236, 355, -166, -359, -330, -208, -88, -18
-}};
+static constexpr std::array<int16_t, 24> kTapsGsmDecim0{{-18, -88, -208, -330, -359, -166, 355, 1236,
+                                                         2393, 3627, 4670, 5269, 5269, 4670, 3627, 2393,
+                                                         1236, 355, -166, -359, -330, -208, -88, -18}};
 
 static constexpr uint32_t kMaxFn = 2715648u;
 static constexpr int32_t kFcchNominalDphi = 8192;
@@ -69,7 +67,7 @@ uint32_t compute_fcch_ratio(int32_t si, int32_t sq, int32_t se) {
     return (mag2 * 1000u) / eng2;
 }
 
-}
+}  // namespace
 
 void* GsmRxProcessor::operator new(size_t size) {
     (void)size;
@@ -411,13 +409,25 @@ void GsmRxProcessor::execute(const buffer_c8_t& buffer) {
 
             const int32_t fi = ((static_cast<int32_t>(xi) + d5i) * -525 +
                                 (static_cast<int32_t>(d1i) + d3i) * 4649 +
-                                static_cast<int32_t>(d2i) * 8137) >> 14;
+                                static_cast<int32_t>(d2i) * 8137) >>
+                               14;
             const int32_t fq = ((static_cast<int32_t>(xq) + d5q) * -525 +
                                 (static_cast<int32_t>(d1q) + d3q) * 4649 +
-                                static_cast<int32_t>(d2q) * 8137) >> 14;
+                                static_cast<int32_t>(d2q) * 8137) >>
+                               14;
 
-            d5i = d4i; d4i = d3i; d3i = d2i; d2i = d1i; d1i = d0i; d0i = xi;
-            d5q = d4q; d4q = d3q; d3q = d2q; d2q = d1q; d1q = d0q; d0q = xq;
+            d5i = d4i;
+            d4i = d3i;
+            d3i = d2i;
+            d2i = d1i;
+            d1i = d0i;
+            d0i = xi;
+            d5q = d4q;
+            d4q = d3q;
+            d3q = d2q;
+            d2q = d1q;
+            d1q = d0q;
+            d0q = xq;
 
             if ((idx & 3u) == 0u) {
                 blk_pwr += static_cast<uint32_t>(fi * fi + fq * fq) >> 8;
@@ -500,8 +510,18 @@ void GsmRxProcessor::execute(const buffer_c8_t& buffer) {
         sample_idx = block_base + n;
         dc_i = l_dc_i;
         dc_q = l_dc_q;
-        hb_i[0] = d0i; hb_i[1] = d1i; hb_i[2] = d2i; hb_i[3] = d3i; hb_i[4] = d4i; hb_i[5] = d5i;
-        hb_q[0] = d0q; hb_q[1] = d1q; hb_q[2] = d2q; hb_q[3] = d3q; hb_q[4] = d4q; hb_q[5] = d5q;
+        hb_i[0] = d0i;
+        hb_i[1] = d1i;
+        hb_i[2] = d2i;
+        hb_i[3] = d3i;
+        hb_i[4] = d4i;
+        hb_i[5] = d5i;
+        hb_q[0] = d0q;
+        hb_q[1] = d1q;
+        hb_q[2] = d2q;
+        hb_q[3] = d3q;
+        hb_q[4] = d4q;
+        hb_q[5] = d5q;
         prev_ci = p_ci;
         prev_cq = p_cq;
         fcch_sum_i = s_i;
@@ -552,13 +572,25 @@ void GsmRxProcessor::execute(const buffer_c8_t& buffer) {
 
                 const int32_t fi = ((static_cast<int32_t>(xi) + d5i) * -525 +
                                     (static_cast<int32_t>(d1i) + d3i) * 4649 +
-                                    static_cast<int32_t>(d2i) * 8137) >> 14;
+                                    static_cast<int32_t>(d2i) * 8137) >>
+                                   14;
                 const int32_t fq = ((static_cast<int32_t>(xq) + d5q) * -525 +
                                     (static_cast<int32_t>(d1q) + d3q) * 4649 +
-                                    static_cast<int32_t>(d2q) * 8137) >> 14;
+                                    static_cast<int32_t>(d2q) * 8137) >>
+                                   14;
 
-                d5i = d4i; d4i = d3i; d3i = d2i; d2i = d1i; d1i = d0i; d0i = xi;
-                d5q = d4q; d4q = d3q; d3q = d2q; d2q = d1q; d1q = d0q; d0q = xq;
+                d5i = d4i;
+                d4i = d3i;
+                d3i = d2i;
+                d2i = d1i;
+                d1i = d0i;
+                d0i = xi;
+                d5q = d4q;
+                d4q = d3q;
+                d3q = d2q;
+                d2q = d1q;
+                d1q = d0q;
+                d0q = xq;
 
                 if ((idx & 3u) == 0u) {
                     blk_pwr += static_cast<uint32_t>(fi * fi + fq * fq) >> 8;
@@ -600,8 +632,18 @@ void GsmRxProcessor::execute(const buffer_c8_t& buffer) {
             sample_idx = block_end;
             dc_i = l_dc_i;
             dc_q = l_dc_q;
-            hb_i[0] = d0i; hb_i[1] = d1i; hb_i[2] = d2i; hb_i[3] = d3i; hb_i[4] = d4i; hb_i[5] = d5i;
-            hb_q[0] = d0q; hb_q[1] = d1q; hb_q[2] = d2q; hb_q[3] = d3q; hb_q[4] = d4q; hb_q[5] = d5q;
+            hb_i[0] = d0i;
+            hb_i[1] = d1i;
+            hb_i[2] = d2i;
+            hb_i[3] = d3i;
+            hb_i[4] = d4i;
+            hb_i[5] = d5i;
+            hb_q[0] = d0q;
+            hb_q[1] = d1q;
+            hb_q[2] = d2q;
+            hb_q[3] = d3q;
+            hb_q[4] = d4q;
+            hb_q[5] = d5q;
         }
 
         pwr_acc += blk_pwr;
