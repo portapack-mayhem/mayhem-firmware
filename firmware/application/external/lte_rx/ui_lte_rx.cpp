@@ -112,6 +112,137 @@ uint32_t step_value_for_idx(uint8_t idx) {
     return 1u;
 }
 
+struct BandSpec {
+    uint8_t number;
+    bool is_tdd;
+    uint32_t dl_low_100k;
+    uint32_t ul_low_100k;
+    uint32_t earfcn_min;
+    uint32_t earfcn_max;
+};
+
+static constexpr size_t kBandCount = 14u;
+
+static constexpr BandSpec kBands[kBandCount] = {
+    {1u, false, 21100u, 19200u, 0u, 599u},
+    {3u, false, 18050u, 17100u, 1200u, 1949u},
+    {7u, false, 26200u, 25000u, 2750u, 3449u},
+    {8u, false, 9250u, 8800u, 3450u, 3799u},
+    {20u, false, 7910u, 8320u, 6150u, 6449u},
+    {28u, false, 7580u, 7030u, 9210u, 9659u},
+    {2u, false, 19300u, 18500u, 600u, 1199u},
+    {4u, false, 21100u, 17100u, 1950u, 2399u},
+    {5u, false, 8690u, 8240u, 2400u, 2649u},
+    {12u, false, 7290u, 6990u, 5010u, 5179u},
+    {13u, false, 7460u, 7770u, 5180u, 5279u},
+    {38u, true, 25700u, 25700u, 37750u, 38249u},
+    {40u, true, 23000u, 23000u, 38650u, 39649u},
+    {41u, true, 24960u, 24960u, 39650u, 41589u},
+};
+
+const BandSpec* find_band_by_enum(lte::Band b) {
+    const size_t idx = static_cast<size_t>(b);
+    return (idx < kBandCount) ? &kBands[idx] : nullptr;
+}
+
+const BandSpec* find_band_by_earfcn(uint32_t earfcn, lte::Band& out_band) {
+    for (size_t i = 0u; i < kBandCount; ++i) {
+        if (earfcn >= kBands[i].earfcn_min && earfcn <= kBands[i].earfcn_max) {
+            out_band = static_cast<lte::Band>(i);
+            return &kBands[i];
+        }
+    }
+    return nullptr;
+}
+
+uint64_t earfcn_to_dl_hz(uint32_t earfcn) {
+    lte::Band b = lte::Band::B1;
+    const auto* spec = find_band_by_earfcn(earfcn, b);
+    if (!spec) {
+        return 0ULL;
+    }
+    return static_cast<uint64_t>(spec->dl_low_100k + (earfcn - spec->earfcn_min)) * 100000ULL;
+}
+
+uint64_t earfcn_to_ul_hz(uint32_t earfcn) {
+    lte::Band b = lte::Band::B1;
+    const auto* spec = find_band_by_earfcn(earfcn, b);
+    if (!spec) {
+        return 0ULL;
+    }
+    return static_cast<uint64_t>(spec->ul_low_100k + (earfcn - spec->earfcn_min)) * 100000ULL;
+}
+
+bool dl_hz_to_earfcn(uint64_t freq_hz, lte::Band& out_band, uint32_t& out_earfcn) {
+    const uint32_t f100k = static_cast<uint32_t>((freq_hz + 50000ULL) / 100000ULL);
+    for (size_t i = 0u; i < kBandCount; ++i) {
+        const uint32_t span = kBands[i].earfcn_max - kBands[i].earfcn_min;
+        if (f100k >= kBands[i].dl_low_100k && f100k <= kBands[i].dl_low_100k + span) {
+            out_band = static_cast<lte::Band>(i);
+            out_earfcn = kBands[i].earfcn_min + (f100k - kBands[i].dl_low_100k);
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* band_name(lte::Band b) {
+    if (b == lte::Band::B1) return "B1";
+    if (b == lte::Band::B3) return "B3";
+    if (b == lte::Band::B7) return "B7";
+    if (b == lte::Band::B8) return "B8";
+    if (b == lte::Band::B20) return "B20";
+    if (b == lte::Band::B28) return "B28";
+    if (b == lte::Band::B2) return "B2";
+    if (b == lte::Band::B4) return "B4";
+    if (b == lte::Band::B5) return "B5";
+    if (b == lte::Band::B12) return "B12";
+    if (b == lte::Band::B13) return "B13";
+    if (b == lte::Band::B38) return "B38";
+    if (b == lte::Band::B40) return "B40";
+    if (b == lte::Band::B41) return "B41";
+    if (b == lte::Band::ALL) return "ALL";
+    return "?";
+}
+
+const char* bw_short_str(uint8_t bw_idx) {
+    if (bw_idx == 0u) return "1.4";
+    if (bw_idx == 1u) return " 3M";
+    if (bw_idx == 2u) return " 5M";
+    if (bw_idx == 3u) return "10M";
+    if (bw_idx == 4u) return "15M";
+    if (bw_idx == 5u) return "20M";
+    return "---";
+}
+
+const char* bw_long_str(uint8_t bw_idx) {
+    if (bw_idx == 0u) return "1.4MHz (6RB)";
+    if (bw_idx == 1u) return "3MHz (15RB)";
+    if (bw_idx == 2u) return "5MHz (25RB)";
+    if (bw_idx == 3u) return "10MHz (50RB)";
+    if (bw_idx == 4u) return "15MHz (75RB)";
+    if (bw_idx == 5u) return "20MHz (100RB)";
+    return "Unknown";
+}
+
+uint8_t bw_mhz_x10(uint8_t bw_idx) {
+    if (bw_idx == 0u) return 14u;
+    if (bw_idx == 1u) return 30u;
+    if (bw_idx == 2u) return 50u;
+    if (bw_idx == 3u) return 100u;
+    if (bw_idx == 4u) return 150u;
+    if (bw_idx == 5u) return 200u;
+    return 0u;
+}
+
+const char* phich_ng_str(uint8_t ng) {
+    if (ng == 0u) return "1/6";
+    if (ng == 1u) return "1/2";
+    if (ng == 2u) return "1";
+    if (ng == 3u) return "2";
+    return "?";
+}
+
 }  // namespace
 
 }  // namespace ui::external_app::lte_rx
@@ -135,7 +266,7 @@ void RecentEntriesTable<external_app::lte_rx::LteCellEntries>::draw(
     *p++ = ' ';
 
     if (entry.info.flags & lte::CellInfo::kFlagValidMib) {
-        p = put_str(p, lte::bw_short_str(entry.info.bw_idx));
+        p = put_str(p, bw_short_str(entry.info.bw_idx));
         *p++ = ' ';
         p = put_uint(p, entry.info.tx_antennas);
         *p++ = 'T';
@@ -347,8 +478,8 @@ void LteCellDetailView::refresh_cell_fields() {
     char line[36];
     char* p = nullptr;
 
-    const uint64_t dl = lte::earfcn_to_dl_hz(entry_.earfcn);
-    const uint64_t ul = lte::earfcn_to_ul_hz(entry_.earfcn);
+    const uint64_t dl = earfcn_to_dl_hz(entry_.earfcn);
+    const uint64_t ul = earfcn_to_ul_hz(entry_.earfcn);
     p = line;
     p = put_str(p, "DL:");
     p = put_mhz_1(p, dl);
@@ -385,7 +516,7 @@ void LteCellDetailView::refresh_cell_fields() {
     p = line;
     p = put_str(p, "BW:");
     if (has_mib) {
-        p = put_str(p, lte::bw_long_str(entry_.info.bw_idx));
+        p = put_str(p, bw_long_str(entry_.info.bw_idx));
         p = put_str(p, " ");
         p = put_uint(p, entry_.info.tx_antennas);
         *p++ = 'T';
@@ -400,7 +531,7 @@ void LteCellDetailView::refresh_cell_fields() {
     if (has_mib) {
         p = put_str(p, entry_.info.phich_dur ? "Ext " : "Norm ");
         p = put_str(p, "Ng:");
-        p = put_str(p, lte::phich_ng_str(entry_.info.phich_ng));
+        p = put_str(p, phich_ng_str(entry_.info.phich_ng));
     } else {
         p = put_str(p, "---  Ng:---");
     }
@@ -422,7 +553,7 @@ void LteCellDetailView::refresh_live_fields(bool force) {
     if (force || live_sync_ != shown_sync_) {
         shown_sync_ = live_sync_;
         p = line;
-        p = put_str(p, lte::band_name(entry_.band));
+        p = put_str(p, band_name(entry_.band));
         p = put_str(p, " E:");
         p = put_uint(p, entry_.earfcn);
         p = put_str(p, " [");
@@ -473,7 +604,7 @@ void LteCellDetailView::refresh_live_fields(bool force) {
 
     if (force || live_cfo_hz_ != shown_cfo_hz_) {
         shown_cfo_hz_ = live_cfo_hz_;
-        const uint64_t dl = lte::earfcn_to_dl_hz(entry_.earfcn);
+        const uint64_t dl = earfcn_to_dl_hz(entry_.earfcn);
         const uint32_t mhz_div = static_cast<uint32_t>(dl / 1000000ULL);
         const int32_t ppm_x10 = (mhz_div > 0u) ? (static_cast<int32_t>(live_cfo_hz_) * 10 / static_cast<int32_t>(mhz_div)) : 0;
         p = line;
@@ -587,7 +718,7 @@ LteRxView::LteRxView(NavigationView& nav)
         if (syncing_fields_) return;
         const uint32_t ch = static_cast<uint32_t>(v);
         lte::Band b = active_band_;
-        if (!lte::find_band_by_earfcn(ch, b)) {
+        if (!find_band_by_earfcn(ch, b)) {
             return;
         }
         scanning_ = false;
@@ -601,7 +732,7 @@ LteRxView::LteRxView(NavigationView& nav)
         if (syncing_fields_) return;
         lte::Band b = active_band_;
         uint32_t ch = active_earfcn_;
-        if (lte::dl_hz_to_earfcn(static_cast<uint64_t>(f), b, ch)) {
+        if (dl_hz_to_earfcn(static_cast<uint64_t>(f), b, ch)) {
             scanning_ = false;
             mode_idx_ = 1u;
             field_mode.set_selected_index(1u, false);
@@ -697,7 +828,7 @@ void LteRxView::configure_baseband(bool reset_sync) {
     if (reset_sync) {
         ++tune_gen_;
     }
-    const uint64_t dl = lte::earfcn_to_dl_hz(active_earfcn_);
+    const uint64_t dl = earfcn_to_dl_hz(active_earfcn_);
     const uint32_t carrier_hz = (dl != 0ULL) ? static_cast<uint32_t>(dl) : static_cast<uint32_t>(receiver_model.target_frequency());
     send_lte_config(carrier_hz, squelch_dbm_, tune_gen_, reset_sync);
 }
@@ -709,7 +840,7 @@ void LteRxView::tune_channel(lte::Band band, uint32_t earfcn) {
     scan_ticks_ = 0u;
     last_sync_ = lte::SyncState::Searching;
 
-    const uint64_t dl = lte::earfcn_to_dl_hz(active_earfcn_);
+    const uint64_t dl = earfcn_to_dl_hz(active_earfcn_);
     if (dl != 0ULL) {
         syncing_fields_ = true;
         field_earfcn.set_value(static_cast<int32_t>(active_earfcn_), false);
@@ -724,19 +855,19 @@ void LteRxView::tune_channel(lte::Band band, uint32_t earfcn) {
 }
 
 void LteRxView::update_freq_and_ul_display() {
-    const uint64_t dl = lte::earfcn_to_dl_hz(active_earfcn_);
-    const uint64_t ul = lte::earfcn_to_ul_hz(active_earfcn_);
+    const uint64_t dl = earfcn_to_dl_hz(active_earfcn_);
+    const uint64_t ul = earfcn_to_ul_hz(active_earfcn_);
     char buf[16];
     char* p = buf;
     if (dl != 0ULL) {
         if (dl == ul) {
             p = put_str(p, "TDD ");
-            p = put_str(p, lte::band_name(active_band_));
+            p = put_str(p, band_name(active_band_));
         } else {
             p = put_str(p, "UL:");
             p = put_mhz_1(p, ul);
             *p++ = ' ';
-            p = put_str(p, lte::band_name(active_band_));
+            p = put_str(p, band_name(active_band_));
         }
     } else {
         p = put_str(p, "Out of Band");
@@ -763,7 +894,7 @@ void LteRxView::update_status_bar() {
     } else {
         p = put_int(p, last_rssi_dbm_);
         p = put_str(p, "dBm ");
-        p = put_str(p, lte::band_name(active_band_));
+        p = put_str(p, band_name(active_band_));
     }
     *p = '\0';
     if (std::strcmp(buf, last_status_buf_) != 0) {
@@ -775,14 +906,14 @@ void LteRxView::update_status_bar() {
 void LteRxView::reset_scan_cursor() {
     const lte::Band sel = static_cast<lte::Band>(band_idx_);
     scan_sub_band_ = concrete_band(sel);
-    const auto* spec = lte::find_band_by_enum(scan_sub_band_);
+    const auto* spec = find_band_by_enum(scan_sub_band_);
     scan_earfcn_ = spec ? spec->earfcn_min : 0u;
 }
 
 void LteRxView::advance_scan_channel() {
     const lte::Band sel = static_cast<lte::Band>(band_idx_);
     const uint32_t step = step_value_for_idx(step_idx_);
-    const auto* spec = lte::find_band_by_enum(scan_sub_band_);
+    const auto* spec = find_band_by_enum(scan_sub_band_);
     if (!spec) {
         reset_scan_cursor();
         tune_channel(scan_sub_band_, scan_earfcn_);
@@ -792,9 +923,9 @@ void LteRxView::advance_scan_channel() {
     if (scan_earfcn_ + step <= spec->earfcn_max) {
         scan_earfcn_ += step;
     } else if (sel == lte::Band::ALL) {
-        const size_t next_b = (static_cast<size_t>(scan_sub_band_) + 1u) % lte::kBandCount;
+        const size_t next_b = (static_cast<size_t>(scan_sub_band_) + 1u) % kBandCount;
         scan_sub_band_ = static_cast<lte::Band>(next_b);
-        scan_earfcn_ = lte::kBands[next_b].earfcn_min;
+        scan_earfcn_ = kBands[next_b].earfcn_min;
     } else {
         scan_earfcn_ = spec->earfcn_min;
     }
@@ -838,8 +969,8 @@ void LteRxView::log_cell_csv(const LteCellEntry& entry) {
     }
 
     const auto dt = rtc_time::now();
-    const uint64_t dl = lte::earfcn_to_dl_hz(entry.earfcn);
-    const uint8_t bw10 = lte::bw_mhz_x10(entry.info.bw_idx);
+    const uint64_t dl = earfcn_to_dl_hz(entry.earfcn);
+    const uint8_t bw10 = bw_mhz_x10(entry.info.bw_idx);
     char row[128];
     char* p = row;
     p = put_uint(p, dt.year(), 4u, '0');
@@ -854,7 +985,7 @@ void LteRxView::log_cell_csv(const LteCellEntry& entry) {
     *p++ = ':';
     p = put_uint(p, dt.second(), 2u, '0');
     *p++ = ',';
-    p = put_str(p, lte::band_name(entry.band));
+    p = put_str(p, band_name(entry.band));
     *p++ = ',';
     p = put_uint(p, entry.earfcn);
     *p++ = ',';

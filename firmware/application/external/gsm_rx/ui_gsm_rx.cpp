@@ -119,6 +119,145 @@ const char* sync_label(gsm::SyncState s) {
     return "SRCH";
 }
 
+bool is_valid_arfcn(gsm::Band band, uint16_t arfcn) {
+    if (band == gsm::Band::EGSM900) {
+        return (arfcn <= 124u) || (arfcn >= 975u && arfcn <= 1023u);
+    }
+    if (band == gsm::Band::GSM850) {
+        return (arfcn >= 128u && arfcn <= 251u);
+    }
+    if (band == gsm::Band::DCS1800) {
+        return (arfcn >= 512u && arfcn <= 885u);
+    }
+    if (band == gsm::Band::PCS1900) {
+        return (arfcn >= 512u && arfcn <= 810u);
+    }
+    if (band == gsm::Band::ALL) {
+        return is_valid_arfcn(gsm::Band::EGSM900, arfcn) ||
+               is_valid_arfcn(gsm::Band::GSM850, arfcn) ||
+               is_valid_arfcn(gsm::Band::DCS1800, arfcn);
+    }
+    return false;
+}
+
+uint64_t arfcn_to_dl_hz(gsm::Band band, uint16_t arfcn) {
+    if (band == gsm::Band::EGSM900) {
+        if (arfcn <= 124u) {
+            return 935000000ULL + static_cast<uint64_t>(arfcn) * 200000ULL;
+        }
+        if (arfcn >= 975u && arfcn <= 1023u) {
+            return 935000000ULL - static_cast<uint64_t>(1024u - arfcn) * 200000ULL;
+        }
+        return 0ULL;
+    }
+    if (band == gsm::Band::GSM850) {
+        if (arfcn >= 128u && arfcn <= 251u) {
+            return 869200000ULL + static_cast<uint64_t>(arfcn - 128u) * 200000ULL;
+        }
+        return 0ULL;
+    }
+    if (band == gsm::Band::DCS1800) {
+        if (arfcn >= 512u && arfcn <= 885u) {
+            return 1805200000ULL + static_cast<uint64_t>(arfcn - 512u) * 200000ULL;
+        }
+        return 0ULL;
+    }
+    if (band == gsm::Band::PCS1900) {
+        if (arfcn >= 512u && arfcn <= 810u) {
+            return 1930200000ULL + static_cast<uint64_t>(arfcn - 512u) * 200000ULL;
+        }
+        return 0ULL;
+    }
+    return 0ULL;
+}
+
+uint64_t arfcn_to_ul_hz(gsm::Band band, uint16_t arfcn) {
+    const uint64_t dl = arfcn_to_dl_hz(band, arfcn);
+    if (dl == 0ULL) {
+        return 0ULL;
+    }
+    if (band == gsm::Band::EGSM900 || band == gsm::Band::GSM850) {
+        return dl - 45000000ULL;
+    }
+    if (band == gsm::Band::DCS1800) {
+        return dl - 95000000ULL;
+    }
+    if (band == gsm::Band::PCS1900) {
+        return dl - 80000000ULL;
+    }
+    return 0ULL;
+}
+
+bool dl_hz_to_arfcn(uint64_t freq_hz, gsm::Band& out_band, uint16_t& out_arfcn) {
+    const uint64_t rounded = ((freq_hz + 100000ULL) / 200000ULL) * 200000ULL;
+    if (rounded >= 869200000ULL && rounded <= 893800000ULL) {
+        out_band = gsm::Band::GSM850;
+        out_arfcn = static_cast<uint16_t>(128ULL + (rounded - 869200000ULL) / 200000ULL);
+        return true;
+    }
+    if (rounded >= 925200000ULL && rounded <= 934800000ULL) {
+        out_band = gsm::Band::EGSM900;
+        out_arfcn = static_cast<uint16_t>(1024ULL - (935000000ULL - rounded) / 200000ULL);
+        return true;
+    }
+    if (rounded >= 935000000ULL && rounded <= 959800000ULL) {
+        out_band = gsm::Band::EGSM900;
+        out_arfcn = static_cast<uint16_t>((rounded - 935000000ULL) / 200000ULL);
+        return true;
+    }
+    if (rounded >= 1805200000ULL && rounded <= 1879800000ULL) {
+        out_band = gsm::Band::DCS1800;
+        out_arfcn = static_cast<uint16_t>(512ULL + (rounded - 1805200000ULL) / 200000ULL);
+        return true;
+    }
+    if (rounded >= 1930200000ULL && rounded <= 1989800000ULL) {
+        out_band = gsm::Band::PCS1900;
+        out_arfcn = static_cast<uint16_t>(512ULL + (rounded - 1930200000ULL) / 200000ULL);
+        return true;
+    }
+    return false;
+}
+
+const char* band_name(gsm::Band band) {
+    if (band == gsm::Band::EGSM900) return "EGSM900";
+    if (band == gsm::Band::DCS1800) return "DCS1800";
+    if (band == gsm::Band::GSM850) return "GSM850";
+    if (band == gsm::Band::PCS1900) return "PCS1900";
+    if (band == gsm::Band::ALL) return "ALL";
+    return "UNK";
+}
+
+const char* band_short_name(gsm::Band band) {
+    if (band == gsm::Band::EGSM900) return "900";
+    if (band == gsm::Band::DCS1800) return "1800";
+    if (band == gsm::Band::GSM850) return "850";
+    if (band == gsm::Band::PCS1900) return "1900";
+    if (band == gsm::Band::ALL) return "ALL";
+    return "?";
+}
+
+int8_t rxlev_to_dbm(uint8_t rxlev) {
+    return static_cast<int8_t>(-110 + static_cast<int8_t>(rxlev & 0x3Fu));
+}
+
+int8_t txpwr_to_dbm(gsm::Band band, uint8_t pwr_ctrl) {
+    const uint8_t lvl = pwr_ctrl & 0x1Fu;
+    if (band == gsm::Band::DCS1800 || band == gsm::Band::PCS1900) {
+        if (lvl <= 15u) {
+            return static_cast<int8_t>(30 - static_cast<int8_t>(lvl * 2u));
+        }
+        if (lvl >= 29u) {
+            return static_cast<int8_t>(36 - static_cast<int8_t>((lvl - 29u) * 2u));
+        }
+        return 0;
+    }
+    if (lvl <= 19u) {
+        const int8_t v = static_cast<int8_t>(43 - static_cast<int8_t>(lvl * 2u));
+        return (v > 39) ? 39 : v;
+    }
+    return 5;
+}
+
 }  // namespace
 
 }  // namespace ui::external_app::gsm_rx
@@ -369,8 +508,8 @@ void GsmCellDetailView::refresh_cell_fields() {
     char line[36];
     char* p = nullptr;
 
-    const uint64_t dl = gsm::arfcn_to_dl_hz(entry_.band, entry_.arfcn);
-    const uint64_t ul = gsm::arfcn_to_ul_hz(entry_.band, entry_.arfcn);
+    const uint64_t dl = arfcn_to_dl_hz(entry_.band, entry_.arfcn);
+    const uint64_t ul = arfcn_to_ul_hz(entry_.band, entry_.arfcn);
     p = line;
     p = put_str(p, "DL:");
     p = put_mhz_1(p, dl);
@@ -426,9 +565,9 @@ void GsmCellDetailView::refresh_cell_fields() {
     p = line;
     p = put_str(p, "RXMIN:");
     if (has_lai) {
-        p = put_int(p, gsm::rxlev_to_dbm(entry_.info.rxlev_access_min));
+        p = put_int(p, rxlev_to_dbm(entry_.info.rxlev_access_min));
         p = put_str(p, " TXMAX:");
-        p = put_int(p, gsm::txpwr_to_dbm(entry_.band, entry_.info.ms_txpwr_max_cch));
+        p = put_int(p, txpwr_to_dbm(entry_.band, entry_.info.ms_txpwr_max_cch));
         p = put_str(p, "dBm");
     } else {
         p = put_str(p, "--- TXMAX:--");
@@ -481,7 +620,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
     if (force || live_sync_ != shown_sync_) {
         shown_sync_ = live_sync_;
         p = line;
-        p = put_str(p, gsm::band_name(entry_.band));
+        p = put_str(p, band_name(entry_.band));
         p = put_str(p, " CH:");
         p = put_uint(p, entry_.arfcn);
         p = put_str(p, " [");
@@ -522,7 +661,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
 
     if (force || live_cfo_hz_ != shown_cfo_hz_) {
         shown_cfo_hz_ = live_cfo_hz_;
-        const uint64_t dl = gsm::arfcn_to_dl_hz(entry_.band, entry_.arfcn);
+        const uint64_t dl = arfcn_to_dl_hz(entry_.band, entry_.arfcn);
         const uint32_t mhz_div = static_cast<uint32_t>(dl / 1000000ULL);
         const int32_t ppm_x10 = (mhz_div > 0u) ? (static_cast<int32_t>(live_cfo_hz_) * 10 / static_cast<int32_t>(mhz_div)) : 0;
         p = line;
@@ -652,12 +791,12 @@ GsmRxView::GsmRxView(NavigationView& nav)
         if (syncing_fields_) return;
         const uint16_t ch = static_cast<uint16_t>(v);
         gsm::Band target_band = active_band_;
-        if (!gsm::is_valid_arfcn(target_band, ch)) {
-            if (gsm::is_valid_arfcn(gsm::Band::EGSM900, ch)) {
+        if (!is_valid_arfcn(target_band, ch)) {
+            if (is_valid_arfcn(gsm::Band::EGSM900, ch)) {
                 target_band = gsm::Band::EGSM900;
-            } else if (gsm::is_valid_arfcn(gsm::Band::GSM850, ch)) {
+            } else if (is_valid_arfcn(gsm::Band::GSM850, ch)) {
                 target_band = gsm::Band::GSM850;
-            } else if (gsm::is_valid_arfcn(gsm::Band::DCS1800, ch)) {
+            } else if (is_valid_arfcn(gsm::Band::DCS1800, ch)) {
                 target_band = gsm::Band::DCS1800;
             } else {
                 return;
@@ -674,7 +813,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
         if (syncing_fields_) return;
         gsm::Band b = active_band_;
         uint16_t ch = active_arfcn_;
-        if (gsm::dl_hz_to_arfcn(static_cast<uint64_t>(f), b, ch)) {
+        if (dl_hz_to_arfcn(static_cast<uint64_t>(f), b, ch)) {
             scanning_ = false;
             mode_idx_ = 1u;
             field_mode.set_selected_index(1u, false);
@@ -781,7 +920,7 @@ void GsmRxView::configure_baseband(bool reset_sync) {
     if (reset_sync) {
         ++tune_gen_;
     }
-    const uint64_t dl = gsm::arfcn_to_dl_hz(active_band_, active_arfcn_);
+    const uint64_t dl = arfcn_to_dl_hz(active_band_, active_arfcn_);
     const uint32_t carrier_hz = (dl != 0ULL) ? static_cast<uint32_t>(dl) : static_cast<uint32_t>(receiver_model.target_frequency());
     send_gsm_config(carrier_hz, squelch_dbm_, tune_gen_, reset_sync);
 }
@@ -795,7 +934,7 @@ void GsmRxView::tune_channel(gsm::Band band, uint16_t arfcn, bool from_neighbor)
     scan_ticks_ = 0u;
     last_sync_ = gsm::SyncState::Searching;
 
-    const uint64_t dl = gsm::arfcn_to_dl_hz(active_band_, active_arfcn_);
+    const uint64_t dl = arfcn_to_dl_hz(active_band_, active_arfcn_);
     if (dl != 0ULL) {
         syncing_fields_ = true;
         field_arfcn.set_value(active_arfcn_, false);
@@ -810,14 +949,14 @@ void GsmRxView::tune_channel(gsm::Band band, uint16_t arfcn, bool from_neighbor)
 }
 
 void GsmRxView::update_freq_and_ul_display() {
-    const uint64_t ul = gsm::arfcn_to_ul_hz(active_band_, active_arfcn_);
+    const uint64_t ul = arfcn_to_ul_hz(active_band_, active_arfcn_);
     char buf[16];
     char* p = buf;
     if (ul != 0ULL) {
         p = put_str(p, "UL:");
         p = put_mhz_1(p, ul);
         *p++ = ' ';
-        p = put_str(p, gsm::band_short_name(active_band_));
+        p = put_str(p, band_short_name(active_band_));
     } else {
         p = put_str(p, "Out of Band");
     }
@@ -929,7 +1068,7 @@ void GsmRxView::step_band_arfcn(gsm::Band& band, uint16_t& arfcn) {
 }
 
 void GsmRxView::enqueue_neighbor(gsm::Band band, uint16_t arfcn) {
-    if (!gsm::is_valid_arfcn(band, arfcn)) {
+    if (!is_valid_arfcn(band, arfcn)) {
         return;
     }
     const gsm::Band sel = static_cast<gsm::Band>(band_idx_);
@@ -1011,7 +1150,7 @@ void GsmRxView::log_cell_csv(const GsmCellEntry& entry) {
     }
 
     const auto dt = rtc_time::now();
-    const uint64_t dl = gsm::arfcn_to_dl_hz(entry.band, entry.arfcn);
+    const uint64_t dl = arfcn_to_dl_hz(entry.band, entry.arfcn);
     char row[112];
     char* p = row;
     p = put_uint(p, dt.year(), 4u, '0');
@@ -1026,7 +1165,7 @@ void GsmRxView::log_cell_csv(const GsmCellEntry& entry) {
     *p++ = ':';
     p = put_uint(p, dt.second(), 2u, '0');
     *p++ = ',';
-    p = put_str(p, gsm::band_name(entry.band));
+    p = put_str(p, band_name(entry.band));
     *p++ = ',';
     p = put_uint(p, entry.arfcn);
     *p++ = ',';
