@@ -27,7 +27,6 @@
 #include "baseband_thread.hpp"
 #include "tone_gen.hpp"
 #include "stream_output.hpp"
-#include "audio_output.hpp"
 #include "audio_dma.hpp"
 
 #define AUDIO_OUTPUT_BUFFER_SIZE 64
@@ -41,29 +40,32 @@ class AudioTXProcessor : public BasebandProcessor {
    private:
     static constexpr size_t baseband_fs = 1536000;
 
+    // Initialized before the last-member BasebandThread can start execute().
+    struct StateMutex {
+        Mutex mutex{};
+        StateMutex() { chMtxInit(&mutex); }
+    } state_mutex{};
     std::unique_ptr<StreamOutput> stream{};
 
     ToneGen tone_gen{};
 
     uint32_t resample_inc{}, resample_acc{};
     uint32_t fm_delta{0};
-    uint32_t phase{0}, sphase{0};
-    uint32_t audio_sample{};
-    int32_t sample{0}, delta{};
-    int8_t re{0}, im{0};
+    uint32_t phase{0};
+    audio::sample_t audio_sample{};
+    int32_t source_sample{0};
     uint8_t bytes_per_sample{1};
-    uint32_t sampling_rate{48000};
-
-    int16_t audio_data[AUDIO_OUTPUT_BUFFER_SIZE];
-    uint32_t audio_sample_index{0};
-    AudioOutput audio_output{};
+    uint8_t channels{1};
+    uint8_t bytes_per_frame{0};
 
     size_t progress_interval_samples = 0, progress_samples = 0;
 
     bool configured{false};
     uint32_t samples_read{0};
-    bool tone_key_enabled{false};
+    uint32_t tone_key_delta{0};
+    float tone_key_mix_weight{0};
 
+    void reset_audio();
     void sample_rate_config(const SampleRateConfigMessage& message);
     void audio_config(const AudioTXConfigMessage& message);
     void replay_config(const ReplayConfigMessage& message);
