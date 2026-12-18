@@ -433,6 +433,12 @@ void WaterfallView::load_gradient() {
     }
 }
 
+void WaterfallView::clear() {
+    waterfall_widget.clear();
+    // Skip stale FFT frames queued before the hardware LO settled on the new window.
+    flush_frames_ = 2;
+}
+
 void WaterfallView::on_show() {
     start();
 }
@@ -498,7 +504,6 @@ void WaterfallView::set_parent_rect(const Rect new_parent_rect) {
 }
 
 void WaterfallView::on_channel_spectrum(const ChannelSpectrum& spectrum) {
-    waterfall_widget.on_channel_spectrum(spectrum);
     sampling_rate = spectrum.sampling_rate;
     frequency_scale.set_spectrum_sampling_rate(sampling_rate);
     frequency_scale.set_channel_filter(
@@ -506,6 +511,11 @@ void WaterfallView::on_channel_spectrum(const ChannelSpectrum& spectrum) {
         spectrum.channel_filter_low_frequency,
         spectrum.channel_filter_high_frequency,
         spectrum.channel_filter_transition);
+    if (flush_frames_ > 0) {
+        flush_frames_--;
+        return;
+    }
+    waterfall_widget.on_channel_spectrum(spectrum);
 }
 
 void WaterfallView::on_audio_spectrum() {
