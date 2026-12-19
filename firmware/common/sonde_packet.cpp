@@ -310,7 +310,7 @@ float DFMState::temperature() const {
     if (f * f1 * f2 == 0) return 0;
     const float R = (f - f1) / (f2 / Rf);
     if (R <= 0) return 0;
-    const float l = logf(R);
+    const float l = static_cast<float>(log(R));
     const float T = 1.0f / (1.09698417e-03f + 2.39564629e-04f * l + 2.48821437e-06f * l * l + 5.84354921e-08f * l * l * l);
     return T - 273.15f;
 }
@@ -427,7 +427,7 @@ temp_humid IMS100Config::ptu(const Packet& packet) const {
         } else {
             for (size_t j = 0; j < 11; j++) {
                 if (R < cfg[34 + j]) {
-                    const float x = log10f(R / cfg[33 + j]) / log10f(cfg[34 + j] / cfg[33 + j]);
+                    const float x = static_cast<float>(log(R / cfg[33 + j]) / log(cfg[34 + j] / cfg[33 + j]));
                     result.temp = cfg[17 + j] - x * (cfg[17 + j] - cfg[18 + j]);
                     break;
                 }
@@ -476,6 +476,28 @@ uint8_t Packet::vaisala_descramble(const uint32_t pos) const {  // vaisala_descr
     return value;
 };
 
+static void ecef_to_lla(const double_t X[3], GPS_data& result) {
+    constexpr double_t a = 6378137.0;
+    constexpr double_t b = 6356752.31424518;
+    constexpr double_t e2 = (a * a - b * b) / (a * a);
+    constexpr double_t ee2 = (a * a - b * b) / (b * b);
+
+    const double_t lam = atan2(X[1], X[0]);
+    const double_t p = sqrt(X[0] * X[0] + X[1] * X[1]);
+    const double_t t = atan2(X[2] * a, p * b);
+    const double_t st = sin(t);
+    const double_t ct = cos(t);
+    const double_t phi = atan2(X[2] + ee2 * b * st * st * st,
+                               p - e2 * a * ct * ct * ct);
+
+    const double_t sp = sin(phi);
+    const double_t R = a / sqrt(1 - e2 * sp * sp);
+
+    result.alt = p / cos(phi) - R;
+    result.lat = phi * 180 / PI;
+    result.lon = lam * 180 / PI;
+}
+
 GPS_data Packet::get_GPS_data() const {
     GPS_data result;
     if ((type_ == Type::Meteomodem_M10) || (type_ == Type::Meteomodem_M2K2)) {
@@ -496,23 +518,7 @@ GPS_data Packet::get_GPS_data() const {
             memcpy(&XYZ, XYZ_bytes, 4);
             X[k] = XYZ / 100.0;
         }
-
-        double_t a = 6378137.0;
-        double_t b = 6356752.31424518;
-        double_t e = sqrt((a * a - b * b) / (a * a));
-        double_t ee = sqrt((a * a - b * b) / (b * b));
-
-        double_t lam = atan2(X[1], X[0]);
-        double_t p = sqrt(X[0] * X[0] + X[1] * X[1]);
-        double_t t = atan2(X[2] * a, p * b);
-        double_t phi = atan2(X[2] + ee * ee * b * sin(t) * sin(t) * sin(t),
-                             p - e * e * a * cos(t) * cos(t) * cos(t));
-
-        double_t R = a / sqrt(1 - e * e * sin(phi) * sin(phi));
-
-        result.alt = p / cos(phi) - R;
-        result.lat = phi * 180 / PI;
-        result.lon = lam * 180 / PI;
+        ecef_to_lla(X, result);
     } else if (type_ == Type::Meisei_iMS100) {
         // Only even frames carry the position; NMEA DDMM.mmmm x1e4 for lat and lon.
         if (crc_ok() && (ims_w_[IMS_w_counter] % 2) == 0) {
@@ -533,23 +539,7 @@ GPS_data Packet::get_GPS_data() const {
             double_t X[3];
             for (int32_t k = 0; k < 3; k++)
                 X[k] = mrz_i32(MRZ_pos_ecefX + 4 * k) / 100.0;
-
-            double_t a = 6378137.0;
-            double_t b = 6356752.31424518;
-            double_t e = sqrt((a * a - b * b) / (a * a));
-            double_t ee = sqrt((a * a - b * b) / (b * b));
-
-            double_t lam = atan2(X[1], X[0]);
-            double_t p = sqrt(X[0] * X[0] + X[1] * X[1]);
-            double_t t = atan2(X[2] * a, p * b);
-            double_t phi = atan2(X[2] + ee * ee * b * sin(t) * sin(t) * sin(t),
-                                 p - e * e * a * cos(t) * cos(t) * cos(t));
-
-            double_t R = a / sqrt(1 - e * e * sin(phi) * sin(phi));
-
-            result.alt = p / cos(phi) - R;
-            result.lat = phi * 180 / PI;
-            result.lon = lam * 180 / PI;
+            ecef_to_lla(X, result);
         }
     }
     return result;

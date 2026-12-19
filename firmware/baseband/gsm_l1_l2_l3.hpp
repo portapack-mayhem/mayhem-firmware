@@ -39,6 +39,7 @@ struct L3ParseResult {
 };
 
 int8_t log2_db_from_ratio(uint32_t num, uint32_t den);
+int8_t sine_i8(uint8_t idx);
 
 SchSyncResult correlate_and_demod_sch(
     const complex16_t* samples,

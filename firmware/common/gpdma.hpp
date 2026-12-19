@@ -290,7 +290,7 @@ class Channel {
 
 } /* namespace channel */
 
-constexpr std::array<channel::Channel, 8> channels{{
+inline constexpr std::array<channel::Channel, 8> channels{{
     {0},
     {1},
     {2},

@@ -970,6 +970,10 @@ DeclareTargets(PCHT subghz_chat)
 
 ### GSM RX
 
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
 set(MODE_CPPSRC
 	proc_gsm_rx.cpp
 	gsm_l1_l2_l3.cpp
@@ -992,6 +996,7 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PNR5 nr_rx)
 
+set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp
