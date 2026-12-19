@@ -422,26 +422,18 @@ NrCellDetailView::NrCellDetailView(NavigationView& nav)
 
 void NrCellDetailView::set_entry(const NrCellEntry& entry, bool reset_live) {
     entry_ = entry;
+    live_sfn_ = entry.info.sfn;
+    live_cfo_hz_ = entry.info.cfo_hz;
+    live_rssi_dbm_ = entry.info.rssi_dbm;
+    live_rsrp_dbm_ = entry.info.rsrp_dbm;
+    live_rsrq_db_ = entry.info.rsrq_db;
+    live_snr_db_ = entry.info.snr_db;
+    live_ssb_idx_ = entry.info.ssb_index;
     if (reset_live) {
         live_sync_ = nr::SyncState::Searching;
-        live_sfn_ = entry.info.sfn;
-        live_cfo_hz_ = entry.info.cfo_hz;
-        live_rssi_dbm_ = entry.info.rssi_dbm;
-        live_rsrp_dbm_ = entry.info.rsrp_dbm;
-        live_rsrq_db_ = entry.info.rsrq_db;
-        live_snr_db_ = entry.info.snr_db;
-        live_ssb_idx_ = entry.info.ssb_index;
         telem_div_ = 0u;
         signal_bar.reset_peak();
         signal_bar.set_rssi(live_rssi_dbm_);
-    } else {
-        live_sfn_ = entry.info.sfn;
-        live_cfo_hz_ = entry.info.cfo_hz;
-        live_rssi_dbm_ = entry.info.rssi_dbm;
-        live_rsrp_dbm_ = entry.info.rsrp_dbm;
-        live_rsrq_db_ = entry.info.rsrq_db;
-        live_snr_db_ = entry.info.snr_db;
-        live_ssb_idx_ = entry.info.ssb_index;
     }
 
     refresh_cell_fields();
@@ -1160,22 +1152,30 @@ void NrRxView::on_tick_second() {
     }
 }
 
+void NrRxView::set_list_hidden(bool hide) {
+    Widget* const list_widgets[] = {
+        &label_ch,
+        &field_gscn,
+        &field_freq,
+        &text_arfcn,
+        &button_scan,
+        &field_sort,
+        &field_scs,
+        &button_log,
+        &button_clear,
+        &text_status,
+        &status_bar,
+        &recent_entries_view_,
+    };
+    for (auto* w : list_widgets) {
+        w->hidden(hide);
+    }
+}
+
 void NrRxView::on_show_list() {
     locked_detail_ = false;
     detail_view_.hidden(true);
-
-    label_ch.hidden(false);
-    field_gscn.hidden(false);
-    field_freq.hidden(false);
-    text_arfcn.hidden(false);
-    button_scan.hidden(false);
-    field_sort.hidden(false);
-    field_scs.hidden(false);
-    button_log.hidden(false);
-    button_clear.hidden(false);
-    text_status.hidden(false);
-    status_bar.hidden(false);
-    recent_entries_view_.hidden(false);
+    set_list_hidden(false);
     last_status_buf_[0] = '\0';
     update_status_bar();
     set_dirty();
@@ -1188,20 +1188,8 @@ void NrRxView::on_show_detail(const NrCellEntry& entry) {
     scanning_ = false;
     mode_idx_ = 1u;
     field_mode.set_selected_index(1u, false);
-    button_scan.set_text("Scan");
-
-    label_ch.hidden(true);
-    field_gscn.hidden(true);
-    field_freq.hidden(true);
-    text_arfcn.hidden(true);
-    button_scan.hidden(true);
-    field_sort.hidden(true);
-    field_scs.hidden(true);
-    button_log.hidden(true);
-    button_clear.hidden(true);
-    text_status.hidden(true);
-    status_bar.hidden(true);
-    recent_entries_view_.hidden(true);
+    set_btn_cstr(button_scan, "Scan");
+    set_list_hidden(true);
 
     detail_view_.set_entry(entry, true);
     detail_view_.hidden(false);

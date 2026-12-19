@@ -169,6 +169,7 @@ class NrRxView : public View {
     void on_cell_message(const nr::CellInfo& info);
     void on_telemetry_message(const NrTelemetryMessage& msg);
     void on_tick_second();
+    void set_list_hidden(bool hide);
     void on_show_list();
     void on_show_detail(const NrCellEntry& entry);
 
