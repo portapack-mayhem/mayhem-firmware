@@ -32,6 +32,6 @@ bool decode_ira_burst(const complex16_t* samples,
                       WorkScratch& scratch,
                       IraPacket& out_pkt);
 
-}
+}  // namespace iridium
 
 #endif

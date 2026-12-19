@@ -87,7 +87,7 @@ char* append_deg_x100(char* dst, int16_t deg_x100) {
     return append_uint(dst, v % 100u, 2u, '0');
 }
 
-}
+}  // namespace
 
 void IridiumSignalBar::set_rssi(int8_t dbm) {
     if (dbm < -120) dbm = -120;
@@ -615,7 +615,7 @@ void IridiumRxView::on_show_detail(const IraEntry& entry) {
     detail_view.focus();
 }
 
-}
+}  // namespace ui::external_app::iridium_rx
 
 namespace ui {
 
@@ -670,4 +670,4 @@ void RecentEntriesTable<ui::external_app::iridium_rx::IraEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui

@@ -32,6 +32,6 @@ struct IraPacket {
     uint8_t flags{0u};
 };
 
-}
+}  // namespace iridium
 
 #endif

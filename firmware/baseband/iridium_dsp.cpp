@@ -219,7 +219,7 @@ bool try_parse_ira_96(const uint8_t* bits96,
     return true;
 }
 
-}
+}  // namespace
 
 int16_t cos_q14(uint16_t phase) {
     const uint8_t idx = static_cast<uint8_t>(phase >> 8);
@@ -493,4 +493,4 @@ bool decode_ira_burst(const complex16_t* samples,
     return false;
 }
 
-}
+}  // namespace iridium

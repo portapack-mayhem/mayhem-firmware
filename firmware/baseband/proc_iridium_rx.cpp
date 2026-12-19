@@ -20,7 +20,7 @@ inline int32_t iabs32(int32_t v) {
     return (v < 0) ? -v : v;
 }
 
-}
+}  // namespace
 
 void* IridiumRxProcessor::operator new(size_t) {
     return iridium_processor_storage;

@@ -263,6 +263,6 @@ class IridiumRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::iridium_rx
 
 #endif
