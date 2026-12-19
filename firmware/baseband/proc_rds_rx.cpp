@@ -382,7 +382,7 @@ void RDSProcessor::process_bit(uint8_t bit) {
                 const RDSGroupMessage dbg_msg{block_a_, block_b_, 0, 0, false, true, 777, 0};
                 shared_memory.application_queue.push(dbg_msg);
             } else if (sync_state_ == SyncState::EXPECT_D) {
-                const RDSGroupMessage dbg_msg{block_a_, block_b_, block_c_, 0, false, true, 888, 0};
+                const RDSGroupMessage dbg_msg{block_a_, block_b_, block_c_, 0, is_c_prime_, true, 888, 0};
                 shared_memory.application_queue.push(dbg_msg);
             }
 
