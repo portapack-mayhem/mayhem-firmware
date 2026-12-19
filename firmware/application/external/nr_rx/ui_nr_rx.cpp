@@ -229,9 +229,9 @@ const char* sync_label(nr::SyncState s) {
     return "SRCH";
 }
 
-}
+}  // namespace
 
-}
+}  // namespace ui::external_app::nr_rx
 
 namespace ui {
 
@@ -300,7 +300,7 @@ void RecentEntriesTable<external_app::nr_rx::NrCellEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui
 
 namespace ui::external_app::nr_rx {
 
@@ -457,10 +457,10 @@ void NrCellDetailView::update_telemetry(const NrTelemetryMessage& msg) {
     }
 
     ++telem_div_;
-    if ((telem_div_ & 1u) == 0u) {
+    if ((telem_div_ & 3u) == 0u) {
         signal_bar.set_rssi(live_rssi_dbm_);
     }
-    if (telem_div_ >= 5u) {
+    if (telem_div_ >= 10u) {
         telem_div_ = 0u;
         refresh_live_fields(false);
     }
@@ -953,9 +953,7 @@ void NrRxView::advance_scan_channel() {
 
 void NrRxView::sort_entries() {
     if (sort_idx_ == 1u) {
-        sortEntriesBy(recent_, [](const NrCellEntry& e) {
-            return (e.info.rsrp_dbm > -140) ? e.info.rsrp_dbm : static_cast<int16_t>(e.info.rssi_dbm);
-        }, false);
+        sortEntriesBy(recent_, [](const NrCellEntry& e) { return (e.info.rsrp_dbm > -140) ? e.info.rsrp_dbm : static_cast<int16_t>(e.info.rssi_dbm); }, false);
     } else if (sort_idx_ == 2u) {
         sortEntriesBy(recent_, [](const NrCellEntry& e) { return e.gscn; }, true);
     } else {
@@ -1118,18 +1116,22 @@ void NrRxView::on_telemetry_message(const NrTelemetryMessage& msg) {
 
     ++scan_ticks_;
 
-    if (scan_ticks_ == 2u && !msg.signal_present) {
+    if (scan_ticks_ == 1u && !msg.signal_present) {
         advance_scan_channel();
         return;
     }
 
-    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 14u : 8u;
+#ifdef PRALINE
+    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 10u : 8u;
+#else
+    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 18u : 10u;
+#endif
     if (scan_ticks_ >= search_limit && msg.sync_state == nr::SyncState::Searching) {
         advance_scan_channel();
         return;
     }
 
-    if (current_got_mib_ && scan_ticks_ >= 4u) {
+    if (current_got_mib_) {
         advance_scan_channel();
         return;
     }
@@ -1200,4 +1202,4 @@ void NrRxView::on_show_detail(const NrCellEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::nr_rx

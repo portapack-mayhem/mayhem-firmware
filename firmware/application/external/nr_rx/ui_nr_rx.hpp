@@ -335,6 +335,6 @@ class NrRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::nr_rx
 
 #endif

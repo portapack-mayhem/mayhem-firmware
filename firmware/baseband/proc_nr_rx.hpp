@@ -29,9 +29,8 @@ class NrRxProcessor : public BasebandProcessor {
 
    private:
     static constexpr size_t baseband_fs = nr::kFs30k;
-    static constexpr size_t kAcqCapLen = 12288u;
+    static constexpr size_t kAcqCapLen = 15360u;
     static constexpr int32_t kAcqPostMargin = 1152;
-    static constexpr int32_t kAcqPhaseStep = 9728;
     static constexpr size_t kTrackCapLen = 2048u;
     static constexpr int32_t kTrackPreMargin = 256;
 
@@ -46,6 +45,7 @@ class NrRxProcessor : public BasebandProcessor {
     void process_track(uint16_t gen);
     void publish_telemetry();
     uint32_t period_samples() const;
+    uint32_t acq_phase_step() const;
 
     nr::PssTemplates pss_tpl{};
     nr::WorkScratch scratch{};
@@ -87,6 +87,7 @@ class NrRxProcessor : public BasebandProcessor {
     uint32_t carrier_hz{3501120000u};
     uint32_t pwr_acc{0u};
     uint8_t pwr_blocks{0u};
+    int8_t peak_rssi_dbm{-120};
     uint32_t telemetry_blocks{0u};
     volatile uint8_t settle_blocks{0u};
 

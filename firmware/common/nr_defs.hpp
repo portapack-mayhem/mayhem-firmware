@@ -72,6 +72,6 @@ struct CellInfo {
     static constexpr uint8_t kFlagSib1Present = 1u << 7;
 };
 
-}
+}  // namespace nr
 
 #endif

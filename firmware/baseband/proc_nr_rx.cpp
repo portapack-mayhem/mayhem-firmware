@@ -37,7 +37,7 @@ int8_t adc_power_to_dbm(uint32_t mean_p) {
     return static_cast<int8_t>(dbm);
 }
 
-}
+}  // namespace
 
 void* NrRxProcessor::operator new(size_t size) {
     (void)size;
@@ -70,6 +70,14 @@ NrRxProcessor::~NrRxProcessor() {
 
 uint32_t NrRxProcessor::period_samples() const {
     return (scs_khz == 30u) ? nr::kPeriod30kSamples : nr::kPeriod15kSamples;
+}
+
+uint32_t NrRxProcessor::acq_phase_step() const {
+#ifdef PRALINE
+    return (scs_khz == 30u) ? 97748u : 64000u;
+#else
+    return (scs_khz == 30u) ? 55856u : 12800u;
+#endif
 }
 
 void NrRxProcessor::reset_worker_state() {
@@ -130,7 +138,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
         sync_state = nr::SyncState::Searching;
         pss_quality = 0u;
         const uint32_t per = period_samples();
-        acq_phase_offset += static_cast<uint32_t>(kAcqPhaseStep);
+        acq_phase_offset += acq_phase_step();
         if (acq_phase_offset >= per) {
             acq_phase_offset -= per;
         }
@@ -147,8 +155,9 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
     }
 
     if (!sss.found) {
+        sync_state = nr::SyncState::Searching;
         const uint32_t per = period_samples();
-        acq_phase_offset += static_cast<uint32_t>(kAcqPhaseStep);
+        acq_phase_offset += acq_phase_step();
         if (acq_phase_offset >= per) {
             acq_phase_offset -= per;
         }
@@ -340,25 +349,25 @@ void NrRxProcessor::worker_run() {
         }
 
         if (settle_blocks > 0u) {
-            chThdSleepMilliseconds(10);
+            chThdSleepMilliseconds(4);
             continue;
         }
 
         if (!cap_active && !job_ready) {
             if (!signal_present && sync_state == nr::SyncState::Searching) {
-                chThdSleepMilliseconds(20);
+                chThdSleepMilliseconds(5);
                 continue;
             }
             const uint16_t gen = tune_gen;
             const uint64_t per = static_cast<uint64_t>(period_samples());
             const uint64_t cur = sample_idx;
-            while (acq_epoch + static_cast<uint64_t>(acq_phase_offset) < cur + 2048ULL) {
+            while (acq_epoch + static_cast<uint64_t>(acq_phase_offset) < cur + 512ULL) {
                 acq_epoch += per;
             }
             request_capture(acq_epoch + static_cast<uint64_t>(acq_phase_offset), kAcqCapLen, JobMode::Acquire, gen);
         }
 
-        chBSemWaitTimeout(&worker_sem_, MS2ST(50));
+        chBSemWaitTimeout(&worker_sem_, MS2ST(25));
         if (chThdShouldTerminate()) {
             break;
         }
@@ -396,6 +405,7 @@ void NrRxProcessor::publish_telemetry() {
         live_ssb_index,
         signal_present};
     shared_memory.application_queue.push(msg);
+    peak_rssi_dbm = -120;
 }
 
 void NrRxProcessor::execute(const buffer_c8_t& buffer) {
@@ -408,51 +418,57 @@ void NrRxProcessor::execute(const buffer_c8_t& buffer) {
     const uint64_t block_base = sample_idx;
     const uint64_t block_end = block_base + n;
 
-    uint32_t blk_pwr = 0u;
-    for (size_t i = 0u; i < n; i += 8u) {
-        const int32_t ri = src[i].real();
-        const int32_t rq = src[i].imag();
-        blk_pwr += static_cast<uint32_t>(ri * ri + rq * rq);
-    }
-
-    pwr_acc += blk_pwr >> 3;
-    ++pwr_blocks;
-    if (pwr_blocks >= 8u) {
-        rssi_dbm = adc_power_to_dbm(pwr_acc >> 8);
-        signal_present = (rssi_dbm >= squelch_dbm);
-        pwr_acc = 0u;
-        pwr_blocks = 0u;
-    }
-
     if (settle_blocks > 0u) {
         --settle_blocks;
-    } else if (cap_active && block_end > cap_start_sample) {
-        size_t src_off = 0u;
-        if (cap_filled == 0u) {
-            if (cap_start_sample > block_base) {
-                src_off = static_cast<size_t>(cap_start_sample - block_base);
+    } else {
+        uint32_t blk_pwr = 0u;
+        for (size_t i = 0u; i < n; i += 8u) {
+            const int32_t ri = src[i].real();
+            const int32_t rq = src[i].imag();
+            blk_pwr += static_cast<uint32_t>(ri * ri + rq * rq);
+        }
+
+        pwr_acc += blk_pwr >> 3;
+        ++pwr_blocks;
+        if (pwr_blocks >= 4u) {
+            const int8_t blk_dbm = adc_power_to_dbm(pwr_acc >> 7);
+            if (blk_dbm > peak_rssi_dbm) {
+                peak_rssi_dbm = blk_dbm;
             }
-            cap_actual_start = block_base + src_off;
+            rssi_dbm = peak_rssi_dbm;
+            signal_present = (peak_rssi_dbm >= squelch_dbm);
+            pwr_acc = 0u;
+            pwr_blocks = 0u;
         }
-        const size_t avail = n - src_off;
-        const size_t remain = cap_target_len - cap_filled;
-        const size_t to_copy = (avail < remain) ? avail : remain;
-        if (to_copy > 0u) {
-            std::memcpy(&cap_buf[cap_filled], &src[src_off], to_copy * sizeof(complex8_t));
-            cap_filled += to_copy;
-        }
-        if (cap_filled >= cap_target_len) {
-            cap_active = false;
-            mem_barrier();
-            job_ready = true;
-            chBSemSignal(&worker_sem_);
+
+        if (cap_active && block_end > cap_start_sample) {
+            size_t src_off = 0u;
+            if (cap_filled == 0u) {
+                if (cap_start_sample > block_base) {
+                    src_off = static_cast<size_t>(cap_start_sample - block_base);
+                }
+                cap_actual_start = block_base + src_off;
+            }
+            const size_t avail = n - src_off;
+            const size_t remain = cap_target_len - cap_filled;
+            const size_t to_copy = (avail < remain) ? avail : remain;
+            if (to_copy > 0u) {
+                std::memcpy(&cap_buf[cap_filled], &src[src_off], to_copy * sizeof(complex8_t));
+                cap_filled += to_copy;
+            }
+            if (cap_filled >= cap_target_len) {
+                cap_active = false;
+                mem_barrier();
+                job_ready = true;
+                chBSemSignal(&worker_sem_);
+            }
         }
     }
 
     sample_idx = block_end;
 
     ++telemetry_blocks;
-    const uint32_t telem_div = (scs_khz == 30u) ? 150u : 75u;
+    const uint32_t telem_div = (scs_khz == 30u) ? 75u : 38u;
     if (telemetry_blocks >= telem_div) {
         telemetry_blocks = 0u;
         publish_telemetry();
@@ -476,7 +492,13 @@ void NrRxProcessor::on_message(const Message* const message) {
     if (cfg.reset_sync || scs_changed) {
         cap_active = false;
         job_ready = false;
-        settle_blocks = (new_scs == 30u) ? 48u : 24u;
+        settle_blocks = (new_scs == 30u) ? 24u : 12u;
+        pwr_acc = 0u;
+        pwr_blocks = 0u;
+        peak_rssi_dbm = -120;
+        telemetry_blocks = 0u;
+        rssi_dbm = -120;
+        signal_present = false;
         pending_reset = true;
         mem_barrier();
         chBSemSignal(&worker_sem_);

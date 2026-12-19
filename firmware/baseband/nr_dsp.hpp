@@ -103,6 +103,6 @@ PbchResult decode_pbch(
     uint16_t pci,
     WorkScratch& scratch);
 
-}
+}  // namespace nr
 
 #endif

@@ -8,7 +8,7 @@ void initialize_app(ui::NavigationView& nav) {
     nav.push<NrRxView>();
 }
 
-}
+}  // namespace ui::external_app::nr_rx
 
 extern "C" {
 
