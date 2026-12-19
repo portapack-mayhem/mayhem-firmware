@@ -100,7 +100,7 @@ struct sstv_mode {
     // std::pair<uint16_t, uint16_t> luma_range;
 };
 
-constexpr sstv_mode sstv_modes[SSTV_MODES_NB] = {
+inline constexpr sstv_mode sstv_modes[SSTV_MODES_NB] = {
     {"Scottie 1", sstv_parity(60), true, SSTV_COLOR_GBR, SSTV_FORMAT_RGB, 320, 256, SSTV_MS2S(0.4320), true, 2, true, SSTV_MS2S(9), SSTV_MS2S(1.5)},
     {"Scottie 2", sstv_parity(56), true, SSTV_COLOR_GBR, SSTV_FORMAT_RGB, 320, 256, SSTV_MS2S(0.2752), true, 2, true, SSTV_MS2S(9), SSTV_MS2S(1.5)},
     {"Scottie DX", sstv_parity(76), true, SSTV_COLOR_GBR, SSTV_FORMAT_RGB, 320, 256, SSTV_MS2S(1.08), true, 2, true, SSTV_MS2S(9), SSTV_MS2S(1.5)},
