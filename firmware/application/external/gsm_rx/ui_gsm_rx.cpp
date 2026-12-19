@@ -112,6 +112,14 @@ gsm::Band concrete_band(gsm::Band band) {
     return (band == gsm::Band::ALL) ? gsm::Band::EGSM900 : band;
 }
 
+__attribute__((noinline)) void set_text_cstr(Text& t, const char* s) {
+    t.set(s);
+}
+
+__attribute__((noinline)) void set_btn_cstr(Button& b, const char* s) {
+    b.set_text(s);
+}
+
 const char* sync_label(gsm::SyncState s) {
     if (s == gsm::SyncState::FcchLock) return "FCCH";
     if (s == gsm::SyncState::SchLock) return "SCH ";
@@ -517,7 +525,7 @@ void GsmCellDetailView::refresh_cell_fields() {
     p = put_mhz_1(p, ul);
     p = put_str(p, "MHz");
     *p = '\0';
-    text_freq.set(line);
+    set_text_cstr(text_freq, line);
 
     const bool has_lai = (entry_.info.flags & (gsm::CellInfo::kFlagValidSi3 | gsm::CellInfo::kFlagValidSi4)) != 0u;
     p = line;
@@ -534,7 +542,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         p = put_str(p, "---  MNC:--");
     }
     *p = '\0';
-    text_plmn.set(line);
+    set_text_cstr(text_plmn, line);
 
     p = line;
     p = put_str(p, "LAC:");
@@ -547,7 +555,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         p = put_str(p, "-----");
     }
     *p = '\0';
-    text_lac.set(line);
+    set_text_cstr(text_lac, line);
 
     p = line;
     p = put_str(p, "CID:");
@@ -560,7 +568,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         p = put_str(p, "-----");
     }
     *p = '\0';
-    text_cid.set(line);
+    set_text_cstr(text_cid, line);
 
     p = line;
     p = put_str(p, "RXMIN:");
@@ -573,7 +581,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         p = put_str(p, "--- TXMAX:--");
     }
     *p = '\0';
-    text_params.set(line);
+    set_text_cstr(text_params, line);
 
     p = line;
     p = put_str(p, "GPRS:");
@@ -583,14 +591,14 @@ void GsmCellDetailView::refresh_cell_fields() {
     p = put_str(p, "ATT:");
     p = put_str(p, (entry_.info.flags & gsm::CellInfo::kFlagAtt) ? "Y" : "N");
     *p = '\0';
-    text_flags.set(line);
+    set_text_cstr(text_flags, line);
 
     p = line;
     p = put_str(p, "Neighbors (");
     p = put_uint(p, entry_.neighbor_count);
     p = put_str(p, "):");
     *p = '\0';
-    text_nb_hdr.set(line);
+    set_text_cstr(text_nb_hdr, line);
 
     p = line;
     size_t idx = 0u;
@@ -602,7 +610,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         p = put_str(p, "None");
     }
     *p = '\0';
-    text_nb1.set(line);
+    set_text_cstr(text_nb1, line);
 
     p = line;
     while (idx < entry_.neighbor_count && (p - line) < 25) {
@@ -610,7 +618,7 @@ void GsmCellDetailView::refresh_cell_fields() {
         *p++ = ' ';
     }
     *p = '\0';
-    text_nb2.set(line);
+    set_text_cstr(text_nb2, line);
 }
 
 void GsmCellDetailView::refresh_live_fields(bool force) {
@@ -627,7 +635,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
         p = put_str(p, sync_label(live_sync_));
         *p++ = ']';
         *p = '\0';
-        text_hdr.set(line);
+        set_text_cstr(text_hdr, line);
     }
 
     if (force || live_bsic_ != shown_bsic_ || live_fn_ != shown_fn_) {
@@ -643,7 +651,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
         p = put_str(p, " FN:");
         p = put_uint(p, live_fn_);
         *p = '\0';
-        text_bsic.set(line);
+        set_text_cstr(text_bsic, line);
     }
 
     if (force || live_rssi_dbm_ != shown_rssi_dbm_ || live_snr_db_ != shown_snr_db_) {
@@ -656,7 +664,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
         p = put_int(p, live_snr_db_, 0u, true);
         p = put_str(p, "dB");
         *p = '\0';
-        text_rf.set(line);
+        set_text_cstr(text_rf, line);
     }
 
     if (force || live_cfo_hz_ != shown_cfo_hz_) {
@@ -683,7 +691,7 @@ void GsmCellDetailView::refresh_live_fields(bool force) {
         }
         p = put_str(p, "ppm)");
         *p = '\0';
-        text_cfo.set(line);
+        set_text_cstr(text_cfo, line);
     }
 }
 
@@ -747,7 +755,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
     field_squelch.set_value(squelch_dbm_, false);
     field_dwell.set_value(dwell_sec_, false);
     field_sort.set_selected_index(sort_idx_, false);
-    button_log.set_text(logging_enabled_ ? "Log:Y" : "Log:N");
+    set_btn_cstr(button_log, logging_enabled_ ? "Log:Y" : "Log:N");
 
     field_freq.set_step(200000);
 
@@ -759,7 +767,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
     field_mode.on_change = [this](size_t idx, OptionsField::value_t) {
         mode_idx_ = static_cast<uint8_t>(idx);
         scanning_ = (mode_idx_ == 0u);
-        button_scan.set_text(scanning_ ? "Lock" : "Scan");
+        set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
         if (scanning_) {
             reset_scan_cursor();
             tune_channel(scan_sub_band_, scan_arfcn_, false);
@@ -805,7 +813,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
         scanning_ = false;
         mode_idx_ = 1u;
         field_mode.set_selected_index(1u, false);
-        button_scan.set_text("Scan");
+        set_btn_cstr(button_scan, "Scan");
         tune_channel(target_band, ch, false);
     };
 
@@ -817,7 +825,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
             scanning_ = false;
             mode_idx_ = 1u;
             field_mode.set_selected_index(1u, false);
-            button_scan.set_text("Scan");
+            set_btn_cstr(button_scan, "Scan");
             tune_channel(b, ch, false);
         } else {
             configure_baseband(true);
@@ -829,7 +837,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
         scanning_ = !scanning_;
         mode_idx_ = scanning_ ? 0u : 1u;
         field_mode.set_selected_index(mode_idx_, false);
-        button_scan.set_text(scanning_ ? "Lock" : "Scan");
+        set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
         if (scanning_) {
             advance_scan_channel();
         }
@@ -838,7 +846,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
 
     button_log.on_select = [this](Button&) {
         logging_enabled_ = !logging_enabled_;
-        button_log.set_text(logging_enabled_ ? "Log:Y" : "Log:N");
+        set_btn_cstr(button_log, logging_enabled_ ? "Log:Y" : "Log:N");
     };
 
     button_clear.on_select = [this](Button&) {
@@ -862,7 +870,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
         scanning_ = true;
         mode_idx_ = 0u;
         field_mode.set_selected_index(0u, false);
-        button_scan.set_text("Lock");
+        set_btn_cstr(button_scan, "Lock");
         advance_scan_channel();
     };
 
@@ -871,7 +879,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
         scanning_ = false;
         mode_idx_ = 1u;
         field_mode.set_selected_index(1u, false);
-        button_scan.set_text("Scan");
+        set_btn_cstr(button_scan, "Scan");
         tune_channel(b, ch, true);
     };
 
@@ -881,7 +889,7 @@ GsmRxView::GsmRxView(NavigationView& nav)
 
     reset_scan_cursor();
     scanning_ = (mode_idx_ == 0u);
-    button_scan.set_text(scanning_ ? "Lock" : "Scan");
+    set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
     tune_channel(scan_sub_band_, scan_arfcn_, false);
 
     signal_token_tick_second_ = rtc_time::signal_tick_second += [this]() {
@@ -961,7 +969,7 @@ void GsmRxView::update_freq_and_ul_display() {
         p = put_str(p, "Out of Band");
     }
     *p = '\0';
-    text_ul.set(buf);
+    set_text_cstr(text_ul, buf);
 }
 
 void GsmRxView::update_status_bar() {
@@ -991,7 +999,7 @@ void GsmRxView::update_status_bar() {
     *p = '\0';
     if (std::strcmp(buf, last_status_buf_) != 0) {
         std::strcpy(last_status_buf_, buf);
-        text_status.set(buf);
+        set_text_cstr(text_status, buf);
     }
 }
 
@@ -1328,20 +1336,13 @@ void GsmRxView::on_show_list() {
     locked_detail_ = false;
     detail_view_.hidden(true);
 
-    label_ch.hidden(false);
-    field_arfcn.hidden(false);
-    field_freq.hidden(false);
-    text_ul.hidden(false);
-    button_scan.hidden(false);
-    field_sort.hidden(false);
-    label_dwell.hidden(false);
-    field_dwell.hidden(false);
-    label_dwell_s.hidden(false);
-    button_log.hidden(false);
-    button_clear.hidden(false);
-    text_status.hidden(false);
-    status_bar.hidden(false);
-    recent_entries_view_.hidden(false);
+    Widget* const widgets[] = {
+        &label_ch, &field_arfcn, &field_freq, &text_ul, &button_scan,
+        &field_sort, &label_dwell, &field_dwell, &label_dwell_s,
+        &button_log, &button_clear, &text_status, &status_bar, &recent_entries_view_};
+    for (auto* w : widgets) {
+        w->hidden(false);
+    }
     last_status_buf_[0] = '\0';
     update_status_bar();
     set_dirty();
@@ -1354,22 +1355,15 @@ void GsmRxView::on_show_detail(const GsmCellEntry& entry) {
     scanning_ = false;
     mode_idx_ = 1u;
     field_mode.set_selected_index(1u, false);
-    button_scan.set_text("Scan");
+    set_btn_cstr(button_scan, "Scan");
 
-    label_ch.hidden(true);
-    field_arfcn.hidden(true);
-    field_freq.hidden(true);
-    text_ul.hidden(true);
-    button_scan.hidden(true);
-    field_sort.hidden(true);
-    label_dwell.hidden(true);
-    field_dwell.hidden(true);
-    label_dwell_s.hidden(true);
-    button_log.hidden(true);
-    button_clear.hidden(true);
-    text_status.hidden(true);
-    status_bar.hidden(true);
-    recent_entries_view_.hidden(true);
+    Widget* const widgets[] = {
+        &label_ch, &field_arfcn, &field_freq, &text_ul, &button_scan,
+        &field_sort, &label_dwell, &field_dwell, &label_dwell_s,
+        &button_log, &button_clear, &text_status, &status_bar, &recent_entries_view_};
+    for (auto* w : widgets) {
+        w->hidden(true);
+    }
 
     detail_view_.set_entry(entry, true);
     detail_view_.hidden(false);
@@ -1378,4 +1372,4 @@ void GsmRxView::on_show_detail(const GsmCellEntry& entry) {
     detail_view_.focus();
 }
 
-}  // namespace ui::external_app::gsm_rx
+}

@@ -3,7 +3,6 @@
 #include "event_m4.hpp"
 #include "fxpt_atan2.hpp"
 #include "portapack_shared_memory.hpp"
-#include "sine_table_int8.hpp"
 
 #include <cstring>
 
@@ -601,8 +600,8 @@ void GsmRxProcessor::execute(const buffer_c8_t& buffer) {
                 if (capture_kind != CaptureKind::None && cur_s >= cap_start) {
                     const uint8_t sin_idx = static_cast<uint8_t>((ph >> 24) & 0xFFu);
                     const uint8_t cos_idx = static_cast<uint8_t>((sin_idx + 64u) & 0xFFu);
-                    const int32_t cs = sine_table_i8[cos_idx];
-                    const int32_t sn = sine_table_i8[sin_idx];
+                    const int32_t cs = gsm::sine_i8(cos_idx);
+                    const int32_t sn = gsm::sine_i8(sin_idx);
                     const int32_t q_eff = inv ? -fq : fq;
                     const int32_t ri = (fi * cs + q_eff * sn) >> 7;
                     const int32_t rq = (q_eff * cs - fi * sn) >> 7;
