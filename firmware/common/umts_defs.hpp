@@ -60,6 +60,6 @@ struct CellInfo {
     uint8_t reserved{0u};
 };
 
-}
+}  // namespace umts
 
 #endif

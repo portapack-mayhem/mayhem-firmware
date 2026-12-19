@@ -166,7 +166,7 @@ uint16_t step_from_idx(uint8_t idx) {
     return 1u;
 }
 
-}
+}  // namespace
 
 void UmtsSignalBar::set_rssi(int8_t dbm) {
     if (dbm < -120) dbm = -120;
@@ -988,7 +988,7 @@ void UmtsRxView::on_show_detail(const UmtsCellEntry& entry) {
     detail_view.focus();
 }
 
-}
+}  // namespace ui::external_app::umts_rx
 
 namespace ui {
 
@@ -1061,4 +1061,4 @@ void RecentEntriesTable<ui::external_app::umts_rx::UmtsCellEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui

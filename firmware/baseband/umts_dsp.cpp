@@ -362,8 +362,7 @@ bool dispatch_complete_sib(uint8_t sib_type, const uint8_t* bytes, uint16_t bit_
     return false;
 }
 
-bool handle_first_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_count,
-                      const uint8_t* bits, uint16_t pos, uint16_t len) {
+bool handle_first_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_count, const uint8_t* bits, uint16_t pos, uint16_t len) {
     const int8_t slot = sib_slot_for_type(sib_type);
     if (slot < 0) return false;
     SibReasm& sr = rrc.sib[slot];
@@ -375,8 +374,7 @@ bool handle_first_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_count,
     return false;
 }
 
-bool handle_subseq_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_idx,
-                       const uint8_t* bits, uint16_t pos, uint16_t len) {
+bool handle_subseq_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_idx, const uint8_t* bits, uint16_t pos, uint16_t len) {
     const int8_t slot = sib_slot_for_type(sib_type);
     if (slot < 0) return false;
     SibReasm& sr = rrc.sib[slot];
@@ -389,8 +387,7 @@ bool handle_subseq_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_idx,
     return false;
 }
 
-bool handle_last_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_idx,
-                     const uint8_t* bits, uint16_t pos, uint16_t len, CellInfo& info) {
+bool handle_last_seg(RrcState& rrc, uint8_t sib_type, uint8_t seg_idx, const uint8_t* bits, uint16_t pos, uint16_t len, CellInfo& info) {
     const int8_t slot = sib_slot_for_type(sib_type);
     if (slot < 0) return false;
     SibReasm& sr = rrc.sib[slot];
@@ -411,7 +408,7 @@ bool handle_complete_sib(uint8_t sib_type, const uint8_t* bits, uint16_t pos, ui
     return dispatch_complete_sib(sib_type, tmp.data, tmp.bit_len, info);
 }
 
-}
+}  // namespace
 
 int16_t cos_q14(uint16_t phase) {
     const uint8_t idx = static_cast<uint8_t>(phase >> 8);
@@ -1460,4 +1457,4 @@ bool parse_bch_rrc(const uint8_t* bits_246, RrcState& rrc, CellInfo& info) {
     return true;
 }
 
-}
+}  // namespace umts

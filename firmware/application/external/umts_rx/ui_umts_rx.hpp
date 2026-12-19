@@ -322,6 +322,6 @@ class UmtsRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::umts_rx
 
 #endif

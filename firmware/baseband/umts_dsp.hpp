@@ -156,6 +156,6 @@ void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
 
 bool parse_bch_rrc(const uint8_t* bits_246, RrcState& rrc, CellInfo& info);
 
-}
+}  // namespace umts
 
 #endif

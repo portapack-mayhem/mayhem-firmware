@@ -16,7 +16,7 @@ msg_t umts_worker_entry(void* arg) {
     return 0;
 }
 
-}
+}  // namespace
 
 void* UmtsRxProcessor::operator new(size_t) {
     return umts_processor_storage;
