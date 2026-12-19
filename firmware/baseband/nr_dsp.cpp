@@ -33,9 +33,9 @@ static constexpr int16_t kSin256[128] = {
 
 static constexpr uint8_t kPbchInfoMask[64] = {
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
-    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0xE8u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u, 0xE0u,
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u, 0x80u, 0xE8u,
-    0x00u, 0x00u, 0x00u, 0x80u, 0x00u, 0x80u, 0x80u, 0xF8u, 0x00u, 0xC0u, 0xE0u, 0xFEu, 0xE8u, 0xFEu, 0xFEu, 0xFFu,
+    0x00u, 0x00u, 0x00u, 0x80u, 0x00u, 0x80u, 0x80u, 0xFAu, 0x00u, 0x80u, 0xE0u, 0xFEu, 0xE8u, 0xFEu, 0xFEu, 0xFFu,
 };
 
 static constexpr uint8_t kPbchPolarInterleave[56] = {
@@ -96,7 +96,7 @@ int8_t ratio_to_db(uint32_t num, uint32_t den, int8_t min_db, int8_t max_db) {
     return static_cast<int8_t>(db);
 }
 
-int16_t power_to_dbm_nr(uint32_t mean_p) {
+int16_t power_to_dbm_nr(uint32_t mean_p, uint8_t in_shift) {
     if (mean_p == 0u) return -140;
     uint32_t v = mean_p;
     int32_t msb = 0;
@@ -105,7 +105,8 @@ int16_t power_to_dbm_nr(uint32_t mean_p) {
         ++msb;
     }
     const int32_t frac = (msb >= 2) ? static_cast<int32_t>(((mean_p >> (msb - 2)) & 3u) * 3u / 4u) : 0;
-    int32_t dbm = -136 + msb * 3 + frac;
+    const int32_t gain_adj = static_cast<int32_t>(in_shift - 7u) * 6;
+    int32_t dbm = -136 + msb * 3 + frac - gain_adj;
     if (dbm > -30) dbm = -30;
     if (dbm < -140) dbm = -140;
     return static_cast<int16_t>(dbm);
@@ -156,14 +157,16 @@ void extract_ofdm_symbol_fft(
     int32_t sym_start,
     int32_t ref_pos,
     int32_t cfo_step_32,
-    int32_t dc_i,
-    int32_t dc_q,
+    int32_t dc_i_q4,
+    int32_t dc_q_q4,
+    uint8_t in_shift,
     complex16_t out[256]) {
-    uint32_t phase = static_cast<uint32_t>(static_cast<int64_t>(sym_start - ref_pos) * static_cast<int64_t>(cfo_step_32));
+    uint32_t phase = static_cast<uint32_t>(sym_start - ref_pos) * static_cast<uint32_t>(cfo_step_32);
     const uint32_t step = static_cast<uint32_t>(cfo_step_32);
+    const uint8_t sh = static_cast<uint8_t>(in_shift - 4u);
     for (size_t i = 0u; i < 256u; ++i) {
-        const int32_t xi = (static_cast<int32_t>(cap[sym_start + static_cast<int32_t>(i)].real()) - dc_i) << 7;
-        const int32_t xq = (static_cast<int32_t>(cap[sym_start + static_cast<int32_t>(i)].imag()) - dc_q) << 7;
+        const int32_t xi = ((static_cast<int32_t>(cap[sym_start + static_cast<int32_t>(i)].real()) << 4) - dc_i_q4) << sh;
+        const int32_t xq = ((static_cast<int32_t>(cap[sym_start + static_cast<int32_t>(i)].imag()) << 4) - dc_q_q4) << sh;
         const uint8_t sin_idx = static_cast<uint8_t>((phase >> 24) & 0xFFu);
         const uint8_t cos_idx = static_cast<uint8_t>((sin_idx + 64u) & 0xFFu);
         const int32_t cs = sine_table_i8[cos_idx];
@@ -184,6 +187,7 @@ struct ScContext {
     uint8_t* c_prime;
     size_t info_idx;
     int32_t flip_pos;
+    int32_t flip_pos2;
     bool record_abs;
 };
 
@@ -197,7 +201,8 @@ void sc_recurse(ScContext& ctx, uint8_t stage, uint16_t offset) {
         if (is_polar_info_bit(offset)) {
             const int16_t lv = cur_llr[0];
             bit = (lv < 0) ? 1u : 0u;
-            if (static_cast<int32_t>(offset) == ctx.flip_pos) {
+            if (static_cast<int32_t>(offset) == ctx.flip_pos ||
+                static_cast<int32_t>(offset) == ctx.flip_pos2) {
                 bit ^= 1u;
             }
             if (ctx.info_idx < 56u) {
@@ -304,6 +309,7 @@ bool check_polar_crc_and_parse(
     const bool intra_not_allowed = (a_bar[22] != 0u);
     const bool half_frame = (a_bar[28] != 0u);
 
+    out_pbch.dmrs_valid = true;
     out_pbch.mib_valid = true;
     out_pbch.ssb_index = lmax4_mode ? static_cast<uint8_t>(ssb_index & 3u) : ssb_index;
     out_pbch.common_scs_khz = common_scs;
@@ -312,7 +318,7 @@ bool check_polar_crc_and_parse(
     out_pbch.coreset0 = coreset0;
     out_pbch.search_space0 = ss0;
     out_pbch.sfn = sfn;
-    out_pbch.flags |= nr::CellInfo::kFlagValidMib;
+    out_pbch.flags |= nr::CellInfo::kFlagValidDmrs | nr::CellInfo::kFlagValidMib;
     if (half_frame) {
         out_pbch.flags |= nr::CellInfo::kFlagHalfFrame;
     }
@@ -367,6 +373,7 @@ bool try_pbch_polar_v(
         c_prime,
         0u,
         -1,
+        -1,
         true};
 
     sc_recurse(ctx, 9u, 0u);
@@ -374,7 +381,7 @@ bool try_pbch_polar_v(
         return true;
     }
 
-    static constexpr size_t kMaxFlips = 12u;
+    static constexpr size_t kMaxFlips = 16u;
     uint16_t flip_list[kMaxFlips]{};
     bool used[56]{};
     for (size_t f = 0u; f < kMaxFlips; ++f) {
@@ -394,12 +401,157 @@ bool try_pbch_polar_v(
     for (size_t f = 0u; f < kMaxFlips; ++f) {
         ctx.info_idx = 0u;
         ctx.flip_pos = static_cast<int32_t>(flip_list[f]);
+        ctx.flip_pos2 = -1;
         sc_recurse(ctx, 9u, 0u);
         if (check_polar_crc_and_parse(c_prime, pci, ssb_index, lmax4_mode, out_pbch)) {
             return true;
         }
     }
 
+    static constexpr size_t kMaxPairFlips = 6u;
+    for (size_t f1 = 0u; f1 < kMaxPairFlips; ++f1) {
+        for (size_t f2 = f1 + 1u; f2 < kMaxPairFlips; ++f2) {
+            ctx.info_idx = 0u;
+            ctx.flip_pos = static_cast<int32_t>(flip_list[f1]);
+            ctx.flip_pos2 = static_cast<int32_t>(flip_list[f2]);
+            sc_recurse(ctx, 9u, 0u);
+            if (check_polar_crc_and_parse(c_prime, pci, ssb_index, lmax4_mode, out_pbch)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+void interpolate_pilots(
+    const complex16_t* pilots,
+    size_t num_pilots,
+    uint8_t v,
+    complex16_t* h_out,
+    size_t num_sc) {
+    const size_t last_p = num_pilots - 1u;
+    for (size_t k = 0u; k < num_sc; ++k) {
+        if (k <= v) {
+            h_out[k] = pilots[0];
+        } else {
+            const size_t rel = k - v;
+            const size_t p = rel >> 2;
+            const size_t rem = rel & 3u;
+            if (p >= last_p) {
+                h_out[k] = pilots[last_p];
+            } else {
+                const int32_t hi = (static_cast<int32_t>(pilots[p].real()) * static_cast<int32_t>(4u - rem) +
+                                    static_cast<int32_t>(pilots[p + 1u].real()) * static_cast<int32_t>(rem)) >> 2;
+                const int32_t hq = (static_cast<int32_t>(pilots[p].imag()) * static_cast<int32_t>(4u - rem) +
+                                    static_cast<int32_t>(pilots[p + 1u].imag()) * static_cast<int32_t>(rem)) >> 2;
+                h_out[k] = {static_cast<int16_t>(hi), static_cast<int16_t>(hq)};
+            }
+        }
+    }
+}
+
+void equalize_pbch_for_ibar(
+    uint16_t pci,
+    uint8_t ibar,
+    WorkScratch& scratch,
+    int16_t& out_rsrp_dbm,
+    int8_t& out_snr_db) {
+    const uint8_t v = static_cast<uint8_t>(pci & 3u);
+    const uint32_t c_init =
+        ((static_cast<uint32_t>(ibar) + 1u) * (static_cast<uint32_t>(pci >> 2) + 1u) << 11) +
+        ((static_cast<uint32_t>(ibar) + 1u) << 6) + v;
+    GoldPrbs prbs{};
+    prbs.init(c_init);
+
+    uint32_t max_re = 1u;
+    for (size_t sym = 1u; sym <= 3u; ++sym) {
+        for (size_t k = 0u; k < 240u; ++k) {
+            if (sym == 2u && k >= 48u && k < 192u) {
+                continue;
+            }
+            const complex16_t y = scratch.ofdm_fft[sym][ssb_bin_for_k(k)];
+            const uint32_t ar = static_cast<uint32_t>(y.real() < 0 ? -y.real() : y.real());
+            const uint32_t ai = static_cast<uint32_t>(y.imag() < 0 ? -y.imag() : y.imag());
+            if (ar > max_re) max_re = ar;
+            if (ai > max_re) max_re = ai;
+        }
+    }
+    const uint32_t max_prod = max_re * max_re;
+    uint8_t eq_shift = 0u;
+    while ((max_prod >> eq_shift) > 8192u && eq_shift < 16u) {
+        ++eq_shift;
+    }
+
+    complex16_t* const pilots = scratch.dmrs_pilots;
+    complex16_t* const h_seg = scratch.dmrs_h;
+    int16_t* const eq_i = scratch.polar_llr;
+    int16_t* const eq_q = scratch.polar_llr + 432;
+    size_t re_idx = 0u;
+    int32_t max_eq = 1;
+    uint32_t dmrs_pwr_s = 0u;
+    uint32_t dmrs_err_s = 0u;
+
+    auto process_segment = [&](size_t sym, size_t k_base, size_t num_sc, size_t num_pilots) {
+        for (size_t p = 0u; p < num_pilots; ++p) {
+            const int32_t pr = prbs.next_bit() ? -1 : 1;
+            const int32_t pi = prbs.next_bit() ? -1 : 1;
+            const complex16_t y = scratch.ofdm_fft[sym][ssb_bin_for_k(k_base + p * 4u + v)];
+            const int32_t hi = (static_cast<int32_t>(y.real()) * pr + static_cast<int32_t>(y.imag()) * pi) >> 1;
+            const int32_t hq = (static_cast<int32_t>(y.imag()) * pr - static_cast<int32_t>(y.real()) * pi) >> 1;
+            pilots[p] = {static_cast<int16_t>(hi), static_cast<int16_t>(hq)};
+            dmrs_pwr_s += static_cast<uint32_t>(hi * hi + hq * hq) >> 4;
+            if (p > 0u) {
+                const int32_t di = hi - static_cast<int32_t>(pilots[p - 1u].real());
+                const int32_t dq = hq - static_cast<int32_t>(pilots[p - 1u].imag());
+                dmrs_err_s += static_cast<uint32_t>(di * di + dq * dq) >> 5;
+            }
+        }
+        interpolate_pilots(pilots, num_pilots, v, h_seg, num_sc);
+        for (size_t k = 0u; k < num_sc; ++k) {
+            if ((k & 3u) == v) {
+                continue;
+            }
+            const complex16_t y = scratch.ofdm_fft[sym][ssb_bin_for_k(k_base + k)];
+            const complex16_t h = h_seg[k];
+            const int32_t xr = (static_cast<int32_t>(y.real()) * h.real() + static_cast<int32_t>(y.imag()) * h.imag()) >> eq_shift;
+            const int32_t xq = (static_cast<int32_t>(y.imag()) * h.real() - static_cast<int32_t>(y.real()) * h.imag()) >> eq_shift;
+            eq_i[re_idx] = clamp_s16(xr);
+            eq_q[re_idx] = clamp_s16(xq);
+            const int32_t a = (xr < 0 ? -xr : xr) | (xq < 0 ? -xq : xq);
+            if (a > max_eq) max_eq = a;
+            ++re_idx;
+        }
+    };
+
+    process_segment(1u, 0u, 240u, 60u);
+    process_segment(2u, 0u, 48u, 12u);
+    process_segment(2u, 192u, 48u, 12u);
+    process_segment(3u, 0u, 240u, 60u);
+
+    for (size_t i = 0u; i < 432u; ++i) {
+        scratch.pbch_llr[i * 2u] = clamp_s8((static_cast<int32_t>(eq_i[i]) * 64) / max_eq);
+        scratch.pbch_llr[i * 2u + 1u] = clamp_s8((static_cast<int32_t>(eq_q[i]) * 64) / max_eq);
+    }
+
+    const uint32_t mean_dmrs_p = (dmrs_pwr_s / 144u) << 5;
+    out_rsrp_dbm = power_to_dbm_nr(mean_dmrs_p, scratch.fft_in_shift);
+    out_snr_db = ratio_to_db(dmrs_pwr_s, (dmrs_err_s > 0u) ? dmrs_err_s : 1u, -10, 35);
+}
+
+bool try_ibar_polar(
+    uint16_t pci,
+    uint8_t ibar,
+    WorkScratch& scratch,
+    PbchResult& res) {
+    if (try_pbch_polar_v(pci, ibar, ibar, false, scratch, res)) {
+        return true;
+    }
+    if (ibar >= 4u) {
+        if (try_pbch_polar_v(pci, static_cast<uint8_t>(ibar & 3u), ibar, true, scratch, res)) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -532,6 +684,16 @@ PssResult track_pss_fine(
         return res;
     }
 
+    int32_t dc_sum_i = 0;
+    int32_t dc_sum_q = 0;
+    const int32_t dc_base = (expected_pos >= 0 && expected_pos + 256 <= static_cast<int32_t>(cap_len)) ? expected_pos : s_start;
+    for (int32_t i = 0; i < 256; ++i) {
+        dc_sum_i += cap[dc_base + i].real();
+        dc_sum_q += cap[dc_base + i].imag();
+    }
+    const int32_t dc_i = (dc_sum_i + 128) >> 8;
+    const int32_t dc_q = (dc_sum_q + 128) >> 8;
+
     const complex16_t* const td = tpl.pss_td[nid2 % 3u];
     int64_t best_mag2 = 0;
     int32_t best_pos = s_start;
@@ -539,30 +701,30 @@ PssResult track_pss_fine(
     int32_t best_h1_q = 0;
     int32_t best_h2_i = 0;
     int32_t best_h2_q = 0;
-    int64_t best_sig_e = 1;
+    uint32_t best_sig_e = 1u;
 
     for (int32_t pos = s_start; pos <= s_end; ++pos) {
         int32_t h1_i = 0, h1_q = 0;
         int32_t h2_i = 0, h2_q = 0;
-        int64_t sig_e = 0;
+        uint32_t sig_e = 0u;
 
         for (size_t i = 0u; i < 128u; ++i) {
-            const int32_t xr = cap[pos + static_cast<int32_t>(i)].real();
-            const int32_t xi = cap[pos + static_cast<int32_t>(i)].imag();
+            const int32_t xr = static_cast<int32_t>(cap[pos + static_cast<int32_t>(i)].real()) - dc_i;
+            const int32_t xi = static_cast<int32_t>(cap[pos + static_cast<int32_t>(i)].imag()) - dc_q;
             const int32_t tr = td[i].real();
             const int32_t ti = td[i].imag();
             h1_i += (xr * tr + xi * ti) >> 7;
             h1_q += (xi * tr - xr * ti) >> 7;
-            sig_e += static_cast<int64_t>(xr * xr + xi * xi);
+            sig_e += static_cast<uint32_t>(xr * xr + xi * xi);
         }
         for (size_t i = 128u; i < 256u; ++i) {
-            const int32_t xr = cap[pos + static_cast<int32_t>(i)].real();
-            const int32_t xi = cap[pos + static_cast<int32_t>(i)].imag();
+            const int32_t xr = static_cast<int32_t>(cap[pos + static_cast<int32_t>(i)].real()) - dc_i;
+            const int32_t xi = static_cast<int32_t>(cap[pos + static_cast<int32_t>(i)].imag()) - dc_q;
             const int32_t tr = td[i].real();
             const int32_t ti = td[i].imag();
             h2_i += (xr * tr + xi * ti) >> 7;
             h2_q += (xi * tr - xr * ti) >> 7;
-            sig_e += static_cast<int64_t>(xr * xr + xi * xi);
+            sig_e += static_cast<uint32_t>(xr * xr + xi * xi);
         }
 
         const int64_t hi = static_cast<int64_t>(h1_i) + h2_i;
@@ -575,7 +737,7 @@ PssResult track_pss_fine(
             best_h1_q = h1_q;
             best_h2_i = h2_i;
             best_h2_q = h2_q;
-            best_sig_e = (sig_e > 0) ? sig_e : 1;
+            best_sig_e = (sig_e > 0u) ? sig_e : 1u;
         }
     }
 
@@ -590,14 +752,15 @@ PssResult track_pss_fine(
         static_cast<int16_t>(cross_im >> sh),
         static_cast<int16_t>(cross_re >> sh));
 
-    const int64_t scs_hz = (scs_khz == 30u) ? 30000LL : 15000LL;
+    const int32_t scs_hz = (scs_khz == 30u) ? 30000 : 15000;
     res.found = best_mag2 > 0;
     res.peak_pos = best_pos;
     res.nid2 = nid2;
     res.cfo_step_32 = static_cast<int32_t>(dphase_128) << 9;
-    res.cfo_hz = static_cast<int16_t>((static_cast<int64_t>(dphase_128) * scs_hz) >> 15);
-    const uint64_t norm_q = (static_cast<uint64_t>(best_mag2) >> 11) / static_cast<uint64_t>(best_sig_e);
-    res.quality = (norm_q > 1000ULL) ? 1000u : static_cast<uint16_t>(norm_q);
+    res.cfo_hz = static_cast<int16_t>((static_cast<int32_t>(dphase_128) * scs_hz) >> 15);
+    const uint32_t mag_s = static_cast<uint32_t>(best_mag2 >> 11);
+    const uint32_t norm_q = mag_s / best_sig_e;
+    res.quality = (norm_q > 1000u) ? 1000u : static_cast<uint16_t>(norm_q);
     return res;
 }
 
@@ -615,6 +778,19 @@ PssResult detect_pss(
     if (search_end > max_pos) search_end = max_pos;
     if (search_start >= search_end) {
         return res;
+    }
+
+    int32_t peak_abs = 1;
+    const int32_t scan_end = (search_end + 512 <= static_cast<int32_t>(cap_len)) ? (search_end + 512) : static_cast<int32_t>(cap_len);
+    for (int32_t i = search_start; i < scan_end; i += 4) {
+        const int32_t ar = cap[i].real() < 0 ? -cap[i].real() : cap[i].real();
+        const int32_t ai = cap[i].imag() < 0 ? -cap[i].imag() : cap[i].imag();
+        if (ar > peak_abs) peak_abs = ar;
+        if (ai > peak_abs) peak_abs = ai;
+    }
+    uint8_t blk_shift = 11u;
+    while (blk_shift > 6u && ((peak_abs * 2) << blk_shift) > 16000) {
+        --blk_shift;
     }
 
     complex16_t* const blk_fft = scratch.ofdm_fft[0];
@@ -642,9 +818,9 @@ PssResult detect_pss(
         for (size_t i = 0u; i < 256u; ++i) {
             const int32_t idx = base + static_cast<int32_t>(i * 2u);
             if (idx + 1 < static_cast<int32_t>(cap_len)) {
-                const int32_t ri = (static_cast<int32_t>(cap[idx].real()) + cap[idx + 1].real() - mean_i) << 6;
-                const int32_t rq = (static_cast<int32_t>(cap[idx].imag()) + cap[idx + 1].imag() - mean_q) << 6;
-                blk_fft[i] = {static_cast<int16_t>(ri), static_cast<int16_t>(rq)};
+                const int32_t ri = (static_cast<int32_t>(cap[idx].real()) + cap[idx + 1].real() - mean_i) << blk_shift;
+                const int32_t rq = (static_cast<int32_t>(cap[idx].imag()) + cap[idx + 1].imag() - mean_q) << blk_shift;
+                blk_fft[i] = {clamp_s16(ri), clamp_s16(rq)};
             } else {
                 blk_fft[i] = {0, 0};
             }
@@ -682,13 +858,14 @@ PssResult detect_pss(
         }
     }
 
-    const uint32_t mean_mag2 = (count_mag2 > 0u) ? static_cast<uint32_t>(sum_mag2 / count_mag2) : 1u;
-    if (mean_mag2 == 0u || best_mag2 < mean_mag2 * 16u) {
+    const uint32_t mean_mag2 = (count_mag2 > 0u) ? (static_cast<uint32_t>(sum_mag2 >> 6) / count_mag2) << 6 : 1u;
+    const uint32_t mean_safe = (mean_mag2 > 0u) ? mean_mag2 : 1u;
+    if (best_mag2 < mean_safe * 16u) {
         return res;
     }
 
     PssResult fine = track_pss_fine(cap, cap_len, tpl, scs_khz, best_nid2, best_pos_full, 6);
-    const uint32_t par = best_mag2 / (mean_mag2 ? mean_mag2 : 1u);
+    const uint32_t par = best_mag2 / mean_safe;
     fine.quality = (par > 1000u) ? 1000u : static_cast<uint16_t>(par);
     fine.found = true;
     return fine;
@@ -698,6 +875,7 @@ SssResult decode_sss_and_ssb_fft(
     const complex8_t* cap,
     size_t cap_len,
     const PssTemplates& tpl,
+    uint8_t scs_khz,
     const PssResult& pss,
     WorkScratch& scratch) {
     SssResult res{};
@@ -721,18 +899,32 @@ SssResult decode_sss_and_ssb_fft(
         dc_sum_i += cap[sym_pos[0] + i].real();
         dc_sum_q += cap[sym_pos[0] + i].imag();
     }
-    const int32_t dc_i = dc_sum_i >> 10;
-    const int32_t dc_q = dc_sum_q >> 10;
+    const int32_t dc_i_q4 = dc_sum_i >> 6;
+    const int32_t dc_q_q4 = dc_sum_q >> 6;
+
+    int32_t peak_q4 = 16;
+    for (int32_t i = 0; i < 1078; ++i) {
+        const int32_t di = (static_cast<int32_t>(cap[sym_pos[0] + i].real()) << 4) - dc_i_q4;
+        const int32_t dq = (static_cast<int32_t>(cap[sym_pos[0] + i].imag()) << 4) - dc_q_q4;
+        const int32_t ai = (di < 0) ? -di : di;
+        const int32_t aq = (dq < 0) ? -dq : dq;
+        if (ai > peak_q4) peak_q4 = ai;
+        if (aq > peak_q4) peak_q4 = aq;
+    }
+    uint8_t in_shift = 13u;
+    while (in_shift > 7u && (peak_q4 << (in_shift - 4u)) > 16000) {
+        --in_shift;
+    }
+    scratch.fft_in_shift = in_shift;
 
     for (size_t s = 0u; s < 4u; ++s) {
-        extract_ofdm_symbol_fft(cap, sym_pos[s], pss.peak_pos, pss.cfo_step_32, dc_i, dc_q, scratch.ofdm_fft[s]);
+        extract_ofdm_symbol_fft(cap, sym_pos[s], pss.peak_pos, pss.cfo_step_32, dc_i_q4, dc_q_q4, in_shift, scratch.ofdm_fft[s]);
     }
 
     const int8_t* const pss_ref = tpl.pss_fd[pss.nid2 % 3u];
-    complex16_t* const h_pss = scratch.dmrs_h;
-    int32_t* const sss_eq = scratch.sss_eq;
+    int16_t* const eq_re = scratch.sss_eq_re;
+    int16_t* const eq_im = scratch.sss_eq_im;
 
-    uint64_t sss_pwr = 0ULL;
     for (size_t n = 0u; n < 127u; ++n) {
         const size_t bin = ssb_bin_for_k(56u + n);
         const complex16_t yp = scratch.ofdm_fft[0][bin];
@@ -740,70 +932,108 @@ SssResult decode_sss_and_ssb_fft(
         const int32_t pr = pss_ref[n];
         const int32_t hr = static_cast<int32_t>(yp.real()) * pr;
         const int32_t hq = static_cast<int32_t>(yp.imag()) * pr;
-        h_pss[n] = {static_cast<int16_t>(hr), static_cast<int16_t>(hq)};
-        sss_eq[n] = (static_cast<int32_t>(ys.real()) * hr + static_cast<int32_t>(ys.imag()) * hq) >> 8;
-        sss_pwr += static_cast<uint64_t>(static_cast<int32_t>(ys.real()) * ys.real() +
-                                         static_cast<int32_t>(ys.imag()) * ys.imag());
+        eq_re[n] = clamp_s16((static_cast<int32_t>(ys.real()) * hr + static_cast<int32_t>(ys.imag()) * hq) >> 10);
+        eq_im[n] = clamp_s16((static_cast<int32_t>(ys.imag()) * hr - static_cast<int32_t>(ys.real()) * hq) >> 10);
     }
 
-    int64_t best_corr = -1000000000LL;
-    int64_t second_corr = -1000000000LL;
+    uint32_t best_mag = 0u;
+    uint32_t second_mag = 0u;
+    uint32_t sum_mag_s = 0u;
     uint16_t best_nid1 = 0u;
-    int32_t* const masked = scratch.sss_masked;
+    int32_t best_re = 0;
+    int32_t best_im = 0;
+    int16_t* const mask_re = scratch.sss_masked_re;
+    int16_t* const mask_im = scratch.sss_masked_im;
 
     for (uint16_t q = 0u; q < 3u; ++q) {
         const size_t m0 = static_cast<size_t>(15u * q + 5u * pss.nid2);
         for (size_t n = 0u; n < 127u; ++n) {
-            masked[n] = sss_eq[n] * tpl.sss_x0[(n + m0) % 127u];
+            const int32_t x0v = tpl.sss_x0[(n + m0) % 127u];
+            mask_re[n] = static_cast<int16_t>(static_cast<int32_t>(eq_re[n]) * x0v);
+            mask_im[n] = static_cast<int16_t>(static_cast<int32_t>(eq_im[n]) * x0v);
         }
         for (uint16_t m1 = 0u; m1 < 112u; ++m1) {
-            int64_t acc = 0;
+            int32_t acc_re = 0;
+            int32_t acc_im = 0;
             size_t idx = m1;
             for (size_t n = 0u; n < 127u; ++n) {
-                acc += static_cast<int64_t>(masked[n]) * tpl.sss_x1[idx];
+                const int32_t x1v = tpl.sss_x1[idx];
+                acc_re += static_cast<int32_t>(mask_re[n]) * x1v;
+                acc_im += static_cast<int32_t>(mask_im[n]) * x1v;
                 if (++idx == 127u) idx = 0u;
             }
-            if (acc > best_corr) {
-                second_corr = best_corr;
-                best_corr = acc;
+            const uint32_t ar = static_cast<uint32_t>(acc_re < 0 ? -acc_re : acc_re);
+            const uint32_t ai = static_cast<uint32_t>(acc_im < 0 ? -acc_im : acc_im);
+            const uint32_t mag = (ar >= ai) ? (ar + (ai >> 1)) : (ai + (ar >> 1));
+            sum_mag_s += mag >> 4;
+            if (mag > best_mag) {
+                second_mag = best_mag;
+                best_mag = mag;
                 best_nid1 = static_cast<uint16_t>(q * 112u + m1);
-            } else if (acc > second_corr) {
-                second_corr = acc;
+                best_re = acc_re;
+                best_im = acc_im;
+            } else if (mag > second_mag) {
+                second_mag = mag;
             }
         }
     }
 
-    if (best_corr <= 0 || best_corr < (second_corr > 0 ? second_corr : 1) * 2) {
+    const uint32_t sec_pos = (second_mag > 0u) ? second_mag : 1u;
+    if (best_mag == 0u || best_mag * 3u < sec_pos * 5u || (best_mag << 2) < sum_mag_s) {
         return res;
     }
 
-    uint64_t total_ssb_pwr = 0ULL;
-    for (size_t s = 0u; s < 4u; ++s) {
-        for (size_t k = 0u; k < 240u; ++k) {
-            const complex16_t y = scratch.ofdm_fft[s][ssb_bin_for_k(k)];
-            total_ssb_pwr += static_cast<uint64_t>(static_cast<int32_t>(y.real()) * y.real() +
-                                                   static_cast<int32_t>(y.imag()) * y.imag());
+    int32_t sh = 0;
+    const int32_t max_sc = (best_re < 0 ? -best_re : best_re) | (best_im < 0 ? -best_im : best_im);
+    while ((max_sc >> sh) > 16383) {
+        ++sh;
+    }
+    const int16_t dphase_548 = fxpt_atan2(
+        static_cast<int16_t>(best_im >> sh),
+        static_cast<int16_t>(best_re >> sh));
+
+    const int32_t scs_hz = (scs_khz == 30u) ? 30000 : 15000;
+    const int32_t cfo_err_step_32 = ((static_cast<int32_t>(dphase_548) * 16384) / 548) * 4;
+    const int32_t cfo_err_hz = ((static_cast<int32_t>(dphase_548) * scs_hz) >> 8) / 548;
+    const int32_t refined_step_32 = pss.cfo_step_32 + cfo_err_step_32;
+    const int32_t refined_hz = static_cast<int32_t>(pss.cfo_hz) + cfo_err_hz;
+
+    if (dphase_548 > 180 || dphase_548 < -180) {
+        for (size_t s = 1u; s < 4u; ++s) {
+            extract_ofdm_symbol_fft(cap, sym_pos[s], pss.peak_pos, refined_step_32, dc_i_q4, dc_q_q4, in_shift, scratch.ofdm_fft[s]);
         }
     }
 
-    const uint32_t mean_rsrp = static_cast<uint32_t>(sss_pwr / 127u);
-    const uint32_t mean_rssi = static_cast<uint32_t>(total_ssb_pwr / 80u);
-    int16_t rssi_16 = power_to_dbm_nr(mean_rssi);
+    uint32_t sss_pwr_s = 0u;
+    for (size_t n = 0u; n < 127u; ++n) {
+        const complex16_t ys = scratch.ofdm_fft[2][ssb_bin_for_k(56u + n)];
+        sss_pwr_s += static_cast<uint32_t>(static_cast<int32_t>(ys.real()) * ys.real() +
+                                           static_cast<int32_t>(ys.imag()) * ys.imag()) >> 4;
+    }
+
+    uint32_t total_ssb_pwr_s = 0u;
+    for (size_t s = 0u; s < 4u; ++s) {
+        for (size_t k = 0u; k < 240u; ++k) {
+            const complex16_t y = scratch.ofdm_fft[s][ssb_bin_for_k(k)];
+            total_ssb_pwr_s += static_cast<uint32_t>(static_cast<int32_t>(y.real()) * y.real() +
+                                                     static_cast<int32_t>(y.imag()) * y.imag()) >> 6;
+        }
+    }
+
+    const uint32_t mean_rsrp = (sss_pwr_s / 127u) << 4;
+    const uint32_t mean_rssi = (total_ssb_pwr_s / 80u) << 6;
+    int16_t rssi_16 = power_to_dbm_nr(mean_rssi, in_shift);
     if (rssi_16 < -120) rssi_16 = -120;
 
     res.found = true;
     res.nid1 = best_nid1;
     res.nid2 = pss.nid2;
     res.pci = static_cast<uint16_t>(best_nid1 * 3u + pss.nid2);
-    res.rsrp_dbm = power_to_dbm_nr(mean_rsrp);
+    res.refined_cfo_hz = clamp_s16(refined_hz);
+    res.rsrp_dbm = power_to_dbm_nr(mean_rsrp, in_shift);
     res.rssi_dbm = static_cast<int8_t>(rssi_16);
     res.rsrq_db = ratio_to_db(mean_rsrp * 20u, (mean_rssi > 0u) ? mean_rssi : 1u, -20, -3);
-    const int64_t noise = (second_corr > 0) ? second_corr : 1;
-    res.snr_db = ratio_to_db(
-        static_cast<uint32_t>(best_corr >> 8),
-        static_cast<uint32_t>((noise >> 8) + 1),
-        -10,
-        35);
+    res.snr_db = ratio_to_db(best_mag, sec_pos, -10, 35);
     return res;
 }
 
@@ -829,6 +1059,7 @@ PbchResult decode_pbch(
     int64_t best_metric = 0;
     int64_t second_metric = 0;
     uint8_t best_ibar = 0u;
+    uint8_t second_ibar = 0u;
 
     for (uint8_t ibar = 0u; ibar < 8u; ++ibar) {
         const uint32_t c_init =
@@ -837,8 +1068,8 @@ PbchResult decode_pbch(
         GoldPrbs prbs{};
         prbs.init(c_init);
 
-        int64_t acc_i = 0;
-        int64_t acc_q = 0;
+        int64_t acc_i[3]{0, 0, 0};
+        int64_t acc_q[3]{0, 0, 0};
         int64_t metric = 0;
         int32_t prev_i = 0;
         int32_t prev_q = 0;
@@ -849,147 +1080,65 @@ PbchResult decode_pbch(
             const complex16_t y = dmrs_re(m);
             const int32_t hi = (static_cast<int32_t>(y.real()) * pr + static_cast<int32_t>(y.imag()) * pi) >> 1;
             const int32_t hq = (static_cast<int32_t>(y.imag()) * pr - static_cast<int32_t>(y.real()) * pi) >> 1;
-            acc_i += hi;
-            acc_q += hq;
+            const size_t s_idx = (m < 60u) ? 0u : ((m < 84u) ? 1u : 2u);
+            acc_i[s_idx] += hi;
+            acc_q[s_idx] += hq;
             if (m > 0u && m != 60u && m != 72u && m != 84u) {
                 metric += (static_cast<int64_t>(hi) * prev_i + static_cast<int64_t>(hq) * prev_q) >> 6;
             }
             prev_i = hi;
             prev_q = hq;
         }
-        const int64_t coh = (acc_i * acc_i + acc_q * acc_q) >> 12;
+        int64_t coh = 0;
+        for (size_t s = 0u; s < 3u; ++s) {
+            coh += (acc_i[s] * acc_i[s] + acc_q[s] * acc_q[s]) >> 10;
+        }
         const int64_t score = metric + coh;
         if (score > best_metric) {
             second_metric = best_metric;
+            second_ibar = best_ibar;
             best_metric = score;
             best_ibar = ibar;
         } else if (score > second_metric) {
             second_metric = score;
+            second_ibar = ibar;
         }
     }
 
-    if (best_metric <= 0 || best_metric < (second_metric > 0 ? second_metric : 1) * 2) {
+    if (best_metric <= 0) {
         return res;
     }
 
-    const uint32_t c_init_best =
-        ((static_cast<uint32_t>(best_ibar) + 1u) * (static_cast<uint32_t>(pci >> 2) + 1u) << 11) +
-        ((static_cast<uint32_t>(best_ibar) + 1u) << 6) + v;
-    GoldPrbs prbs{};
-    prbs.init(c_init_best);
+    int16_t best_rsrp = -140;
+    int8_t best_snr = 0;
+    equalize_pbch_for_ibar(pci, best_ibar, scratch, best_rsrp, best_snr);
 
-    complex16_t* const h_sym = scratch.dmrs_h;
-    int32_t* const h_sum_i = scratch.dmrs_sum_i;
-    int32_t* const h_sum_q = scratch.dmrs_sum_q;
-    uint8_t* const h_cnt = scratch.dmrs_cnt;
-    std::memset(h_sum_i, 0, 60u * sizeof(int32_t));
-    std::memset(h_sum_q, 0, 60u * sizeof(int32_t));
-    std::memset(h_cnt, 0, 60u);
-    uint64_t dmrs_pwr = 0ULL;
-    uint64_t dmrs_err = 0ULL;
-
-    for (size_t m = 0u; m < 144u; ++m) {
-        const int32_t pr = prbs.next_bit() ? -1 : 1;
-        const int32_t pi = prbs.next_bit() ? -1 : 1;
-        const complex16_t y = dmrs_re(m);
-        const int32_t hi = (static_cast<int32_t>(y.real()) * pr + static_cast<int32_t>(y.imag()) * pi) >> 1;
-        const int32_t hq = (static_cast<int32_t>(y.imag()) * pr - static_cast<int32_t>(y.real()) * pi) >> 1;
-        dmrs_pwr += static_cast<uint64_t>(hi * hi + hq * hq);
-        size_t p_idx = 0u;
-        if (m < 60u) {
-            p_idx = m;
-        } else if (m < 72u) {
-            p_idx = m - 60u;
-        } else if (m < 84u) {
-            p_idx = 48u + (m - 72u);
-        } else {
-            p_idx = m - 84u;
-        }
-        h_sum_i[p_idx] += hi;
-        h_sum_q[p_idx] += hq;
-        ++h_cnt[p_idx];
+    const int64_t sec_pos = (second_metric > 0) ? second_metric : 1;
+    if (best_metric * 2 >= sec_pos * 3) {
+        res.dmrs_valid = true;
+        res.ssb_index = best_ibar;
+        res.dmrs_rsrp_dbm = best_rsrp;
+        res.dmrs_snr_db = best_snr;
+        res.flags |= nr::CellInfo::kFlagValidDmrs;
     }
 
-    complex16_t* const pilots = scratch.dmrs_pilots;
-    for (size_t p = 0u; p < 60u; ++p) {
-        const int32_t cnt = (h_cnt[p] > 0u) ? static_cast<int32_t>(h_cnt[p]) : 1;
-        pilots[p] = {
-            static_cast<int16_t>(h_sum_i[p] / cnt),
-            static_cast<int16_t>(h_sum_q[p] / cnt)};
-    }
-    for (size_t p = 0u; p < 59u; ++p) {
-        const int32_t di = static_cast<int32_t>(pilots[p + 1u].real()) - pilots[p].real();
-        const int32_t dq = static_cast<int32_t>(pilots[p + 1u].imag()) - pilots[p].imag();
-        dmrs_err += static_cast<uint64_t>(di * di + dq * dq) >> 1;
-    }
-
-    for (size_t k = 0u; k < 240u; ++k) {
-        if (k <= v) {
-            h_sym[k] = pilots[0];
-        } else {
-            const size_t rel = k - v;
-            const size_t p = rel >> 2;
-            const size_t rem = rel & 3u;
-            if (p >= 59u) {
-                h_sym[k] = pilots[59];
-            } else {
-                const int32_t hi = (static_cast<int32_t>(pilots[p].real()) * static_cast<int32_t>(4u - rem) +
-                                    static_cast<int32_t>(pilots[p + 1u].real()) * static_cast<int32_t>(rem)) >> 2;
-                const int32_t hq = (static_cast<int32_t>(pilots[p].imag()) * static_cast<int32_t>(4u - rem) +
-                                    static_cast<int32_t>(pilots[p + 1u].imag()) * static_cast<int32_t>(rem)) >> 2;
-                h_sym[k] = {static_cast<int16_t>(hi), static_cast<int16_t>(hq)};
-            }
-        }
-    }
-
-    res.dmrs_valid = true;
-    res.ssb_index = best_ibar;
-    res.dmrs_rsrp_dbm = power_to_dbm_nr(static_cast<uint32_t>(dmrs_pwr / 144u));
-    res.dmrs_snr_db = ratio_to_db(
-        static_cast<uint32_t>(dmrs_pwr >> 4),
-        static_cast<uint32_t>((dmrs_err >> 3) + 1ULL),
-        -10,
-        35);
-    res.flags |= nr::CellInfo::kFlagValidDmrs;
-
-    int32_t max_eq = 1;
-    size_t re_idx = 0u;
-    int16_t* const eq_i = scratch.polar_llr;
-    int16_t* const eq_q = scratch.polar_llr + 432;
-
-    auto extract_pbch_re = [&](size_t sym, size_t k_begin, size_t k_end) {
-        for (size_t k = k_begin; k < k_end; ++k) {
-            if ((k & 3u) == v) {
-                continue;
-            }
-            const complex16_t y = scratch.ofdm_fft[sym][ssb_bin_for_k(k)];
-            const complex16_t h = h_sym[k];
-            const int32_t xr = (static_cast<int32_t>(y.real()) * h.real() + static_cast<int32_t>(y.imag()) * h.imag()) >> 8;
-            const int32_t xq = (static_cast<int32_t>(y.imag()) * h.real() - static_cast<int32_t>(y.real()) * h.imag()) >> 8;
-            eq_i[re_idx] = clamp_s16(xr);
-            eq_q[re_idx] = clamp_s16(xq);
-            const int32_t a = (xr < 0 ? -xr : xr) | (xq < 0 ? -xq : xq);
-            if (a > max_eq) max_eq = a;
-            ++re_idx;
-        }
-    };
-
-    extract_pbch_re(1u, 0u, 240u);
-    extract_pbch_re(2u, 0u, 48u);
-    extract_pbch_re(2u, 192u, 240u);
-    extract_pbch_re(3u, 0u, 240u);
-
-    for (size_t i = 0u; i < 432u; ++i) {
-        scratch.pbch_llr[i * 2u] = clamp_s8((static_cast<int32_t>(eq_i[i]) * 64) / max_eq);
-        scratch.pbch_llr[i * 2u + 1u] = clamp_s8((static_cast<int32_t>(eq_q[i]) * 64) / max_eq);
-    }
-
-    if (try_pbch_polar_v(pci, best_ibar, best_ibar, false, scratch, res)) {
+    if (try_ibar_polar(pci, best_ibar, scratch, res)) {
+        res.dmrs_rsrp_dbm = best_rsrp;
+        res.dmrs_snr_db = best_snr;
         return res;
     }
-    if (best_ibar >= 4u) {
-        try_pbch_polar_v(pci, static_cast<uint8_t>(best_ibar & 3u), best_ibar, true, scratch, res);
+
+    if (second_metric > 0 && second_metric * 2 >= best_metric) {
+        int16_t alt_rsrp = -140;
+        int8_t alt_snr = 0;
+        equalize_pbch_for_ibar(pci, second_ibar, scratch, alt_rsrp, alt_snr);
+        if (try_ibar_polar(pci, second_ibar, scratch, res)) {
+            res.dmrs_rsrp_dbm = alt_rsrp;
+            res.dmrs_snr_db = alt_snr;
+            return res;
+        }
     }
+
     return res;
 }
 

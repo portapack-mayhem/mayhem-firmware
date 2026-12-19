@@ -63,6 +63,7 @@ class NrRxProcessor : public BasebandProcessor {
 
     volatile nr::SyncState sync_state{nr::SyncState::Searching};
     uint64_t locked_pss_sample{0ULL};
+    uint64_t acq_epoch{0ULL};
     uint32_t acq_phase_offset{0u};
     uint16_t locked_pci{0u};
     uint8_t locked_nid2{0u};

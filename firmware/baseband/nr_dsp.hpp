@@ -31,6 +31,7 @@ struct SssResult {
     uint16_t nid1{0u};
     uint8_t nid2{0u};
     uint16_t pci{0u};
+    int16_t refined_cfo_hz{0};
     int16_t rsrp_dbm{-140};
     int8_t rssi_dbm{-120};
     int8_t rsrq_db{-20};
@@ -58,14 +59,14 @@ struct WorkScratch {
     int8_t pbch_llr[864]{};
     int16_t polar_llr[1024]{};
     uint8_t polar_u[1024]{};
-    int32_t sss_eq[128]{};
-    int32_t sss_masked[128]{};
-    int32_t dmrs_sum_i[60]{};
-    int32_t dmrs_sum_q[60]{};
+    int16_t sss_eq_re[128]{};
+    int16_t sss_eq_im[128]{};
+    int16_t sss_masked_re[128]{};
+    int16_t sss_masked_im[128]{};
     complex16_t dmrs_pilots[60]{};
-    uint8_t dmrs_cnt[60]{};
     int16_t info_abs[56]{};
     uint16_t info_pos[56]{};
+    uint8_t fft_in_shift{7u};
 };
 
 void init_templates(PssTemplates& tpl, WorkScratch& scratch);
@@ -94,6 +95,7 @@ SssResult decode_sss_and_ssb_fft(
     const complex8_t* cap,
     size_t cap_len,
     const PssTemplates& tpl,
+    uint8_t scs_khz,
     const PssResult& pss,
     WorkScratch& scratch);
 

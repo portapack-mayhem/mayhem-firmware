@@ -77,6 +77,7 @@ void NrRxProcessor::reset_worker_state() {
     job_ready = false;
     sync_state = nr::SyncState::Searching;
     locked_pss_sample = 0ULL;
+    acq_epoch = sample_idx;
     acq_phase_offset = 0u;
     locked_pci = 0u;
     locked_nid2 = 0u;
@@ -140,7 +141,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
     cfo_hz = pss.cfo_hz;
     sync_state = nr::SyncState::PssLock;
 
-    const auto sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kAcqCapLen, pss_tpl, pss, scratch);
+    const auto sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kAcqCapLen, pss_tpl, cur_scs, pss, scratch);
     if (gen != tune_gen || pending_reset) {
         return;
     }
@@ -159,6 +160,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
     locked_pss_sample = cap_actual_start + static_cast<uint64_t>(pss.peak_pos);
     missed_tracks = 0u;
     live_pci = sss.pci;
+    cfo_hz = sss.refined_cfo_hz;
     rsrp_dbm = sss.rsrp_dbm;
     rsrq_db = sss.rsrq_db;
     snr_db = sss.snr_db;
@@ -168,7 +170,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
     cell_info.pci = sss.pci;
     cell_info.nid1 = sss.nid1;
     cell_info.nid2 = sss.nid2;
-    cell_info.cfo_hz = pss.cfo_hz;
+    cell_info.cfo_hz = sss.refined_cfo_hz;
     cell_info.rsrp_dbm = sss.rsrp_dbm;
     cell_info.rssi_dbm = rssi_dbm;
     cell_info.rsrq_db = sss.rsrq_db;
@@ -236,17 +238,17 @@ void NrRxProcessor::process_track(uint16_t gen) {
     if (!pss.found) {
         ++missed_tracks;
     } else {
-        const auto sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kTrackCapLen, pss_tpl, pss, scratch);
+        const auto sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kTrackCapLen, pss_tpl, cur_scs, pss, scratch);
         if (sss.found && sss.pci == locked_pci) {
             missed_tracks = 0u;
-            cfo_hz = pss.cfo_hz;
+            cfo_hz = sss.refined_cfo_hz;
             pss_quality = pss.quality;
             rsrp_dbm = sss.rsrp_dbm;
             rsrq_db = sss.rsrq_db;
             snr_db = sss.snr_db;
             locked_pss_sample = cap_actual_start + static_cast<uint64_t>(pss.peak_pos);
 
-            cell_info.cfo_hz = pss.cfo_hz;
+            cell_info.cfo_hz = sss.refined_cfo_hz;
             cell_info.rssi_dbm = rssi_dbm;
             cell_info.rsrp_dbm = sss.rsrp_dbm;
             cell_info.rsrq_db = sss.rsrq_db;
@@ -350,11 +352,10 @@ void NrRxProcessor::worker_run() {
             const uint16_t gen = tune_gen;
             const uint64_t per = static_cast<uint64_t>(period_samples());
             const uint64_t cur = sample_idx;
-            uint64_t start = (cur / per) * per + static_cast<uint64_t>(acq_phase_offset);
-            while (start < cur + 2048ULL) {
-                start += per;
+            while (acq_epoch + static_cast<uint64_t>(acq_phase_offset) < cur + 2048ULL) {
+                acq_epoch += per;
             }
-            request_capture(start, kAcqCapLen, JobMode::Acquire, gen);
+            request_capture(acq_epoch + static_cast<uint64_t>(acq_phase_offset), kAcqCapLen, JobMode::Acquire, gen);
         }
 
         chBSemWaitTimeout(&worker_sem_, MS2ST(50));

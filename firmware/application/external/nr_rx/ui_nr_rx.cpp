@@ -437,7 +437,7 @@ void NrCellDetailView::set_entry(const NrCellEntry& entry, bool reset_live) {
     }
 
     refresh_cell_fields();
-    refresh_live_fields(reset_live);
+    refresh_live_fields(true);
 }
 
 void NrCellDetailView::update_telemetry(const NrTelemetryMessage& msg) {
