@@ -229,6 +229,14 @@ const char* sync_label(nr::SyncState s) {
     return "SRCH";
 }
 
+[[gnu::noinline]] void set_text_cstr(Text& t, const char* s) {
+    t.set(s);
+}
+
+[[gnu::noinline]] void set_btn_cstr(Button& b, const char* s) {
+    b.set_text(s);
+}
+
 }  // namespace
 
 }  // namespace ui::external_app::nr_rx
@@ -477,7 +485,7 @@ void NrCellDetailView::refresh_cell_fields() {
     p = put_str(p, "MHz A:");
     p = put_uint(p, arfcn);
     *p = '\0';
-    text_freq.set(line);
+    set_text_cstr(text_freq, line);
 
     p = line;
     p = put_str(p, "PCI:");
@@ -494,7 +502,7 @@ void NrCellDetailView::refresh_cell_fields() {
         p = put_str(p, "--");
     }
     *p = '\0';
-    text_pci.set(line);
+    set_text_cstr(text_pci, line);
 
     const bool has_mib = (entry_.info.flags & nr::CellInfo::kFlagValidMib) != 0u;
     const auto* spec = find_band_by_enum(entry_.band);
@@ -513,7 +521,7 @@ void NrCellDetailView::refresh_cell_fields() {
         p = put_str(p, (entry_.info.flags & nr::CellInfo::kFlagLmax4) ? " L4" : " L8");
     }
     *p = '\0';
-    text_scs.set(line);
+    set_text_cstr(text_scs, line);
 
     p = line;
     if (has_mib) {
@@ -526,7 +534,7 @@ void NrCellDetailView::refresh_cell_fields() {
         p = put_str(p, "kSSB:-- DMRS:-- SIB1:--");
     }
     *p = '\0';
-    text_kssb.set(line);
+    set_text_cstr(text_kssb, line);
 
     p = line;
     if (has_mib) {
@@ -539,7 +547,7 @@ void NrCellDetailView::refresh_cell_fields() {
         p = put_str(p, "CORESET0:-- SS0:-- Bar:--");
     }
     *p = '\0';
-    text_coreset.set(line);
+    set_text_cstr(text_coreset, line);
 
     p = line;
     if (has_mib) {
@@ -554,7 +562,7 @@ void NrCellDetailView::refresh_cell_fields() {
         p = put_uint(p, entry_.hits);
     }
     *p = '\0';
-    text_access.set(line);
+    set_text_cstr(text_access, line);
 }
 
 void NrCellDetailView::refresh_live_fields(bool force) {
@@ -571,7 +579,7 @@ void NrCellDetailView::refresh_live_fields(bool force) {
         p = put_str(p, sync_label(live_sync_));
         *p++ = ']';
         *p = '\0';
-        text_hdr.set(line);
+        set_text_cstr(text_hdr, line);
     }
 
     if (force || live_sfn_ != shown_sfn_) {
@@ -585,7 +593,7 @@ void NrCellDetailView::refresh_live_fields(bool force) {
             p = put_str(p, "----  MIB:--");
         }
         *p = '\0';
-        text_sfn.set(line);
+        set_text_cstr(text_sfn, line);
     }
 
     if (force || live_rsrp_dbm_ != shown_rsrp_dbm_ || live_rssi_dbm_ != shown_rssi_dbm_) {
@@ -598,7 +606,7 @@ void NrCellDetailView::refresh_live_fields(bool force) {
         p = put_int(p, live_rssi_dbm_);
         p = put_str(p, "dBm");
         *p = '\0';
-        text_rsrp.set(line);
+        set_text_cstr(text_rsrp, line);
     }
 
     if (force || live_rsrq_db_ != shown_rsrq_db_ || live_snr_db_ != shown_snr_db_) {
@@ -611,7 +619,7 @@ void NrCellDetailView::refresh_live_fields(bool force) {
         p = put_int(p, live_snr_db_, 0u, true);
         p = put_str(p, "dB");
         *p = '\0';
-        text_rsrq.set(line);
+        set_text_cstr(text_rsrq, line);
     }
 
     if (force || live_cfo_hz_ != shown_cfo_hz_) {
@@ -638,7 +646,7 @@ void NrCellDetailView::refresh_live_fields(bool force) {
         }
         p = put_str(p, "ppm)");
         *p = '\0';
-        text_cfo.set(line);
+        set_text_cstr(text_cfo, line);
     }
 }
 
@@ -685,7 +693,7 @@ NrRxView::NrRxView(NavigationView& nav)
     field_squelch.set_value(squelch_dbm_, false);
     field_scs.set_selected_index(scs_mode_idx_, false);
     field_sort.set_selected_index(sort_idx_, false);
-    button_log.set_text(logging_enabled_ ? "Log:Y" : "Log:N");
+    set_btn_cstr(button_log, logging_enabled_ ? "Log:Y" : "Log:N");
 
     field_freq.set_step(1440000);
 
@@ -696,7 +704,7 @@ NrRxView::NrRxView(NavigationView& nav)
     field_mode.on_change = [this](size_t idx, OptionsField::value_t) {
         mode_idx_ = static_cast<uint8_t>(idx);
         scanning_ = (mode_idx_ == 0u);
-        button_scan.set_text(scanning_ ? "Lock" : "Scan");
+        set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
         if (scanning_) {
             reset_scan_cursor();
             tune_channel(scan_sub_band_, scan_gscn_);
@@ -733,7 +741,7 @@ NrRxView::NrRxView(NavigationView& nav)
         scanning_ = false;
         mode_idx_ = 1u;
         field_mode.set_selected_index(1u, false);
-        button_scan.set_text("Scan");
+        set_btn_cstr(button_scan, "Scan");
         tune_channel(b, ch);
     };
 
@@ -745,7 +753,7 @@ NrRxView::NrRxView(NavigationView& nav)
         scanning_ = false;
         mode_idx_ = 1u;
         field_mode.set_selected_index(1u, false);
-        button_scan.set_text("Scan");
+        set_btn_cstr(button_scan, "Scan");
         tune_channel(b, ch);
     };
 
@@ -753,7 +761,7 @@ NrRxView::NrRxView(NavigationView& nav)
         scanning_ = !scanning_;
         mode_idx_ = scanning_ ? 0u : 1u;
         field_mode.set_selected_index(mode_idx_, false);
-        button_scan.set_text(scanning_ ? "Lock" : "Scan");
+        set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
         if (scanning_) {
             advance_scan_channel();
         }
@@ -762,7 +770,7 @@ NrRxView::NrRxView(NavigationView& nav)
 
     button_log.on_select = [this](Button&) {
         logging_enabled_ = !logging_enabled_;
-        button_log.set_text(logging_enabled_ ? "Log:Y" : "Log:N");
+        set_btn_cstr(button_log, logging_enabled_ ? "Log:Y" : "Log:N");
     };
 
     button_clear.on_select = [this](Button&) {
@@ -783,7 +791,7 @@ NrRxView::NrRxView(NavigationView& nav)
         scanning_ = true;
         mode_idx_ = 0u;
         field_mode.set_selected_index(0u, false);
-        button_scan.set_text("Lock");
+        set_btn_cstr(button_scan, "Lock");
         advance_scan_channel();
     };
 
@@ -793,7 +801,7 @@ NrRxView::NrRxView(NavigationView& nav)
 
     reset_scan_cursor();
     scanning_ = (mode_idx_ == 0u);
-    button_scan.set_text(scanning_ ? "Lock" : "Scan");
+    set_btn_cstr(button_scan, scanning_ ? "Lock" : "Scan");
     tune_channel(scan_sub_band_, scan_gscn_);
 
     signal_token_tick_second_ = rtc_time::signal_tick_second += [this]() {
@@ -896,7 +904,7 @@ void NrRxView::update_freq_and_arfcn_display() {
         p = put_str(p, "Custom");
     }
     *p = '\0';
-    text_arfcn.set(buf);
+    set_text_cstr(text_arfcn, buf);
 }
 
 void NrRxView::update_status_bar() {
@@ -919,7 +927,7 @@ void NrRxView::update_status_bar() {
 
     if (std::strcmp(buf, last_status_buf_) != 0) {
         std::strcpy(last_status_buf_, buf);
-        text_status.set(buf);
+        set_text_cstr(text_status, buf);
     }
 }
 
@@ -1122,9 +1130,9 @@ void NrRxView::on_telemetry_message(const NrTelemetryMessage& msg) {
     }
 
 #ifdef PRALINE
-    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 10u : 8u;
+    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 14u : 9u;
 #else
-    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 18u : 10u;
+    const uint16_t search_limit = (active_scs_khz_ == 30u) ? 22u : 13u;
 #endif
     if (scan_ticks_ >= search_limit && msg.sync_state == nr::SyncState::Searching) {
         advance_scan_channel();

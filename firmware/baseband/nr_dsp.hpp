@@ -14,7 +14,8 @@ struct PssTemplates {
     int8_t sss_x0[127]{};
     int8_t sss_x1[127]{};
     complex16_t pss_td[3][256]{};
-    complex16_t pss_fft_dec2[3][256]{};
+    complex16_t pss_fft_dec2_a[3][256]{};
+    complex16_t pss_fft_dec2_b[3][256]{};
 };
 
 struct PssResult {
@@ -24,6 +25,11 @@ struct PssResult {
     int32_t cfo_step_32{0};
     int16_t cfo_hz{0};
     uint16_t quality{0u};
+};
+
+struct PssCandidates {
+    PssResult cand[2]{};
+    uint8_t count{0u};
 };
 
 struct SssResult {
@@ -73,7 +79,7 @@ void init_templates(PssTemplates& tpl, WorkScratch& scratch);
 
 void fft_256(complex16_t* data, bool inverse);
 
-PssResult detect_pss(
+PssCandidates detect_pss(
     const complex8_t* cap,
     size_t cap_len,
     const PssTemplates& tpl,

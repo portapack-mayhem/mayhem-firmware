@@ -182,7 +182,7 @@ class NrRxView : public View {
 
     uint8_t mode_idx_{0u};
     uint8_t band_idx_{0u};
-    int8_t squelch_dbm_{-108};
+    int8_t squelch_dbm_{-112};
     uint8_t scs_mode_idx_{0u};
     uint8_t sort_idx_{0u};
     bool logging_enabled_{false};
@@ -270,7 +270,7 @@ class NrRxView : public View {
     NumberField field_squelch{
         {UI_POS_X(20), UI_POS_Y(0)},
         4,
-        {-115, -40},
+        {-118, -40},
         5,
         ' '};
 

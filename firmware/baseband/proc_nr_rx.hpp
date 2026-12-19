@@ -29,7 +29,7 @@ class NrRxProcessor : public BasebandProcessor {
 
    private:
     static constexpr size_t baseband_fs = nr::kFs30k;
-    static constexpr size_t kAcqCapLen = 15360u;
+    static constexpr size_t kAcqCapLen = 13312u;
     static constexpr int32_t kAcqPostMargin = 1152;
     static constexpr size_t kTrackCapLen = 2048u;
     static constexpr int32_t kTrackPreMargin = 256;

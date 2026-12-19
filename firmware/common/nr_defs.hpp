@@ -7,9 +7,9 @@
 namespace nr {
 
 static constexpr uint32_t kFs15k = 3840000u;
-static constexpr uint32_t kBw15k = 5000000u;
+static constexpr uint32_t kBw15k = 3500000u;
 static constexpr uint32_t kFs30k = 7680000u;
-static constexpr uint32_t kBw30k = 9000000u;
+static constexpr uint32_t kBw30k = 7000000u;
 static constexpr size_t kFftSize = 256u;
 static constexpr uint32_t kCpSamples = 18u;
 static constexpr uint32_t kSymStride = 274u;

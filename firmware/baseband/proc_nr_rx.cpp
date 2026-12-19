@@ -74,9 +74,9 @@ uint32_t NrRxProcessor::period_samples() const {
 
 uint32_t NrRxProcessor::acq_phase_step() const {
 #ifdef PRALINE
-    return (scs_khz == 30u) ? 97748u : 64000u;
+    return (scs_khz == 30u) ? 94528u : 54860u;
 #else
-    return (scs_khz == 30u) ? 55856u : 12800u;
+    return (scs_khz == 30u) ? 59080u : 21944u;
 #endif
 }
 
@@ -121,7 +121,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
     }
 
     const uint8_t cur_scs = scs_khz;
-    const auto pss = nr::detect_pss(
+    const auto pss_cands = nr::detect_pss(
         cap_buf.data(),
         kAcqCapLen,
         pss_tpl,
@@ -134,7 +134,7 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
         return;
     }
 
-    if (!pss.found) {
+    if (pss_cands.count == 0u) {
         sync_state = nr::SyncState::Searching;
         pss_quality = 0u;
         const uint32_t per = period_samples();
@@ -145,13 +145,20 @@ void NrRxProcessor::process_acquire(uint16_t gen) {
         return;
     }
 
-    pss_quality = pss.quality;
-    cfo_hz = pss.cfo_hz;
-    sync_state = nr::SyncState::PssLock;
-
-    const auto sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kAcqCapLen, pss_tpl, cur_scs, pss, scratch);
-    if (gen != tune_gen || pending_reset) {
-        return;
+    nr::PssResult pss{};
+    nr::SssResult sss{};
+    for (uint8_t c = 0u; c < pss_cands.count; ++c) {
+        pss = pss_cands.cand[c];
+        pss_quality = pss.quality;
+        cfo_hz = pss.cfo_hz;
+        sync_state = nr::SyncState::PssLock;
+        sss = nr::decode_sss_and_ssb_fft(cap_buf.data(), kAcqCapLen, pss_tpl, cur_scs, pss, scratch);
+        if (gen != tune_gen || pending_reset) {
+            return;
+        }
+        if (sss.found) {
+            break;
+        }
     }
 
     if (!sss.found) {
