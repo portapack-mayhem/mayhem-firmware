@@ -466,6 +466,14 @@ set(EXTCPPSRC
 	external/dab_rx/dab_si.cpp
 	external/dab_rx/dab_pad.cpp
 	${COMMON}/dab/dab_common.cpp
+
+	#gsm_rx
+	external/gsm_rx/main.cpp
+	external/gsm_rx/ui_gsm_rx.cpp
+
+	#lte_rx
+	external/lte_rx/main.cpp
+	external/lte_rx/ui_lte_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -578,6 +586,8 @@ set(EXTAPPLIST
 	fileshare
 	horus_rx
 	dab_rx
+	gsm_rx
+	lte_rx
 )
 
 

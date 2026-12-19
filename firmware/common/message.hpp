@@ -44,6 +44,8 @@
 #include "dsp_iir.hpp"
 #include "fifo.hpp"
 #include "spec_an_shared.hpp"
+#include "gsm_defs.hpp"
+#include "lte_defs.hpp"
 
 #include "utility.hpp"
 
@@ -193,6 +195,13 @@ class Message {
         DabFib = 134,
         DabPad = 135,
         DabStatus = 136,
+        GsmRxConfigure = 137,
+        GsmCell = 138,
+        GsmNeighbor = 139,
+        GsmTelemetry = 140,
+        LteRxConfigure = 141,
+        LteCell = 142,
+        LteTelemetry = 143,
         MAX
     };
 
@@ -2568,5 +2577,149 @@ struct DabStatusMessage : public Message {
     uint16_t msc_state;
     uint8_t units_decoded;  // audio units decoded since the last report
     uint8_t audio_dry;      // audio DMA transfers concealed since the last report
+};
+
+struct GsmRxConfigureMessage : public Message {
+    constexpr GsmRxConfigureMessage(
+        uint32_t carrier_hz = 935000000u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::GsmRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct GsmCellMessage : public Message {
+    constexpr GsmCellMessage(
+        const gsm::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::GsmCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    gsm::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct GsmNeighborMessage : public Message {
+    constexpr GsmNeighborMessage(
+        const gsm::NeighborList& neighbors = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::GsmNeighbor),
+          neighbors(neighbors),
+          tune_gen(tune_gen) {}
+
+    gsm::NeighborList neighbors;
+    uint16_t tune_gen;
+};
+
+struct GsmTelemetryMessage : public Message {
+    constexpr GsmTelemetryMessage(
+        gsm::SyncState sync_state = gsm::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint8_t bsic = 0,
+        uint32_t frame_number = 0,
+        uint16_t corr_quality = 0,
+        uint16_t tune_gen = 0,
+        bool signal_present = false)
+        : Message(Message::ID::GsmTelemetry),
+          frame_number(frame_number),
+          cfo_hz(cfo_hz),
+          corr_quality(corr_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          snr_db(snr_db),
+          bsic(bsic),
+          signal_present(signal_present) {}
+
+    uint32_t frame_number;
+    int16_t cfo_hz;
+    uint16_t corr_quality;
+    uint16_t tune_gen;
+    gsm::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t snr_db;
+    uint8_t bsic;
+    bool signal_present;
+};
+
+struct LteRxConfigureMessage : public Message {
+    constexpr LteRxConfigureMessage(
+        uint32_t carrier_hz = 791000000u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::LteRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct LteCellMessage : public Message {
+    constexpr LteCellMessage(
+        const lte::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::LteCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    lte::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct LteTelemetryMessage : public Message {
+    constexpr LteTelemetryMessage(
+        lte::SyncState sync_state = lte::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rsrp_dbm = -140,
+        int8_t rsrq_db = -20,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t pci = 0u,
+        uint16_t sfn = 0u,
+        uint16_t pss_quality = 0u,
+        uint16_t tune_gen = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::LteTelemetry),
+          cfo_hz(cfo_hz),
+          rsrp_dbm(rsrp_dbm),
+          pci(pci),
+          sfn(sfn),
+          pss_quality(pss_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          rsrq_db(rsrq_db),
+          snr_db(snr_db),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rsrp_dbm;
+    uint16_t pci;
+    uint16_t sfn;
+    uint16_t pss_quality;
+    uint16_t tune_gen;
+    lte::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t rsrq_db;
+    int8_t snr_db;
+    bool signal_present;
 };
 #endif /*__MESSAGE_H__*/
