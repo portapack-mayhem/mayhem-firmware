@@ -46,6 +46,8 @@
 #include "spec_an_shared.hpp"
 #include "gsm_defs.hpp"
 #include "lte_defs.hpp"
+#include "nr_defs.hpp"
+#include "umts_defs.hpp"
 
 #include "utility.hpp"
 
@@ -202,6 +204,12 @@ class Message {
         LteRxConfigure = 141,
         LteCell = 142,
         LteTelemetry = 143,
+        NrRxConfigure = 144,
+        NrCell = 145,
+        NrTelemetry = 146,
+        UmtsRxConfigure = 147,
+        UmtsCell = 148,
+        UmtsTelemetry = 149,
         MAX
     };
 
@@ -2719,6 +2727,150 @@ struct LteTelemetryMessage : public Message {
     lte::SyncState sync_state;
     int8_t rssi_dbm;
     int8_t rsrq_db;
+    int8_t snr_db;
+    bool signal_present;
+};
+
+struct NrRxConfigureMessage : public Message {
+    constexpr NrRxConfigureMessage(
+        uint32_t carrier_hz = 3501120000u,
+        uint8_t scs_khz = 30u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::NrRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          scs_khz(scs_khz),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    uint8_t scs_khz;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct NrCellMessage : public Message {
+    constexpr NrCellMessage(
+        const nr::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::NrCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    nr::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct NrTelemetryMessage : public Message {
+    constexpr NrTelemetryMessage(
+        nr::SyncState sync_state = nr::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rsrp_dbm = -140,
+        int8_t rsrq_db = -20,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t pci = 0u,
+        uint16_t sfn = 0u,
+        uint16_t pss_quality = 0u,
+        uint16_t tune_gen = 0u,
+        uint8_t ssb_index = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::NrTelemetry),
+          cfo_hz(cfo_hz),
+          rsrp_dbm(rsrp_dbm),
+          pci(pci),
+          sfn(sfn),
+          pss_quality(pss_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          rsrq_db(rsrq_db),
+          snr_db(snr_db),
+          ssb_index(ssb_index),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rsrp_dbm;
+    uint16_t pci;
+    uint16_t sfn;
+    uint16_t pss_quality;
+    uint16_t tune_gen;
+    nr::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t rsrq_db;
+    int8_t snr_db;
+    uint8_t ssb_index;
+    bool signal_present;
+};
+
+struct UmtsRxConfigureMessage : public Message {
+    constexpr UmtsRxConfigureMessage(
+        uint32_t carrier_hz = 2112400000u,
+        int8_t squelch_dbm = -112,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::UmtsRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct UmtsCellMessage : public Message {
+    constexpr UmtsCellMessage(
+        const umts::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::UmtsCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    umts::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct UmtsTelemetryMessage : public Message {
+    constexpr UmtsTelemetryMessage(
+        umts::SyncState sync_state = umts::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rscp_dbm = -140,
+        int8_t ecio_db = -24,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t psc = 0u,
+        uint16_t sfn = 0u,
+        uint16_t psch_quality = 0u,
+        uint16_t tune_gen = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::UmtsTelemetry),
+          cfo_hz(cfo_hz),
+          rscp_dbm(rscp_dbm),
+          psc(psc),
+          sfn(sfn),
+          psch_quality(psch_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          ecio_db(ecio_db),
+          snr_db(snr_db),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rscp_dbm;
+    uint16_t psc;
+    uint16_t sfn;
+    uint16_t psch_quality;
+    uint16_t tune_gen;
+    umts::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t ecio_db;
     int8_t snr_db;
     bool signal_present;
 };
