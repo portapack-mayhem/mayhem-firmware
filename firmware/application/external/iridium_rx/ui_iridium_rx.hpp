@@ -95,11 +95,12 @@ class IraDetailView : public View {
     Text text_dop{{UI_POS_X(0), 108, UI_POS_MAXWIDTH, 16}, ""};
     Text text_sig{{UI_POS_X(0), 124, UI_POS_MAXWIDTH, 16}, ""};
     Text text_meta{{UI_POS_X(0), 140, UI_POS_MAXWIDTH, 16}, ""};
+    Text text_pages{{UI_POS_X(0), 156, UI_POS_MAXWIDTH, 16}, ""};
 
     IridiumSignalBar signal_bar{
-        {UI_POS_X(0), 166, UI_POS_MAXWIDTH, 14}};
+        {UI_POS_X(0), 178, UI_POS_MAXWIDTH, 14}};
 
-    Text text_info{{UI_POS_X(0), 188, UI_POS_MAXWIDTH, 16}, "IRA: DQPSK 25ksps BCH(31,21)"};
+    Text text_info{{UI_POS_X(0), 198, UI_POS_MAXWIDTH, 16}, "IRA: DQPSK 25ksps BCH(31,21)"};
 
     Button button_log{
         {UI_POS_X(0), 236, UI_POS_WIDTH(12), 28},
@@ -183,6 +184,7 @@ class IridiumRxView : public View {
         {"X(km)", 5},
         {"Y(km)", 5},
         {"Z(km)", 5},
+        {"P", 1},
         {"AG", 3},
     }};
     IraEntriesView recent_entries_view{columns_, entries_};

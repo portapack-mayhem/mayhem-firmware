@@ -87,6 +87,15 @@ char* append_deg_x100(char* dst, int16_t deg_x100) {
     return append_uint(dst, v % 100u, 2u, '0');
 }
 
+char* append_hex32(char* dst, uint32_t val) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    for (int32_t shift = 28; shift >= 0; shift -= 4) {
+        *dst++ = kHex[(val >> shift) & 0xFu];
+    }
+    *dst = '\0';
+    return dst;
+}
+
 }  // namespace
 
 void IridiumSignalBar::set_rssi(int8_t dbm) {
@@ -165,6 +174,7 @@ IraDetailView::IraDetailView(NavigationView& nav)
         &text_dop,
         &text_sig,
         &text_meta,
+        &text_pages,
         &signal_bar,
         &text_info,
         &button_log,
@@ -172,6 +182,7 @@ IraDetailView::IraDetailView(NavigationView& nav)
     });
 
     text_hdr.set_style(Theme::getInstance()->fg_cyan);
+    text_pages.set_style(Theme::getInstance()->fg_yellow);
     text_info.set_style(Theme::getInstance()->fg_medium);
 
     button_log.on_select = [this](Button&) {
@@ -271,6 +282,20 @@ void IraDetailView::refresh_fields() {
     p = append_uint(p, entry_.age_sec);
     append_str(p, "s");
     set_text_cstr(text_meta, buf);
+
+    if ((pk.flags & iridium::kFlagPagesValid) != 0u) {
+        p = append_str(buf, "PAGES:");
+        p = append_uint(p, pk.page_count);
+        if (pk.page_count > 0u) {
+            p = append_str(p, " TMSI:");
+            p = append_hex32(p, pk.last_tmsi);
+            p = append_str(p, " M:");
+            append_uint(p, pk.last_msc_id, 2u, '0');
+        }
+        set_text_cstr(text_pages, buf);
+    } else {
+        set_text_cstr(text_pages, "");
+    }
 }
 
 IridiumRxView::IridiumRxView(NavigationView& nav)
@@ -472,7 +497,7 @@ void IridiumRxView::log_entry_csv(const IraEntry& entry) {
         return;
     }
     if (!header_written_ && log_file.size() == 0u) {
-        log_file.write_line("TIME,SAT,BEAM,X_KM,Y_KM,Z_KM,R_KM,ALT_KM,LAT,LON,DOPPLER_HZ,RSSI,SNR,BCH_ERR,SLOT");
+        log_file.write_line("TIME,SAT,BEAM,X_KM,Y_KM,Z_KM,R_KM,ALT_KM,LAT,LON,DOPPLER_HZ,RSSI,SNR,BCH_ERR,SLOT,PAGES,TMSI");
         header_written_ = true;
     }
 
@@ -480,7 +505,7 @@ void IridiumRxView::log_entry_csv(const IraEntry& entry) {
     rtcGetTime(&RTCD1, &dt);
     const auto& pk = entry.pkt;
 
-    char line[120];
+    char line[140];
     char* p = append_uint(line, dt.hour(), 2u, '0');
     *p++ = ':';
     p = append_uint(p, dt.minute(), 2u, '0');
@@ -513,7 +538,20 @@ void IridiumRxView::log_entry_csv(const IraEntry& entry) {
     *p++ = ',';
     p = append_uint(p, pk.bch_errors);
     *p++ = ',';
-    append_uint(p, pk.slot);
+    p = append_uint(p, pk.slot);
+    *p++ = ',';
+    if ((pk.flags & iridium::kFlagPagesValid) != 0u) {
+        p = append_uint(p, pk.page_count);
+        *p++ = ',';
+        if (pk.page_count > 0u) {
+            append_hex32(p, pk.last_tmsi);
+        } else {
+            *p = '\0';
+        }
+    } else {
+        *p++ = ',';
+        *p = '\0';
+    }
     log_file.write_line(line);
 }
 
@@ -640,6 +678,12 @@ void RecentEntriesTable<ui::external_app::iridium_rx::IraEntries>::draw(
     p = append_int(p, pk.pos_y_km, 5u);
     *p++ = ' ';
     p = append_int(p, pk.pos_z_km, 5u);
+    *p++ = ' ';
+    if ((pk.flags & iridium::kFlagPagesValid) != 0u) {
+        *p++ = (pk.page_count <= 9u) ? static_cast<char>('0' + pk.page_count) : '+';
+    } else {
+        *p++ = ' ';
+    }
     *p++ = ' ';
 
     if (entry.age_sec < 60u) {

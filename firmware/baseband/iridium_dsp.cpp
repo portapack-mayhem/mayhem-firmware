@@ -219,6 +219,62 @@ bool try_parse_ira_96(const uint8_t* bits96,
     return true;
 }
 
+bool try_parse_page_64(const uint8_t* bits64,
+                       const uint16_t* syn1,
+                       uint32_t& out_tmsi,
+                       uint8_t& out_msc_id,
+                       bool& out_is_end) {
+    uint32_t d[2];
+    uint8_t total_errs = 0u;
+    for (uint8_t b = 0u; b < 2u; ++b) {
+        uint32_t w32 = 0u;
+        for (uint8_t k = 0u; k < 16u; ++k) {
+            const uint8_t base = static_cast<uint8_t>(62u - 2u * b - 4u * k);
+            w32 = (w32 << 2) | (static_cast<uint32_t>(bits64[base] & 1u) << 1) | (bits64[base + 1u] & 1u);
+        }
+        uint8_t e = 0u;
+        if (!bch_repair_32(w32, syn1, d[b], e)) {
+            return false;
+        }
+        total_errs = static_cast<uint8_t>(total_errs + e);
+        if (total_errs > 1u) {
+            return false;
+        }
+    }
+
+    const uint64_t p42 = (static_cast<uint64_t>(d[0]) << 21) | static_cast<uint64_t>(d[1]);
+    const uint32_t tmsi = static_cast<uint32_t>((p42 >> 10) & 0xFFFFFFFFu);
+    const uint8_t msc_id = static_cast<uint8_t>((p42 >> 2) & 0x3Fu);
+
+    if (tmsi == 0xFFFFFFFFu || tmsi == 0u) {
+        out_is_end = true;
+        out_tmsi = 0u;
+        out_msc_id = 0u;
+        return true;
+    }
+
+    out_is_end = false;
+    out_tmsi = tmsi;
+    out_msc_id = msc_id;
+    return true;
+}
+
+inline uint8_t demod_dqpsk_dibit(const complex16_t& prev,
+                                 const complex16_t& cur,
+                                 uint8_t mode) {
+    const int32_t dre = static_cast<int32_t>(prev.real()) * cur.real() +
+                        static_cast<int32_t>(prev.imag()) * cur.imag();
+    const int32_t dim = static_cast<int32_t>(prev.real()) * cur.imag() -
+                        static_cast<int32_t>(prev.imag()) * cur.real();
+    uint8_t q = 0u;
+    if (iabs32(dre) >= iabs32(dim)) {
+        q = (dre >= 0) ? 0u : 2u;
+    } else {
+        q = (dim >= 0) ? 1u : 3u;
+    }
+    return kDqpskMap[mode][q];
+}
+
 }  // namespace
 
 int16_t cos_q14(uint16_t phase) {
@@ -357,11 +413,11 @@ bool decode_ira_burst(const complex16_t* samples,
         run_i += scratch.work[i].real();
         run_q += scratch.work[i].imag();
     }
-    scratch.mf[0] = {clamp_s16(run_i >> 3), clamp_s16(run_q >> 3)};
-    for (size_t i = 1u; i < mf_len; ++i) {
-        run_i += scratch.work[i + kSps - 1u].real() - scratch.work[i - 1u].real();
-        run_q += scratch.work[i + kSps - 1u].imag() - scratch.work[i - 1u].imag();
-        scratch.mf[i] = {clamp_s16(run_i >> 3), clamp_s16(run_q >> 3)};
+    for (size_t i = 0u; i < mf_len; ++i) {
+        const complex16_t old = scratch.work[i];
+        scratch.work[i] = {clamp_s16(run_i >> 3), clamp_s16(run_q >> 3)};
+        run_i += scratch.work[i + kSps].real() - old.real();
+        run_q += scratch.work[i + kSps].imag() - old.imag();
     }
 
     const size_t search_lo = (best_cw_start + 128u < mf_len) ? (best_cw_start + 128u) : 0u;
@@ -380,7 +436,7 @@ bool decode_ira_burst(const complex16_t* samples,
         int32_t si = 0;
         int32_t sq = 0;
         for (uint32_t k = 0u; k < 12u; ++k) {
-            const auto& sym = scratch.mf[pos + k * kSps];
+            const auto& sym = scratch.work[pos + k * kSps];
             if (kUwSign[k] > 0) {
                 si += sym.real();
                 sq += sym.imag();
@@ -410,8 +466,8 @@ bool decode_ira_burst(const complex16_t* samples,
     int32_t pre_i = 0;
     int32_t pre_q = 0;
     for (uint32_t k = 1u; k <= 16u; ++k) {
-        pre_i += scratch.mf[best_uw_pos - k * kSps].real();
-        pre_q += scratch.mf[best_uw_pos - k * kSps].imag();
+        pre_i += scratch.work[best_uw_pos - k * kSps].real();
+        pre_q += scratch.work[best_uw_pos - k * kSps].imag();
     }
     pre_i >>= 4;
     pre_q >>= 4;
@@ -421,7 +477,7 @@ bool decode_ira_burst(const complex16_t* samples,
 
     uint8_t pre_match = 0u;
     for (uint32_t k = 1u; k <= 16u; ++k) {
-        const auto& sym = scratch.mf[best_uw_pos - k * kSps];
+        const auto& sym = scratch.work[best_uw_pos - k * kSps];
         const int32_t dot = static_cast<int32_t>(sym.real()) * pre_i + static_cast<int32_t>(sym.imag()) * pre_q;
         if (dot > 0) {
             ++pre_match;
@@ -433,7 +489,7 @@ bool decode_ira_burst(const complex16_t* samples,
 
     uint8_t uw_match = 0u;
     for (uint32_t k = 0u; k < 12u; ++k) {
-        const auto& sym = scratch.mf[best_uw_pos + k * kSps];
+        const auto& sym = scratch.work[best_uw_pos + k * kSps];
         const int32_t dot = static_cast<int32_t>(sym.real()) * pre_i + static_cast<int32_t>(sym.imag()) * pre_q;
         const bool expect_pos = (kUwSign[k] > 0);
         if ((expect_pos && dot > 0) || (!expect_pos && dot < 0)) {
@@ -458,20 +514,10 @@ bool decode_ira_burst(const complex16_t* samples,
         const size_t upos = static_cast<size_t>(p_i);
 
         for (uint8_t mode = 0u; mode < 2u; ++mode) {
-            complex16_t prev = scratch.mf[upos + 11u * kSps];
+            complex16_t prev = scratch.work[upos + 11u * kSps];
             for (uint32_t k = 0u; k < 48u; ++k) {
-                const complex16_t cur = scratch.mf[upos + (12u + k) * kSps];
-                const int32_t dre = static_cast<int32_t>(prev.real()) * cur.real() +
-                                    static_cast<int32_t>(prev.imag()) * cur.imag();
-                const int32_t dim = static_cast<int32_t>(prev.real()) * cur.imag() -
-                                    static_cast<int32_t>(prev.imag()) * cur.real();
-                uint8_t q = 0u;
-                if (iabs32(dre) >= iabs32(dim)) {
-                    q = (dre >= 0) ? 0u : 2u;
-                } else {
-                    q = (dim >= 0) ? 1u : 3u;
-                }
-                const uint8_t dibit = kDqpskMap[mode][q];
+                const complex16_t cur = scratch.work[upos + (12u + k) * kSps];
+                const uint8_t dibit = demod_dqpsk_dibit(prev, cur, mode);
                 bits96[k << 1] = static_cast<uint8_t>((dibit >> 1) & 1u);
                 bits96[(k << 1) + 1u] = static_cast<uint8_t>(dibit & 1u);
                 prev = cur;
@@ -483,7 +529,58 @@ bool decode_ira_burst(const complex16_t* samples,
                 pkt.doppler_hz = cfo_hz;
                 pkt.rssi_dbm = burst_rssi_dbm;
                 pkt.snr_db = static_cast<int8_t>(snr);
-                pkt.flags = mode;
+                pkt.flags = (mode != 0u) ? kFlagModeAlt : 0u;
+
+                uint8_t active_pages = 0u;
+                uint32_t first_tmsi = 0u;
+                uint8_t first_msc = 0u;
+                bool pages_valid = false;
+                bool saw_end = false;
+
+                for (uint32_t blk = 0u; blk < 8u; ++blk) {
+                    const size_t sym_base = 60u + blk * 32u;
+                    if (upos + (sym_base + 32u) * kSps > mf_len) {
+                        break;
+                    }
+                    for (uint32_t k = 0u; k < 32u; ++k) {
+                        const complex16_t cur = scratch.work[upos + (sym_base + k) * kSps];
+                        const uint8_t dibit = demod_dqpsk_dibit(prev, cur, mode);
+                        bits96[k << 1] = static_cast<uint8_t>((dibit >> 1) & 1u);
+                        bits96[(k << 1) + 1u] = static_cast<uint8_t>(dibit & 1u);
+                        prev = cur;
+                    }
+                    uint32_t tmsi = 0u;
+                    uint8_t msc_id = 0u;
+                    bool is_end = false;
+                    if (!try_parse_page_64(bits96, scratch.syn1, tmsi, msc_id, is_end)) {
+                        pages_valid = false;
+                        saw_end = false;
+                        break;
+                    }
+                    if (is_end) {
+                        pages_valid = true;
+                        saw_end = true;
+                        break;
+                    }
+                    if (active_pages == 0u) {
+                        first_tmsi = tmsi;
+                        first_msc = msc_id;
+                    }
+                    ++active_pages;
+                    pages_valid = true;
+                }
+
+                if (pages_valid && (saw_end || active_pages == 8u)) {
+                    pkt.flags = static_cast<uint8_t>(pkt.flags | kFlagPagesValid);
+                    pkt.page_count = active_pages;
+                    pkt.last_tmsi = first_tmsi;
+                    pkt.last_msc_id = first_msc;
+                } else {
+                    pkt.page_count = 0u;
+                    pkt.last_tmsi = 0u;
+                    pkt.last_msc_id = 0u;
+                }
+
                 out_pkt = pkt;
                 return true;
             }

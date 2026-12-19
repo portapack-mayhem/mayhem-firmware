@@ -9,11 +9,10 @@
 
 namespace iridium {
 
-constexpr size_t kBurstCapLen = 2048u;
+constexpr size_t kBurstCapLen = 3072u;
 
 struct WorkScratch {
     complex16_t work[kBurstCapLen];
-    complex16_t mf[kBurstCapLen];
     uint16_t syn1[31];
     bool syn_ready{false};
 };
