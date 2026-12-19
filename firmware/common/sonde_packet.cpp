@@ -238,8 +238,9 @@ void DFMState::config(const Packet& packet) {
         meas_ok |= 1 << conf_id;
     }
 
-    // DFM-09 and later: battery in channel 5 (7 with a pressure sensor)
-    if (type >= 0xA && (meas_ok & 0x1FF) == 0x1FF && conf_id == (pressure_type() ? 7 : 5))
+    // DFM-09 and later: battery in channel 5 (7 with a pressure sensor). Only from a block that
+    // needed no correction, as the measurements above: a wrongly corrected one gave e.g. 49.1 V.
+    if (type >= 0xA && clean && (meas_ok & 0x1FF) == 0x1FF && conf_id == (pressure_type() ? 7 : 5))
         voltage_mv = packet.dfm_bits(0, 2, 4);
 }
 
