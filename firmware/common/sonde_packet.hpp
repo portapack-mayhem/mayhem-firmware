@@ -181,7 +181,9 @@ class Packet {
 
     GPS_data ecef_to_gps() const;
 
-    uint8_t vaisala_descramble(uint32_t pos) const;
+    friend struct RS41State;
+    void rs41_parse();
+    uint8_t vaisala_descramble(uint32_t frame_pos) const;
 
     const baseband::Packet packet_;
     const BiphaseMDecoder decoder_;
@@ -199,6 +201,15 @@ class Packet {
     int16_t mrz_i16(size_t k) const;
     bool mrz_latlon() const;
     bool crc16rs41(uint32_t field_start) const;
+
+    uint16_t rs41_status_pos_{0};
+    uint16_t rs41_meas_pos_{0};
+    uint16_t rs41_gps_pos_{0};
+    bool rs41_status_ok_{false};
+    bool rs41_meas_ok_{false};
+    bool rs41_meas_short_{false};
+    bool rs41_gps_ok_{false};
+    bool rs41_encrypted_{false};
 
     void ims100_decode();
     uint16_t ims_w_[24]{};
@@ -263,9 +274,26 @@ struct IMS100Config {
     temp_humid ptu(const Packet& packet) const;
 };
 
+// Vaisala RS41 sends its 51 x 16-byte calibration/config table one subframe per frame (0x00..0x32):
+// temp coefficients in 0x03..0x06, hum ref in 0x07, hum sensor temp in 0x12..0x13,
+// model subtype string in 0x21..0x22, and RS41-SGP pressure coefficients in 0x25..0x2A.
+struct RS41State {
+    uint8_t calibytes[51 * 16]{};
+    uint64_t calfrchk{0};
+    char serial[9]{};
+    bool encrypted{false};
+
+    void add(const Packet& packet);
+    std::string type_string() const;
+    bool temperature(const uint32_t meas[3], bool hum_sensor, float& out) const;
+    float humidity(const uint32_t meas[9], float Tc) const;
+    float pressure(const uint32_t meas[3], int16_t fx) const;
+};
+
 // What a sonde sends over several frames; the UI keeps one and passes it to every Packet.
 struct State {
     uint32_t mrz_serial[2]{};  // MRZ: the two halves of the serial
+    RS41State rs41{};
     IMS100Config ims100{};
     DFMState dfm{};
 };

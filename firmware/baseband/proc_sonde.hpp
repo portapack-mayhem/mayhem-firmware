@@ -105,6 +105,19 @@
 #define RSSI_PITCH_WEIGHT (float(BEEP_MAX_FREQ - BEEP_BASE_FREQ) / RSSI_CEILING)
 #define DEFAULT_AUDIO_SAMPLE_RATE 24000
 
+// Vaisala RS41 matched filter: one 4800 bit/s symbol (8 samples at 38.4 kHz), half a 2400 Hz
+// cycle for +/-2400 Hz GFSK deviation; gain 1/8.
+constexpr std::array<std::complex<float>, 8> rs41_taps_38k4_8{{
+    {0.12500000f, 0.00000000f},
+    {0.11548494f, 0.04783543f},
+    {0.08838835f, 0.08838835f},
+    {0.04783543f, 0.11548494f},
+    {0.00000000f, 0.12500000f},
+    {-0.04783543f, 0.11548494f},
+    {-0.08838835f, 0.08838835f},
+    {-0.11548494f, 0.04783543f},
+}};
+
 // MRZ matched filter: one 2400 Hz cycle over 16 taps at 38.4 kHz, i.e. one 2400 chip/s
 // chip; gain 1/16 (sinusoid / number of taps), as the AIS taps are scaled.
 constexpr std::array<std::complex<float>, 16> mrz_taps_38k4_16{{
@@ -213,6 +226,8 @@ class SondeProcessor : public BasebandProcessor {
             shared_memory.application_queue.push(message);
         }};
 
+    dsp::matched_filter::MatchedFilter mf_rs41{rs41_taps_38k4_8, 2};
+
     clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_4800{
         19200,
         4800,
@@ -221,11 +236,12 @@ class SondeProcessor : public BasebandProcessor {
             const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
             this->packet_builder_fsk_4800_Vaisala.execute(sliced_symbol);
         }};
+    // Sync on the full 64-bit RS41 header (0x10B6CA11229612F8, LSB-first on air), allowing 4 bit errors.
+    // The 312 remaining bytes (2496 bits) of a standard 320-byte frame follow (bytes 0x08..0x13F).
     PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_4800_Vaisala{
-        {0b00001000011011010101001110001000, 32, 1},  // euquiq Header detects 4 of 8 bytes 0x10B6CA11 /this is in raw format) (these bits are not passed at the beginning of packet)
-        //{ 0b0000100001101101010100111000100001000100011010010100100000011111, 64, 1 }, //euquiq whole header detection would be 8 bytes.
+        {0x086D53884469481FULL, 64, 4},
         {},
-        {320 * 8},
+        {312 * 8},
         [this](const baseband::Packet& packet) {
             const SondePacketMessage message{sonde::Packet::Type::Vaisala_RS41_SG, packet};
             shared_memory.application_queue.push(message);
