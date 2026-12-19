@@ -475,6 +475,10 @@ set(EXTCPPSRC
 	#lte_rx
 	external/lte_rx/main.cpp
 	external/lte_rx/ui_lte_rx.cpp
+
+	#iridium_rx
+	external/iridium_rx/main.cpp
+	external/iridium_rx/ui_iridium_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -589,6 +593,7 @@ set(EXTAPPLIST
 	dab_rx
 	gsm_rx
 	lte_rx
+	iridium_rx
 )
 
 
@@ -617,6 +622,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/gsm_rx/ui_gsm_rx.cpp
 		external/lte_rx/main.cpp
 		external/lte_rx/ui_lte_rx.cpp
+		external/iridium_rx/main.cpp
+		external/iridium_rx/ui_iridium_rx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

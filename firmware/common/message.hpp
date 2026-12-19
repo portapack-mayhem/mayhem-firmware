@@ -46,6 +46,7 @@
 #include "spec_an_shared.hpp"
 #include "gsm_defs.hpp"
 #include "lte_defs.hpp"
+#include "iridium_defs.hpp"
 
 #include "utility.hpp"
 
@@ -202,6 +203,9 @@ class Message {
         LteRxConfigure = 141,
         LteCell = 142,
         LteTelemetry = 143,
+        IridiumRxConfigure = 144,
+        IridiumIra = 145,
+        IridiumTelemetry = 146,
         MAX
     };
 
@@ -2721,5 +2725,56 @@ struct LteTelemetryMessage : public Message {
     int8_t rsrq_db;
     int8_t snr_db;
     bool signal_present;
+};
+
+struct IridiumRxConfigureMessage : public Message {
+    constexpr IridiumRxConfigureMessage(
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::IridiumRxConfigure),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct IridiumIraMessage : public Message {
+    constexpr IridiumIraMessage(
+        const iridium::IraPacket& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::IridiumIra),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    iridium::IraPacket pkt;
+    uint16_t tune_gen;
+};
+
+struct IridiumTelemetryMessage : public Message {
+    constexpr IridiumTelemetryMessage(
+        int32_t last_doppler_hz = 0,
+        uint16_t bursts_seen = 0u,
+        uint16_t ira_decoded = 0u,
+        uint16_t tune_gen = 0u,
+        int8_t rssi_dbm = -120,
+        int8_t peak_rssi_dbm = -120)
+        : Message(Message::ID::IridiumTelemetry),
+          last_doppler_hz(last_doppler_hz),
+          bursts_seen(bursts_seen),
+          ira_decoded(ira_decoded),
+          tune_gen(tune_gen),
+          rssi_dbm(rssi_dbm),
+          peak_rssi_dbm(peak_rssi_dbm) {}
+
+    int32_t last_doppler_hz;
+    uint16_t bursts_seen;
+    uint16_t ira_decoded;
+    uint16_t tune_gen;
+    int8_t rssi_dbm;
+    int8_t peak_rssi_dbm;
 };
 #endif /*__MESSAGE_H__*/
