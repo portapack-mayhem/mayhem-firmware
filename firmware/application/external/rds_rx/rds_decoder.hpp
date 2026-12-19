@@ -204,8 +204,7 @@ class RdsDecoder {
 
     // Feed a received group (valid_blocks: 2=A+B, 3=A+B+C, 4=A+B+C+D).
     // Returns true if decoded station data changed.
-    bool feed(uint16_t block_a, uint16_t block_b, uint16_t block_c, uint16_t block_d,
-              uint8_t valid_blocks, bool is_c_prime);
+    bool feed(uint16_t block_a, uint16_t block_b, uint16_t block_c, uint16_t block_d, uint8_t valid_blocks, bool is_c_prime);
 
     const RdsState& state() const { return state_; }
 

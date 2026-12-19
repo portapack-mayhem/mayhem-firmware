@@ -151,14 +151,7 @@ const char* RdsDecoder::language_name(uint8_t lic) {
         const char* name;
     };
     static constexpr LicMap kLangs[] = {
-        {0x01, "Alb"}, {0x03, "Bsq"}, {0x04, "Cat"}, {0x05, "Cze"}, {0x06, "Dan"},
-        {0x07, "Dut"}, {0x08, "Ger"}, {0x09, "Eng"}, {0x0A, "Esp"}, {0x0D, "Fin"},
-        {0x0F, "Fre"}, {0x13, "Gal"}, {0x15, "Gre"}, {0x1B, "Hun"}, {0x1D, "Ice"},
-        {0x1F, "Ita"}, {0x20, "Lit"}, {0x21, "Lat"}, {0x22, "Mlt"}, {0x24, "Nor"},
-        {0x25, "Pol"}, {0x26, "Por"}, {0x27, "Rom"}, {0x28, "Rus"}, {0x29, "Srb"},
-        {0x2A, "Svk"}, {0x2B, "Slv"}, {0x2C, "Spa"}, {0x2D, "Swe"}, {0x2E, "Tur"},
-        {0x2F, "Ukr"}, {0x30, "Hrv"}, {0x32, "Bul"}, {0x33, "Bel"}, {0x34, "Est"},
-        {0x35, "Mac"}, {0x70, "Ara"}, {0x75, "Jpn"}, {0x76, "Kor"}, {0x7E, "Zho"}};
+        {0x01, "Alb"}, {0x03, "Bsq"}, {0x04, "Cat"}, {0x05, "Cze"}, {0x06, "Dan"}, {0x07, "Dut"}, {0x08, "Ger"}, {0x09, "Eng"}, {0x0A, "Esp"}, {0x0D, "Fin"}, {0x0F, "Fre"}, {0x13, "Gal"}, {0x15, "Gre"}, {0x1B, "Hun"}, {0x1D, "Ice"}, {0x1F, "Ita"}, {0x20, "Lit"}, {0x21, "Lat"}, {0x22, "Mlt"}, {0x24, "Nor"}, {0x25, "Pol"}, {0x26, "Por"}, {0x27, "Rom"}, {0x28, "Rus"}, {0x29, "Srb"}, {0x2A, "Svk"}, {0x2B, "Slv"}, {0x2C, "Spa"}, {0x2D, "Swe"}, {0x2E, "Tur"}, {0x2F, "Ukr"}, {0x30, "Hrv"}, {0x32, "Bul"}, {0x33, "Bel"}, {0x34, "Est"}, {0x35, "Mac"}, {0x70, "Ara"}, {0x75, "Jpn"}, {0x76, "Kor"}, {0x7E, "Zho"}};
     for (const auto& e : kLangs) {
         if (e.code == lic) return e.name;
     }
@@ -167,14 +160,14 @@ const char* RdsDecoder::language_name(uint8_t lic) {
 
 const char* RdsDecoder::rtplus_type_name(uint8_t type) {
     static constexpr const char* kNames[64] = {
-        "",        "Title",   "Album",   "Track",   "Artist",  "Compos",  "Movemt",  "Condct",
-        "Comp",    "Band",    "Comm",    "Genre",   "News",    "L.News",  "Stock",   "Sport",
-        "Lottry",  "Horosc",  "D.Div",   "Health",  "Event",   "Scene",   "Cinema",  "TV",
-        "DateTm",  "Weathr",  "Traffc",  "Alarm",   "Advert",  "URL",     "Other",   "Station",
-        "ProgNow", "ProgNxt", "Part",    "Host",    "Editor",  "Freq",    "Homepg",  "Subch",
-        "Hotline", "Studio",  "Phone",   "SMS",     "SMSOut",  "Email",   "EmStd",   "EmOth",
-        "MMS",     "Chat",    "ChatCn",  "VoteQ",   "VoteCn",  "Tag53",   "Tag54",   "Tag55",
-        "Priv1",   "Priv2",   "Priv3",   "Place",   "Appt",    "Ident",   "Purch",   "GetDat"};
+        "", "Title", "Album", "Track", "Artist", "Compos", "Movemt", "Condct",
+        "Comp", "Band", "Comm", "Genre", "News", "L.News", "Stock", "Sport",
+        "Lottry", "Horosc", "D.Div", "Health", "Event", "Scene", "Cinema", "TV",
+        "DateTm", "Weathr", "Traffc", "Alarm", "Advert", "URL", "Other", "Station",
+        "ProgNow", "ProgNxt", "Part", "Host", "Editor", "Freq", "Homepg", "Subch",
+        "Hotline", "Studio", "Phone", "SMS", "SMSOut", "Email", "EmStd", "EmOth",
+        "MMS", "Chat", "ChatCn", "VoteQ", "VoteCn", "Tag53", "Tag54", "Tag55",
+        "Priv1", "Priv2", "Priv3", "Place", "Appt", "Ident", "Purch", "GetDat"};
     if (type >= 64) return "";
     return kNames[type];
 }
@@ -248,8 +241,7 @@ uint8_t RdsDecoder::quality_percent() const {
     return static_cast<uint8_t>((static_cast<uint16_t>(ones) * 100U) / state_.recent_quality_count);
 }
 
-bool RdsDecoder::feed(uint16_t block_a, uint16_t block_b, uint16_t block_c, uint16_t block_d,
-                      uint8_t valid_blocks, bool is_c_prime) {
+bool RdsDecoder::feed(uint16_t block_a, uint16_t block_b, uint16_t block_c, uint16_t block_d, uint8_t valid_blocks, bool is_c_prime) {
     if (valid_blocks < 2) return false;
 
     // Record in raw monitor ring buffer
@@ -965,24 +957,42 @@ void RdsDecoder::rebuild_ert_clean() {
             const uint8_t b2 = state_.ert_raw[++i];
             const uint16_t cp = static_cast<uint16_t>(((b & 0x1F) << 6) | (b2 & 0x3F));
             char folded = '?';
-            if (cp >= 0xC0 && cp <= 0xC5) folded = 'A';
-            else if (cp == 0xC7) folded = 'C';
-            else if (cp >= 0xC8 && cp <= 0xCB) folded = 'E';
-            else if (cp >= 0xCC && cp <= 0xCF) folded = 'I';
-            else if (cp == 0xD1) folded = 'N';
-            else if (cp >= 0xD2 && cp <= 0xD6) folded = 'O';
-            else if (cp >= 0xD9 && cp <= 0xDC) folded = 'U';
-            else if (cp >= 0xE0 && cp <= 0xE5) folded = 'a';
-            else if (cp == 0xE7) folded = 'c';
-            else if (cp >= 0xE8 && cp <= 0xEB) folded = 'e';
-            else if (cp >= 0xEC && cp <= 0xEF) folded = 'i';
-            else if (cp == 0xF1) folded = 'n';
-            else if (cp >= 0xF2 && cp <= 0xF6) folded = 'o';
-            else if (cp >= 0xF9 && cp <= 0xFC) folded = 'u';
-            else if (cp == 0x150) folded = 'O';
-            else if (cp == 0x151) folded = 'o';
-            else if (cp == 0x170) folded = 'U';
-            else if (cp == 0x171) folded = 'u';
+            if (cp >= 0xC0 && cp <= 0xC5)
+                folded = 'A';
+            else if (cp == 0xC7)
+                folded = 'C';
+            else if (cp >= 0xC8 && cp <= 0xCB)
+                folded = 'E';
+            else if (cp >= 0xCC && cp <= 0xCF)
+                folded = 'I';
+            else if (cp == 0xD1)
+                folded = 'N';
+            else if (cp >= 0xD2 && cp <= 0xD6)
+                folded = 'O';
+            else if (cp >= 0xD9 && cp <= 0xDC)
+                folded = 'U';
+            else if (cp >= 0xE0 && cp <= 0xE5)
+                folded = 'a';
+            else if (cp == 0xE7)
+                folded = 'c';
+            else if (cp >= 0xE8 && cp <= 0xEB)
+                folded = 'e';
+            else if (cp >= 0xEC && cp <= 0xEF)
+                folded = 'i';
+            else if (cp == 0xF1)
+                folded = 'n';
+            else if (cp >= 0xF2 && cp <= 0xF6)
+                folded = 'o';
+            else if (cp >= 0xF9 && cp <= 0xFC)
+                folded = 'u';
+            else if (cp == 0x150)
+                folded = 'O';
+            else if (cp == 0x151)
+                folded = 'o';
+            else if (cp == 0x170)
+                folded = 'U';
+            else if (cp == 0x171)
+                folded = 'u';
             state_.ert_clean[out++] = folded;
         } else {
             state_.ert_clean[out++] = ' ';

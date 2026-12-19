@@ -79,10 +79,8 @@ class RdsBoardWidget : public Widget {
     CachedLine rendered_rows_[kMaxVisibleRows]{};
     CachedLine rendered_footer_{};
 
-    static void draw_padded_line(Painter& painter, Point p, const Font& font,
-                                 Color fg, Color bg, const char* text, size_t max_cols);
-    bool update_cached_line(CachedLine& cache, Painter& painter, Point p, const Font& font,
-                            Color fg, Color bg, const char* text, size_t max_cols);
+    static void draw_padded_line(Painter& painter, Point p, const Font& font, Color fg, Color bg, const char* text, size_t max_cols);
+    bool update_cached_line(CachedLine& cache, Painter& painter, Point p, const Font& font, Color fg, Color bg, const char* text, size_t max_cols);
 
     void build_hero(char* buf, size_t cap, Color& fg) const;
     void build_footer(char* buf, size_t cap, size_t max_cols, int16_t total_rows, int16_t visible_rows) const;

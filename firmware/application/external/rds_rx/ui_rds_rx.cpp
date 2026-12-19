@@ -224,8 +224,7 @@ bool RdsBoardWidget::on_touch(const TouchEvent event) {
     return false;
 }
 
-void RdsBoardWidget::draw_padded_line(Painter& painter, Point p, const Font& font,
-                                      Color fg, Color bg, const char* text, size_t max_cols) {
+void RdsBoardWidget::draw_padded_line(Painter& painter, Point p, const Font& font, Color fg, Color bg, const char* text, size_t max_cols) {
     char out[kLineCap + 68];
     size_t out_len = 0;
     size_t printable = 0;
@@ -254,8 +253,7 @@ void RdsBoardWidget::draw_padded_line(Painter& painter, Point p, const Font& fon
     painter.draw_string(p, font, fg, bg, std::string_view{out, out_len});
 }
 
-bool RdsBoardWidget::update_cached_line(CachedLine& cache, Painter& painter, Point p, const Font& font,
-                                        Color fg, Color bg, const char* text, size_t max_cols) {
+bool RdsBoardWidget::update_cached_line(CachedLine& cache, Painter& painter, Point p, const Font& font, Color fg, Color bg, const char* text, size_t max_cols) {
     if (cache.valid && cache.fg == fg.v && cache.bg == bg.v &&
         std::strncmp(cache.text, text, kLineCap) == 0) {
         return false;
@@ -313,8 +311,7 @@ void RdsBoardWidget::build_hero(char* buf, size_t cap, Color& fg) const {
     }
 }
 
-void RdsBoardWidget::build_footer(char* buf, size_t cap, size_t max_cols,
-                                  int16_t total_rows, int16_t visible_rows) const {
+void RdsBoardWidget::build_footer(char* buf, size_t cap, size_t max_cols, int16_t total_rows, int16_t visible_rows) const {
     const auto& s = decoder_.state();
     LineFmt fmt(buf, cap);
 
@@ -448,313 +445,313 @@ void RdsBoardWidget::paint(Painter& painter) {
 
         const auto& s = decoder_.state();
 
-    if (raw_mode_) {
-        // Raw Hex Group Monitor (newest at top)
-        if (s.raw_count == 0) {
-            emit_row("No RDS groups received yet.", Color::light_grey());
-        } else {
-            const uint8_t n = s.raw_count;
-            for (uint8_t i = 0; i < n; i++) {
-                const uint8_t ring_idx = static_cast<uint8_t>((s.raw_head + RdsState::kRawRingSize - 1 - i) % RdsState::kRawRingSize);
-                const auto& g = s.raw_ring[ring_idx];
-                const uint8_t gtype = (g.block_b >> 12) & 0x0F;
-                const char gver = ((g.block_b >> 11) & 1) ? 'B' : 'A';
-                const uint32_t seq = (s.raw_seq > i) ? (s.raw_seq - i) : 0;
+        if (raw_mode_) {
+            // Raw Hex Group Monitor (newest at top)
+            if (s.raw_count == 0) {
+                emit_row("No RDS groups received yet.", Color::light_grey());
+            } else {
+                const uint8_t n = s.raw_count;
+                for (uint8_t i = 0; i < n; i++) {
+                    const uint8_t ring_idx = static_cast<uint8_t>((s.raw_head + RdsState::kRawRingSize - 1 - i) % RdsState::kRawRingSize);
+                    const auto& g = s.raw_ring[ring_idx];
+                    const uint8_t gtype = (g.block_b >> 12) & 0x0F;
+                    const char gver = ((g.block_b >> 11) & 1) ? 'B' : 'A';
+                    const uint32_t seq = (s.raw_seq > i) ? (s.raw_seq - i) : 0;
 
-                char c_str[6], d_str[6];
-                if (g.valid_blocks >= 3)
-                    std::snprintf(c_str, sizeof(c_str), "%04X", g.block_c);
-                else
-                    std::strcpy(c_str, "----");
-                if (g.valid_blocks == 4)
-                    std::snprintf(d_str, sizeof(d_str), "%04X", g.block_d);
-                else
-                    std::strcpy(d_str, "----");
+                    char c_str[6], d_str[6];
+                    if (g.valid_blocks >= 3)
+                        std::snprintf(c_str, sizeof(c_str), "%04X", g.block_c);
+                    else
+                        std::strcpy(c_str, "----");
+                    if (g.valid_blocks == 4)
+                        std::snprintf(d_str, sizeof(d_str), "%04X", g.block_d);
+                    else
+                        std::strcpy(d_str, "----");
 
-                const char* col = (g.valid_blocks == 4) ? STR_COLOR_WHITE : STR_COLOR_YELLOW;
-                std::snprintf(line_buf, sizeof(line_buf),
-                              STR_COLOR_LIGHT_GREY "#%04lu %s%04X %04X %s %s " STR_COLOR_CYAN "%2u%c%s",
-                              static_cast<unsigned long>(seq % 10000UL), col,
-                              g.block_a, g.block_b, c_str, d_str,
-                              static_cast<unsigned>(gtype), gver,
-                              g.is_c_prime ? "'" : "");
-                emit_row(line_buf, Color::white());
-            }
-        }
-    } else if (s.has_pi) {
-        // === CANONICAL ORDER RDS DASHBOARD ===
-        // Sections absent from the station take ZERO space.
-        // Every section always lands in the exact same deterministic order.
-
-        // 1. Metadata & Flags (PTY, PTYN, TP, TA!, Mus/Sph, DI)
-        if (s.has_meta || s.has_flags) {
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            fmt.append(STR_COLOR_CYAN "PTY:" STR_COLOR_WHITE);
-            fmt.append(RdsDecoder::pty_name(s.pty, rbds_mode_));
-
-            if (s.ptyn_seg_mask != 0 && is_non_blank(s.ptyn, 8)) {
-                char ptyn_trim[9];
-                trim_copy(ptyn_trim, sizeof(ptyn_trim), s.ptyn, 8);
-                fmt.append(" " STR_COLOR_YELLOW "[");
-                fmt.append(ptyn_trim);
-                fmt.append("]");
-            }
-
-            if (s.has_meta && s.tp) fmt.append(" " STR_COLOR_GREEN "TP");
-            if (s.has_flags) {
-                if (s.ta) fmt.append(" " STR_COLOR_RED "TA!");
-                fmt.append(s.ms ? " " STR_COLOR_LIGHT_GREY "Mus" : " " STR_COLOR_LIGHT_GREY "Sph");
-                if (s.di_mask & 0x01) fmt.append((s.di & 0x01) ? " ST" : " Mo");
-                if ((s.di_mask & 0x04) && (s.di & 0x04)) fmt.append(" CMP");
-                if ((s.di_mask & 0x02) && (s.di & 0x02)) fmt.append(" AH");
-                if ((s.di_mask & 0x08) && (s.di & 0x08)) fmt.append(" dPTY");
-            }
-            emit_row(line_buf, Color::white());
-        }
-
-        // 2. RadioText (RT) — only if non-empty, wrapped cleanly
-        if (s.rt_clean[0] != '\0') {
-            emit_wrapped(STR_COLOR_CYAN "RT: ", "RT: ", s.rt_clean, Color::white());
-        }
-
-        // 3. RadioText+ (RT+) — sorted deterministically by tag type ID
-        for (uint8_t i = 0; i < s.rtplus_tag_count; i++) {
-            const auto& tag = s.rtplus_tags[i];
-            if (!tag.valid || tag.text[0] == '\0') continue;
-            const char* name = RdsDecoder::rtplus_type_name(tag.type);
-            if (!name[0]) continue;
-
-            char lbl_esc[20];
-            char lbl_plain[12];
-            std::snprintf(lbl_plain, sizeof(lbl_plain), "%-7s ", name);
-            std::snprintf(lbl_esc, sizeof(lbl_esc), STR_COLOR_GREEN "%s", lbl_plain);
-            emit_wrapped(lbl_esc, lbl_plain, tag.text, Color::yellow());
-        }
-
-        // 4. Alternative Frequencies (AF) — sorted ascending MHz (+ AM if present)
-        if (s.af_count > 0 || s.af_am_count > 0) {
-            char hdr_plain[12];
-            char hdr_esc[20];
-            std::snprintf(hdr_plain, sizeof(hdr_plain), "AF(%u): ", static_cast<unsigned>(s.af_count));
-            std::snprintf(hdr_esc, sizeof(hdr_esc), STR_COLOR_CYAN "%s", hdr_plain);
-            const size_t indent = std::strlen(hdr_plain);
-
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            fmt.append(hdr_esc);
-            fmt.append(STR_COLOR_WHITE);
-
-            auto push_token = [&](const char* tok) {
-                const size_t tlen = std::strlen(tok);
-                if (fmt.printable_len() > indent && fmt.printable_len() + 1 + tlen > small_cols) {
+                    const char* col = (g.valid_blocks == 4) ? STR_COLOR_WHITE : STR_COLOR_YELLOW;
+                    std::snprintf(line_buf, sizeof(line_buf),
+                                  STR_COLOR_LIGHT_GREY "#%04lu %s%04X %04X %s %s " STR_COLOR_CYAN "%2u%c%s",
+                                  static_cast<unsigned long>(seq % 10000UL), col,
+                                  g.block_a, g.block_b, c_str, d_str,
+                                  static_cast<unsigned>(gtype), gver,
+                                  g.is_c_prime ? "'" : "");
                     emit_row(line_buf, Color::white());
-                    fmt = LineFmt(line_buf, sizeof(line_buf));
-                    for (size_t k = 0; k < indent; k++) fmt.append_char(' ');
-                    fmt.append(STR_COLOR_WHITE);
-                } else if (fmt.printable_len() > indent) {
-                    fmt.append_char(' ');
                 }
-                fmt.append(tok);
-            };
+            }
+        } else if (s.has_pi) {
+            // === CANONICAL ORDER RDS DASHBOARD ===
+            // Sections absent from the station take ZERO space.
+            // Every section always lands in the exact same deterministic order.
 
-            for (uint8_t i = 0; i < s.af_count; i++) {
-                char fstr[8];
-                format_freq_mhz10(fstr, s.af_mhz10[i]);
-                push_token(fstr);
-            }
-            for (uint8_t i = 0; i < s.af_am_count; i++) {
-                char amstr[10];
-                std::snprintf(amstr, sizeof(amstr), "%uk", static_cast<unsigned>(s.af_am_khz[i]));
-                push_token(amstr);
-            }
-            if (fmt.printable_len() > indent) {
+            // 1. Metadata & Flags (PTY, PTYN, TP, TA!, Mus/Sph, DI)
+            if (s.has_meta || s.has_flags) {
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                fmt.append(STR_COLOR_CYAN "PTY:" STR_COLOR_WHITE);
+                fmt.append(RdsDecoder::pty_name(s.pty, rbds_mode_));
+
+                if (s.ptyn_seg_mask != 0 && is_non_blank(s.ptyn, 8)) {
+                    char ptyn_trim[9];
+                    trim_copy(ptyn_trim, sizeof(ptyn_trim), s.ptyn, 8);
+                    fmt.append(" " STR_COLOR_YELLOW "[");
+                    fmt.append(ptyn_trim);
+                    fmt.append("]");
+                }
+
+                if (s.has_meta && s.tp) fmt.append(" " STR_COLOR_GREEN "TP");
+                if (s.has_flags) {
+                    if (s.ta) fmt.append(" " STR_COLOR_RED "TA!");
+                    fmt.append(s.ms ? " " STR_COLOR_LIGHT_GREY "Mus" : " " STR_COLOR_LIGHT_GREY "Sph");
+                    if (s.di_mask & 0x01) fmt.append((s.di & 0x01) ? " ST" : " Mo");
+                    if ((s.di_mask & 0x04) && (s.di & 0x04)) fmt.append(" CMP");
+                    if ((s.di_mask & 0x02) && (s.di & 0x02)) fmt.append(" AH");
+                    if ((s.di_mask & 0x08) && (s.di & 0x08)) fmt.append(" dPTY");
+                }
                 emit_row(line_buf, Color::white());
             }
-        }
 
-        // 5. Clock Time (CT) & Program Item Number (PIN)
-        if (s.has_ct || s.has_pin) {
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            if (s.has_ct) {
-                const int8_t off = s.ct_offset_half_hours;
-                const char sign = (off < 0) ? '-' : '+';
-                const uint8_t abs_half = static_cast<uint8_t>(off < 0 ? -off : off);
-                char ct_buf[48];
-                std::snprintf(ct_buf, sizeof(ct_buf),
-                              STR_COLOR_CYAN "CT: " STR_COLOR_WHITE "%04u-%02u-%02u %02u:%02u %c%02u:%02u",
-                              static_cast<unsigned>(s.ct_year),
-                              static_cast<unsigned>(s.ct_month),
-                              static_cast<unsigned>(s.ct_day),
-                              static_cast<unsigned>(s.ct_hour),
-                              static_cast<unsigned>(s.ct_minute),
-                              sign,
-                              static_cast<unsigned>(abs_half / 2),
-                              static_cast<unsigned>((abs_half % 2) * 30));
-                fmt.append(ct_buf);
+            // 2. RadioText (RT) — only if non-empty, wrapped cleanly
+            if (s.rt_clean[0] != '\0') {
+                emit_wrapped(STR_COLOR_CYAN "RT: ", "RT: ", s.rt_clean, Color::white());
             }
-            if (s.has_pin) {
-                char pin_buf[24];
-                std::snprintf(pin_buf, sizeof(pin_buf),
-                              STR_COLOR_CYAN "PIN: " STR_COLOR_WHITE "D%02u %02u:%02u",
-                              static_cast<unsigned>(s.pin_day),
-                              static_cast<unsigned>(s.pin_hour),
-                              static_cast<unsigned>(s.pin_minute));
-                if (s.has_ct) {
-                    if (fmt.printable_len() + 2 + 14 <= small_cols) {
-                        fmt.append("  ");
-                        fmt.append(pin_buf);
-                    } else {
+
+            // 3. RadioText+ (RT+) — sorted deterministically by tag type ID
+            for (uint8_t i = 0; i < s.rtplus_tag_count; i++) {
+                const auto& tag = s.rtplus_tags[i];
+                if (!tag.valid || tag.text[0] == '\0') continue;
+                const char* name = RdsDecoder::rtplus_type_name(tag.type);
+                if (!name[0]) continue;
+
+                char lbl_esc[20];
+                char lbl_plain[12];
+                std::snprintf(lbl_plain, sizeof(lbl_plain), "%-7s ", name);
+                std::snprintf(lbl_esc, sizeof(lbl_esc), STR_COLOR_GREEN "%s", lbl_plain);
+                emit_wrapped(lbl_esc, lbl_plain, tag.text, Color::yellow());
+            }
+
+            // 4. Alternative Frequencies (AF) — sorted ascending MHz (+ AM if present)
+            if (s.af_count > 0 || s.af_am_count > 0) {
+                char hdr_plain[12];
+                char hdr_esc[20];
+                std::snprintf(hdr_plain, sizeof(hdr_plain), "AF(%u): ", static_cast<unsigned>(s.af_count));
+                std::snprintf(hdr_esc, sizeof(hdr_esc), STR_COLOR_CYAN "%s", hdr_plain);
+                const size_t indent = std::strlen(hdr_plain);
+
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                fmt.append(hdr_esc);
+                fmt.append(STR_COLOR_WHITE);
+
+                auto push_token = [&](const char* tok) {
+                    const size_t tlen = std::strlen(tok);
+                    if (fmt.printable_len() > indent && fmt.printable_len() + 1 + tlen > small_cols) {
                         emit_row(line_buf, Color::white());
                         fmt = LineFmt(line_buf, sizeof(line_buf));
+                        for (size_t k = 0; k < indent; k++) fmt.append_char(' ');
+                        fmt.append(STR_COLOR_WHITE);
+                    } else if (fmt.printable_len() > indent) {
+                        fmt.append_char(' ');
+                    }
+                    fmt.append(tok);
+                };
+
+                for (uint8_t i = 0; i < s.af_count; i++) {
+                    char fstr[8];
+                    format_freq_mhz10(fstr, s.af_mhz10[i]);
+                    push_token(fstr);
+                }
+                for (uint8_t i = 0; i < s.af_am_count; i++) {
+                    char amstr[10];
+                    std::snprintf(amstr, sizeof(amstr), "%uk", static_cast<unsigned>(s.af_am_khz[i]));
+                    push_token(amstr);
+                }
+                if (fmt.printable_len() > indent) {
+                    emit_row(line_buf, Color::white());
+                }
+            }
+
+            // 5. Clock Time (CT) & Program Item Number (PIN)
+            if (s.has_ct || s.has_pin) {
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                if (s.has_ct) {
+                    const int8_t off = s.ct_offset_half_hours;
+                    const char sign = (off < 0) ? '-' : '+';
+                    const uint8_t abs_half = static_cast<uint8_t>(off < 0 ? -off : off);
+                    char ct_buf[48];
+                    std::snprintf(ct_buf, sizeof(ct_buf),
+                                  STR_COLOR_CYAN "CT: " STR_COLOR_WHITE "%04u-%02u-%02u %02u:%02u %c%02u:%02u",
+                                  static_cast<unsigned>(s.ct_year),
+                                  static_cast<unsigned>(s.ct_month),
+                                  static_cast<unsigned>(s.ct_day),
+                                  static_cast<unsigned>(s.ct_hour),
+                                  static_cast<unsigned>(s.ct_minute),
+                                  sign,
+                                  static_cast<unsigned>(abs_half / 2),
+                                  static_cast<unsigned>((abs_half % 2) * 30));
+                    fmt.append(ct_buf);
+                }
+                if (s.has_pin) {
+                    char pin_buf[24];
+                    std::snprintf(pin_buf, sizeof(pin_buf),
+                                  STR_COLOR_CYAN "PIN: " STR_COLOR_WHITE "D%02u %02u:%02u",
+                                  static_cast<unsigned>(s.pin_day),
+                                  static_cast<unsigned>(s.pin_hour),
+                                  static_cast<unsigned>(s.pin_minute));
+                    if (s.has_ct) {
+                        if (fmt.printable_len() + 2 + 14 <= small_cols) {
+                            fmt.append("  ");
+                            fmt.append(pin_buf);
+                        } else {
+                            emit_row(line_buf, Color::white());
+                            fmt = LineFmt(line_buf, sizeof(line_buf));
+                            fmt.append(pin_buf);
+                        }
+                    } else {
                         fmt.append(pin_buf);
                     }
-                } else {
-                    fmt.append(pin_buf);
                 }
+                emit_row(line_buf, Color::white());
             }
-            emit_row(line_buf, Color::white());
-        }
 
-        // 6. Slow Labeling Codes (SLC: ECC, LIC, LA, TMC-ID, EWS)
-        if (s.has_ecc || s.has_lic || s.has_tmc_id || s.has_ews_id || s.slc_la) {
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            fmt.append(STR_COLOR_CYAN "SLC:" STR_COLOR_WHITE);
-            char tmp[24];
-            if (s.has_ecc) {
-                const char* cc = RdsDecoder::country_code(s.pi, s.ecc);
-                if (cc)
-                    std::snprintf(tmp, sizeof(tmp), " ECC=%02X(%s)", s.ecc, cc);
-                else
-                    std::snprintf(tmp, sizeof(tmp), " ECC=%02X", s.ecc);
-                fmt.append(tmp);
-            }
-            if (s.has_lic) {
-                const char* lang = RdsDecoder::language_name(s.lic);
-                if (lang)
-                    std::snprintf(tmp, sizeof(tmp), " LIC=%02X(%s)", s.lic, lang);
-                else
-                    std::snprintf(tmp, sizeof(tmp), " LIC=%02X", s.lic);
-                fmt.append(tmp);
-            }
-            if (s.slc_la) {
-                fmt.append(" LA=1");
-            }
-            if (s.has_tmc_id) {
-                std::snprintf(tmp, sizeof(tmp), " TMC=%03X", s.tmc_id);
-                fmt.append(tmp);
-            }
-            if (s.has_ews_id) {
-                std::snprintf(tmp, sizeof(tmp), " EWS=%03X", s.ews_id);
-                fmt.append(tmp);
-            }
-            emit_row(line_buf, Color::white());
-        }
-
-        // 7. Open Data Applications (ODA) — sorted by group number
-        if (s.oda_count > 0) {
-            constexpr size_t kOdaIndent = 5;
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            fmt.append(STR_COLOR_CYAN "ODA: " STR_COLOR_WHITE);
-
-            for (uint8_t i = 0; i < s.oda_count; i++) {
-                const auto& o = s.odas[i];
-                const char* name = RdsDecoder::oda_name(o.aid);
-                char tok[20];
-                if (o.app_group != 0) {
-                    if (name)
-                        std::snprintf(tok, sizeof(tok), "%u%c:%s", static_cast<unsigned>(o.app_group >> 1),
-                                      (o.app_group & 1) ? 'B' : 'A', name);
+            // 6. Slow Labeling Codes (SLC: ECC, LIC, LA, TMC-ID, EWS)
+            if (s.has_ecc || s.has_lic || s.has_tmc_id || s.has_ews_id || s.slc_la) {
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                fmt.append(STR_COLOR_CYAN "SLC:" STR_COLOR_WHITE);
+                char tmp[24];
+                if (s.has_ecc) {
+                    const char* cc = RdsDecoder::country_code(s.pi, s.ecc);
+                    if (cc)
+                        std::snprintf(tmp, sizeof(tmp), " ECC=%02X(%s)", s.ecc, cc);
                     else
-                        std::snprintf(tok, sizeof(tok), "%u%c:%04X", static_cast<unsigned>(o.app_group >> 1),
-                                      (o.app_group & 1) ? 'B' : 'A', o.aid);
-                } else {
-                    if (name)
-                        std::snprintf(tok, sizeof(tok), "%s(%04X)", name, o.aid);
-                    else
-                        std::snprintf(tok, sizeof(tok), "%04X", o.aid);
+                        std::snprintf(tmp, sizeof(tmp), " ECC=%02X", s.ecc);
+                    fmt.append(tmp);
                 }
+                if (s.has_lic) {
+                    const char* lang = RdsDecoder::language_name(s.lic);
+                    if (lang)
+                        std::snprintf(tmp, sizeof(tmp), " LIC=%02X(%s)", s.lic, lang);
+                    else
+                        std::snprintf(tmp, sizeof(tmp), " LIC=%02X", s.lic);
+                    fmt.append(tmp);
+                }
+                if (s.slc_la) {
+                    fmt.append(" LA=1");
+                }
+                if (s.has_tmc_id) {
+                    std::snprintf(tmp, sizeof(tmp), " TMC=%03X", s.tmc_id);
+                    fmt.append(tmp);
+                }
+                if (s.has_ews_id) {
+                    std::snprintf(tmp, sizeof(tmp), " EWS=%03X", s.ews_id);
+                    fmt.append(tmp);
+                }
+                emit_row(line_buf, Color::white());
+            }
 
-                const size_t tlen = std::strlen(tok);
-                if (fmt.printable_len() > kOdaIndent && fmt.printable_len() + 1 + tlen > small_cols) {
-                    emit_row(line_buf, Color::white());
-                    fmt = LineFmt(line_buf, sizeof(line_buf));
-                    for (size_t k = 0; k < kOdaIndent; k++) fmt.append_char(' ');
+            // 7. Open Data Applications (ODA) — sorted by group number
+            if (s.oda_count > 0) {
+                constexpr size_t kOdaIndent = 5;
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                fmt.append(STR_COLOR_CYAN "ODA: " STR_COLOR_WHITE);
+
+                for (uint8_t i = 0; i < s.oda_count; i++) {
+                    const auto& o = s.odas[i];
+                    const char* name = RdsDecoder::oda_name(o.aid);
+                    char tok[20];
+                    if (o.app_group != 0) {
+                        if (name)
+                            std::snprintf(tok, sizeof(tok), "%u%c:%s", static_cast<unsigned>(o.app_group >> 1),
+                                          (o.app_group & 1) ? 'B' : 'A', name);
+                        else
+                            std::snprintf(tok, sizeof(tok), "%u%c:%04X", static_cast<unsigned>(o.app_group >> 1),
+                                          (o.app_group & 1) ? 'B' : 'A', o.aid);
+                    } else {
+                        if (name)
+                            std::snprintf(tok, sizeof(tok), "%s(%04X)", name, o.aid);
+                        else
+                            std::snprintf(tok, sizeof(tok), "%04X", o.aid);
+                    }
+
+                    const size_t tlen = std::strlen(tok);
+                    if (fmt.printable_len() > kOdaIndent && fmt.printable_len() + 1 + tlen > small_cols) {
+                        emit_row(line_buf, Color::white());
+                        fmt = LineFmt(line_buf, sizeof(line_buf));
+                        for (size_t k = 0; k < kOdaIndent; k++) fmt.append_char(' ');
+                        fmt.append(STR_COLOR_WHITE);
+                    } else if (fmt.printable_len() > kOdaIndent) {
+                        fmt.append_char(' ');
+                    }
+                    fmt.append(tok);
+                }
+                emit_row(line_buf, Color::white());
+            }
+
+            // 8. Enhanced RadioText (eRT)
+            if (s.ert_clean[0] != '\0') {
+                emit_wrapped(STR_COLOR_CYAN "eRT: ", "eRT: ", s.ert_clean, Color::white());
+            }
+
+            // 9. Traffic Message Channel (TMC)
+            if (s.tmc_has_msg || s.tmc_spn_mask != 0 || s.tmc_has_info) {
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                fmt.append(STR_COLOR_CYAN "TMC:" STR_COLOR_WHITE);
+                char tmp[48];
+                if (s.tmc_spn_mask != 0 && is_non_blank(s.tmc_spn, 8)) {
+                    char spn[9];
+                    trim_copy(spn, sizeof(spn), s.tmc_spn, 8);
+                    fmt.append(" " STR_COLOR_YELLOW);
+                    fmt.append(spn);
                     fmt.append(STR_COLOR_WHITE);
-                } else if (fmt.printable_len() > kOdaIndent) {
-                    fmt.append_char(' ');
                 }
-                fmt.append(tok);
+                if (s.tmc_has_info && !s.tmc_has_msg) {
+                    std::snprintf(tmp, sizeof(tmp), " LTN=%u SID=%u",
+                                  static_cast<unsigned>(s.tmc_ltn), static_cast<unsigned>(s.tmc_sid));
+                    fmt.append(tmp);
+                }
+                if (s.tmc_has_msg) {
+                    std::snprintf(tmp, sizeof(tmp), " Evt:%u Loc:%u E%u%c (%lu)",
+                                  static_cast<unsigned>(s.tmc_event),
+                                  static_cast<unsigned>(s.tmc_location),
+                                  static_cast<unsigned>(s.tmc_extent),
+                                  s.tmc_dir_neg ? '-' : '+',
+                                  static_cast<unsigned long>(s.tmc_msg_count));
+                    fmt.append(tmp);
+                }
+                emit_row(line_buf, Color::white());
             }
-            emit_row(line_buf, Color::white());
-        }
 
-        // 8. Enhanced RadioText (eRT)
-        if (s.ert_clean[0] != '\0') {
-            emit_wrapped(STR_COLOR_CYAN "eRT: ", "eRT: ", s.ert_clean, Color::white());
-        }
-
-        // 9. Traffic Message Channel (TMC)
-        if (s.tmc_has_msg || s.tmc_spn_mask != 0 || s.tmc_has_info) {
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            fmt.append(STR_COLOR_CYAN "TMC:" STR_COLOR_WHITE);
-            char tmp[48];
-            if (s.tmc_spn_mask != 0 && is_non_blank(s.tmc_spn, 8)) {
-                char spn[9];
-                trim_copy(spn, sizeof(spn), s.tmc_spn, 8);
-                fmt.append(" " STR_COLOR_YELLOW);
-                fmt.append(spn);
-                fmt.append(STR_COLOR_WHITE);
-            }
-            if (s.tmc_has_info && !s.tmc_has_msg) {
-                std::snprintf(tmp, sizeof(tmp), " LTN=%u SID=%u",
-                              static_cast<unsigned>(s.tmc_ltn), static_cast<unsigned>(s.tmc_sid));
+            // 10. Enhanced Other Networks (EON) — sorted deterministically by PI
+            for (uint8_t i = 0; i < s.eon_count; i++) {
+                const auto& e = s.eons[i];
+                LineFmt fmt(line_buf, sizeof(line_buf));
+                char tmp[20];
+                std::snprintf(tmp, sizeof(tmp), STR_COLOR_CYAN "EON " STR_COLOR_WHITE "%04X ", e.pi);
                 fmt.append(tmp);
+
+                if (e.ps_mask != 0) {
+                    fmt.append(STR_COLOR_YELLOW);
+                    fmt.append_n(e.ps, 8);
+                    fmt.append(STR_COLOR_WHITE);
+                } else if (e.has_pty) {
+                    fmt.append(STR_COLOR_LIGHT_GREY);
+                    fmt.append(RdsDecoder::pty_name(e.pty, rbds_mode_));
+                    fmt.append(STR_COLOR_WHITE);
+                }
+
+                if (e.has_ta && e.ta) {
+                    fmt.append(" " STR_COLOR_RED "TA!" STR_COLOR_WHITE);
+                } else if (e.has_tp && e.tp) {
+                    fmt.append(" " STR_COLOR_GREEN "TP" STR_COLOR_WHITE);
+                }
+
+                for (uint8_t k = 0; k < e.af_count; k++) {
+                    char fstr[8];
+                    format_freq_mhz10(fstr, e.af_mhz10[k]);
+                    if (fmt.printable_len() + 1 + std::strlen(fstr) > small_cols) break;
+                    fmt.append_char(' ');
+                    fmt.append(fstr);
+                }
+                emit_row(line_buf, Color::white());
             }
-            if (s.tmc_has_msg) {
-                std::snprintf(tmp, sizeof(tmp), " Evt:%u Loc:%u E%u%c (%lu)",
-                              static_cast<unsigned>(s.tmc_event),
-                              static_cast<unsigned>(s.tmc_location),
-                              static_cast<unsigned>(s.tmc_extent),
-                              s.tmc_dir_neg ? '-' : '+',
-                              static_cast<unsigned long>(s.tmc_msg_count));
-                fmt.append(tmp);
-            }
-            emit_row(line_buf, Color::white());
         }
-
-        // 10. Enhanced Other Networks (EON) — sorted deterministically by PI
-        for (uint8_t i = 0; i < s.eon_count; i++) {
-            const auto& e = s.eons[i];
-            LineFmt fmt(line_buf, sizeof(line_buf));
-            char tmp[20];
-            std::snprintf(tmp, sizeof(tmp), STR_COLOR_CYAN "EON " STR_COLOR_WHITE "%04X ", e.pi);
-            fmt.append(tmp);
-
-            if (e.ps_mask != 0) {
-                fmt.append(STR_COLOR_YELLOW);
-                fmt.append_n(e.ps, 8);
-                fmt.append(STR_COLOR_WHITE);
-            } else if (e.has_pty) {
-                fmt.append(STR_COLOR_LIGHT_GREY);
-                fmt.append(RdsDecoder::pty_name(e.pty, rbds_mode_));
-                fmt.append(STR_COLOR_WHITE);
-            }
-
-            if (e.has_ta && e.ta) {
-                fmt.append(" " STR_COLOR_RED "TA!" STR_COLOR_WHITE);
-            } else if (e.has_tp && e.tp) {
-                fmt.append(" " STR_COLOR_GREEN "TP" STR_COLOR_WHITE);
-            }
-
-            for (uint8_t k = 0; k < e.af_count; k++) {
-                char fstr[8];
-                format_freq_mhz10(fstr, e.af_mhz10[k]);
-                if (fmt.printable_len() + 1 + std::strlen(fstr) > small_cols) break;
-                fmt.append_char(' ');
-                fmt.append(fstr);
-            }
-            emit_row(line_buf, Color::white());
-        }
-    }
     };
 
     render_body();
