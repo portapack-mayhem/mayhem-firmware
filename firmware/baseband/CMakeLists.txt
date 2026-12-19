@@ -996,6 +996,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PNR5 nr_rx)
 
+### 3G UMTS RX
+
+set(MODE_CPPSRC
+	proc_umts_rx.cpp
+	umts_dsp.cpp
+)
+DeclareTargets(PUMT umts_rx)
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC

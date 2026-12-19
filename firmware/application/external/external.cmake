@@ -479,6 +479,10 @@ set(EXTCPPSRC
 	#nr_rx
 	external/nr_rx/main.cpp
 	external/nr_rx/ui_nr_rx.cpp
+
+	#umts_rx
+	external/umts_rx/main.cpp
+	external/umts_rx/ui_umts_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -594,6 +598,7 @@ set(EXTAPPLIST
 	gsm_rx
 	lte_rx
 	nr_rx
+	umts_rx
 )
 
 
@@ -624,6 +629,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/lte_rx/ui_lte_rx.cpp
 		external/nr_rx/main.cpp
 		external/nr_rx/ui_nr_rx.cpp
+		external/umts_rx/main.cpp
+		external/umts_rx/ui_umts_rx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()
