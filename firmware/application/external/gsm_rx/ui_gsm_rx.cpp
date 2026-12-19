@@ -1372,4 +1372,4 @@ void GsmRxView::on_show_detail(const GsmCellEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::gsm_rx
