@@ -54,7 +54,7 @@ class BitPattern {
         const size_t maximum_hanning_distance = 0,
         const bool either_polarity = false)
         : code_{code},
-          mask_{(1ULL << code_length) - 1ULL},
+          mask_{(code_length >= 64) ? ~0ULL : ((1ULL << code_length) - 1ULL)},
           maximum_hanning_distance_{maximum_hanning_distance},
           either_polarity_{either_polarity} {
     }
