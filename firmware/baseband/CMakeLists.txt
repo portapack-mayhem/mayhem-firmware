@@ -988,6 +988,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PLTE lte_rx)
 
+### Iridium IRA RX
+
+set(MODE_CPPSRC
+	proc_iridium_rx.cpp
+	iridium_dsp.cpp
+)
+DeclareTargets(PIRA iridium_rx)
+
 set(MODE_FLAGS "-O3")
 
 

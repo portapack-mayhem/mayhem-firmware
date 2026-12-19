@@ -125,6 +125,7 @@ MEMORY
     ram_external_app_dab_rx                (rwx) : org = 0xAE140000, len = 32k
     ram_external_app_gsm_rx                (rwx) : org = 0xAE150000, len = 32k
     ram_external_app_lte_rx                (rwx) : org = 0xAE160000, len = 32k
+    ram_external_app_iridium_rx            (rwx) : org = 0xAE170000, len = 32k
 }
 
 SECTIONS
@@ -740,4 +741,10 @@ SECTIONS
         KEEP(*(.external_app.app_lte_rx.application_information));
         */external/lte_rx/*(*ui*external_app*lte_rx*);
     } > ram_external_app_lte_rx
+
+    .external_app_iridium_rx : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_iridium_rx.application_information));
+        */external/iridium_rx/*(*ui*external_app*iridium_rx*);
+    } > ram_external_app_iridium_rx
 }
