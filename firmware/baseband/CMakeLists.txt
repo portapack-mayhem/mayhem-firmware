@@ -984,6 +984,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PLTE lte_rx)
 
+### 5G NR RX
+
+set(MODE_CPPSRC
+	proc_nr_rx.cpp
+	nr_dsp.cpp
+)
+DeclareTargets(PNR5 nr_rx)
+
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp
