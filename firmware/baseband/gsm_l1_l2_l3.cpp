@@ -346,6 +346,10 @@ void parse_cell_selection(const uint8_t* p, CellInfo& cell) {
 
 }  // namespace
 
+int8_t sine_i8(uint8_t idx) {
+    return sine_table_i8[idx];
+}
+
 int8_t log2_db_from_ratio(uint32_t num, uint32_t den) {
     if (den == 0u) {
         return 40;
@@ -457,9 +461,13 @@ SchSyncResult correlate_and_demod_sch(
         }
     }
 
-    const uint64_t quality_num = static_cast<uint64_t>(best_mag2 >> 6) * 1000ULL;
-    const uint64_t quality_den = static_cast<uint64_t>(best_energy);
-    const uint32_t quality = (quality_den > 0ULL) ? static_cast<uint32_t>(quality_num / quality_den) : 0u;
+    uint64_t qn = static_cast<uint64_t>(best_mag2 >> 6);
+    uint64_t qd = static_cast<uint64_t>(best_energy);
+    while (qn > 0x3FFFFFULL || qd > 0xFFFFFFFFULL) {
+        qn >>= 1;
+        qd >>= 1;
+    }
+    const uint32_t quality = (qd > 0ULL) ? ((static_cast<uint32_t>(qn) * 1000u) / static_cast<uint32_t>(qd)) : 0u;
     res.corr_quality = (quality > 1000u) ? 1000u : static_cast<uint16_t>(quality);
     res.best_offset = best_off;
 

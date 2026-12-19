@@ -612,6 +612,10 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/dab_rx/ui_dab.cpp
 		external/dab_rx/dab_si.cpp
 		${COMMON}/dab/dab_common.cpp
+		external/gsm_rx/main.cpp
+		external/gsm_rx/ui_gsm_rx.cpp
+		external/lte_rx/main.cpp
+		external/lte_rx/ui_lte_rx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

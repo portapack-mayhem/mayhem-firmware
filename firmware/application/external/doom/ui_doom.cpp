@@ -369,7 +369,9 @@ void fire() {
 void update_entities() {
     uint8_t i = 0;
     while (i < num_entities) {
-        entities[i].distance = sqrt(pow(player.pos.x - entities[i].pos.x, 2) + pow(player.pos.y - entities[i].pos.y, 2)) * DISTANCE_MULTIPLIER;
+        const double dx = player.pos.x - entities[i].pos.x;
+        const double dy = player.pos.y - entities[i].pos.y;
+        entities[i].distance = sqrt(dx * dx + dy * dy) * DISTANCE_MULTIPLIER;
 
         if (entities[i].state != 5) {
             if (entities[i].distance > ACTIVATION_RADIUS && entities[i].state != STATE_INACTIVE) {

@@ -52,7 +52,7 @@ struct encoder_def_t {
 };
 
 // Warning ! If this is changed, make sure that ENCODER_UM3750 is still valid !
-constexpr encoder_def_t encoder_defs[ENC_TYPES_COUNT] = {
+inline constexpr encoder_def_t encoder_defs[ENC_TYPES_COUNT] = {
     // PT2260-R2
     {
         "2260-R2",
