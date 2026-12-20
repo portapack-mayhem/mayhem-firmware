@@ -70,8 +70,15 @@ char* put_uint(char* p, uint32_t v, size_t width = 0) {
     return p;
 }
 
+/* Text::set() repaints even an unchanged line, and refresh() runs on every
+ * status. get() would copy the string; this reads it in place. */
+struct TextPeek : Text {
+    static constexpr std::string Text::*kText = &TextPeek::text;
+};
+
 __attribute__((noinline)) void set_text(Text& t, const char* s) {
-    t.set(s);
+    if (std::strcmp((t.*TextPeek::kText).c_str(), s) != 0)
+        t.set(s);
 }
 
 /* The image, and the one message this app sends it. baseband::send_message()
