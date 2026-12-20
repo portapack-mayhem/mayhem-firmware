@@ -154,11 +154,12 @@ void kill_tone() {
     send_message(&message);
 }
 
-void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation) {
+void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation, const uint32_t deviation_hz) {
     const SSTVConfigureMessage message{
         vis_code,
         pixel_duration,
-        modulation};
+        modulation,
+        deviation_hz};
     send_message(&message);
 }
 

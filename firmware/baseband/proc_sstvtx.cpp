@@ -135,7 +135,12 @@ void SSTVTXProcessor::on_message(const Message* const msg) {
                 vis_code_sequence[c + 1] = ((vis_code >> c) & 1) ? SSTV_VIS_ONE : SSTV_VIS_ZERO;
             vis_code_sequence[9] = SSTV_VIS_SS;
 
-            fm_delta = 9000 * (0xFFFFFFULL / 3072000);  // Fixed bw for now
+            // Peak frequency deviation (±Hz) at full-scale modulation.
+            // 2^25 = 2^32 / 128 for a signed 8-bit modulation sample.
+            // Positive peak: +127 * fm_delta * Fs / 2^32.
+            // Negative peak: -128 * fm_delta * Fs / 2^32.
+            fm_delta = message.deviation_hz *
+                       (static_cast<float>(0x2000000ULL) / SSTV_SAMPLERATE);
 
             pixel_index = 0;
             sample_count = 0;

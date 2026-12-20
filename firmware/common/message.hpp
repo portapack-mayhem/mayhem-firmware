@@ -1479,16 +1479,19 @@ class SSTVConfigureMessage : public Message {
     constexpr SSTVConfigureMessage(
         const uint8_t vis_code,
         const uint32_t pixel_duration,
-        const uint8_t modulation)
+        const uint8_t modulation,
+        const uint32_t deviation_hz = 5000)
         : Message{ID::SSTVConfigure},
           vis_code(vis_code),
           pixel_duration(pixel_duration),
-          modulation(modulation) {
+          modulation(modulation),
+          deviation_hz(deviation_hz) {
     }
 
     const uint8_t vis_code;
     const uint32_t pixel_duration;
     const uint8_t modulation;  // sstv::sstv_modulation
+    const uint32_t deviation_hz;
 };
 
 class SSTVRXConfigureMessage : public Message {

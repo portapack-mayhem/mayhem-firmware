@@ -115,7 +115,7 @@ class SSTVTXView : public View {
     TransmitterView tx_view{
         (int16_t)UI_POS_Y_BOTTOM(4),
         10000,
-        12};
+        5};
 
     // The frequency can change in the TransmitterView: keep Auto's text right
     MessageHandlerRegistration message_handler_frame_sync{
