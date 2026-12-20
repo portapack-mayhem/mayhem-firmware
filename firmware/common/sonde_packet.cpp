@@ -28,24 +28,9 @@
 
 namespace sonde {
 
-static uint8_t calibytes[51 * 16];  // need these vars to survive
-static uint8_t calfrchk[51];        // so subframes are preserved while populated
-
 // Defines for Vaisala RS41, from https://github.com/rs1729/RS/blob/master/rs41/rs41sg.c
 #define MASK_LEN 64
-
-// Following values include the 4 bytes less shift, consumed in detecting the header on proc_sonde
-#define block_status 0x35   // 0x039  // 40 bytes
-#define block_gpspos 0x10E  // 0x112  // 21 bytes
-#define block_meas 0x61     // 0x65  // 42 bytes
-#define pos_FrameNb 0x37    // 0x03B  // 2 byte
-#define pos_SondeID 0x39    // 0x03D  // 8 byte
-#define pos_Voltage 0x041   // 0x045  // 3 bytes (but first one is the important one) voltage x 10 ie: 26 = 2.6v
-#define pos_CalData 0x04E   // 0x052  // 1 byte, counter 0x00..0x32
-#define pos_temp 0x063      // 0x067  // 3 bytes (uint24_t)
-#define pos_GPSecefX 0x110  // 0x114  // 4 byte
-#define pos_GPSecefY 0x114  // 0x118  // 4 byte (not actually used since Y and Z are following X, and grabbed in that same loop)
-#define pos_GPSecefZ 0x118  // 0x11C  // 4 byte (same as Y)
+#define RS41_HDR_LEN 8  // 8-byte header consumed by PacketBuilder; frame offsets are canonical (0x08..0x13F)
 
 // MRZ-N1 / MP3-H1 (Meteo-Radiy, 403 MHz), after rs1729/RS demod/mod/mp3h1mod.c. The
 // 51-byte frame has two layouts: LATLON (bytes 30-31 = 0xFFFF; position as lat/lon x1e-6
@@ -102,6 +87,8 @@ Packet::Packet(
             type_ = Type::Meteomodem_M2K2;
         else if (id_byte == 0x4520 || id_byte == 0x4320)  // https://raw.githubusercontent.com/projecthorus/radiosonde_auto_rx/master/demod/mod/m20mod.c
             type_ = Type::Meteomodem_M20;
+    } else if (type_ == Type::Vaisala_RS41_SG) {
+        rs41_parse();
     } else if (type_ == Type::Meisei_iMS100) {
         ims100_decode();
     } else if (type_ == Type::Graw_DFM) {
@@ -112,7 +99,9 @@ Packet::Packet(
 }
 
 void Packet::collect() {
-    if (type_ == Type::Meteoradiy_MRZ) {
+    if (type_ == Type::Vaisala_RS41_SG) {
+        state_->rs41.add(*this);
+    } else if (type_ == Type::Meteoradiy_MRZ) {
         if (!crc_ok())
             return;
         for (size_t i = 0; i < 2; i++) {
@@ -457,24 +446,199 @@ Packet::Type Packet::type() const {
     return type_;
 }
 
-// euquiq here:
-// RS41SG 320 bits header, 320bytes frame (or more if it is an "extended frame")
-// The raw data is xor-scrambled with the values in the 64 bytes vaisala_mask (see.hpp)
-// from 0x008 to 0x037 (48 bytes reed-solomon error correction data)
-
-uint8_t Packet::vaisala_descramble(const uint32_t pos) const {  // vaisala_descramble(const uint32_t pos) const {
-    // packet_[i]; its a bit;  packet_.size the total (should be 2560 bits)
+// Vaisala RS41: 320-byte standard frame (or 518-byte extended), XOR-whitened with the 64-byte
+// vaisala_mask. The first 8 bytes (header) are consumed by PacketBuilder; frame_pos is the
+// canonical RS41 byte offset (0x08..0x13F).
+uint8_t Packet::vaisala_descramble(const uint32_t frame_pos) const {
+    if (frame_pos < RS41_HDR_LEN)
+        return 0;
+    const uint32_t pos = frame_pos - RS41_HDR_LEN;
+    if ((pos + 1) * 8 > packet_.size())
+        return 0;
     uint8_t value = 0;
     for (uint8_t i = 0; i < 8; i++)
-        value = (value << 1) | packet_[(pos * 8) + (7 - i)];  // get the byte from the bits collection
+        value = (value << 1) | packet_[(pos * 8) + (7 - i)];
+    return value ^ vaisala_mask[frame_pos % MASK_LEN];
+}
 
-    // packetReader reader { packet_ };				//This works just as above.
-    // value = reader.read(pos * 8,8);
-    // shift pos because first 4 bytes are consumed by proc_sonde in finding the vaisala signature
-    uint32_t mask_pos = pos + 4;
-    value = value ^ vaisala_mask[mask_pos % MASK_LEN];  // descramble with the xor pseudorandom table
-    return value;
-};
+// Walk the RS41 TLV sub-blocks starting at 0x39 (after 48-byte RS parity and 1-byte frame type).
+// Supports classic GPSPOS (0x7B), newer RSM415 multi-GNSS POSDATETIME (0x82), PTU MEAS (0x7A),
+// RS41-SGM MEASSHORT (0x7F), and RS41-SGM ENCRYPT (0x80).
+void Packet::rs41_parse() {
+    const uint32_t frame_end = RS41_HDR_LEN + packet_.size() / 8;
+    uint32_t pos = 0x39;
+    while (pos + 4 <= frame_end) {
+        const uint8_t id = vaisala_descramble(pos);
+        const uint8_t len = vaisala_descramble(pos + 1);
+        if (id == 0x00 || id == 0xFF || pos + 4 + len > frame_end)
+            break;
+        const bool ok = crc16rs41(pos);
+        if (id == 0x79 && len >= 0x28) {
+            rs41_status_pos_ = pos;
+            rs41_status_ok_ = ok;
+        } else if (id == 0x7A && len >= 0x2A) {
+            rs41_meas_pos_ = pos;
+            rs41_meas_ok_ = ok;
+            rs41_meas_short_ = false;
+        } else if (id == 0x7F && len >= 0x1B) {
+            rs41_meas_pos_ = pos;
+            rs41_meas_ok_ = ok;
+            rs41_meas_short_ = true;
+        } else if ((id == 0x7B && len >= 0x15) || (id == 0x82 && len >= 0x12)) {
+            rs41_gps_pos_ = pos;
+            rs41_gps_ok_ = ok;
+        } else if (id == 0x80) {
+            rs41_encrypted_ = true;
+        }
+        pos += 4 + len;
+    }
+    // Fallback for classic frames if an intermediate unused block had a corrupted length byte.
+    if (!rs41_gps_ok_ && 0x112 + 4 + 0x15 <= frame_end &&
+        vaisala_descramble(0x112) == 0x7B && vaisala_descramble(0x113) >= 0x15 &&
+        crc16rs41(0x112)) {
+        rs41_gps_pos_ = 0x112;
+        rs41_gps_ok_ = true;
+    }
+}
+
+void RS41State::add(const Packet& packet) {
+    if (!packet.rs41_status_ok_)
+        return;
+
+    char sn[9];
+    for (uint8_t i = 0; i < 8; i++) {
+        const uint8_t c = packet.vaisala_descramble(packet.rs41_status_pos_ + 4 + i);
+        sn[i] = (c >= 32 && c <= 126) ? static_cast<char>(c) : '?';
+    }
+    sn[8] = '\0';
+
+    if (strncmp(serial, sn, 8) != 0) {
+        calfrchk = 0;
+        encrypted = false;
+        memcpy(serial, sn, sizeof(serial));
+    }
+    if (packet.rs41_encrypted_)
+        encrypted = true;
+
+    const uint8_t calfr = packet.vaisala_descramble(packet.rs41_status_pos_ + 0x19);
+    if (calfr < 51) {
+        for (uint8_t i = 0; i < 16; i++)
+            calibytes[calfr * 16 + i] = packet.vaisala_descramble(packet.rs41_status_pos_ + 0x1A + i);
+        calfrchk |= 1ULL << calfr;
+    }
+}
+
+std::string RS41State::type_string() const {
+    if (calfrchk & (1ULL << 0x21)) {
+        const size_t max_len = (calfrchk & (1ULL << 0x22)) ? 10 : 8;
+        std::string subtype;
+        for (size_t i = 0; i < max_len; i++) {
+            const uint8_t c = calibytes[0x218 + i];
+            if (c < 33 || c > 126)
+                break;
+            subtype += static_cast<char>(c);
+        }
+        if (subtype.size() >= 4 && subtype.compare(0, 4, "RS41") == 0)
+            return "Vaisala " + subtype;
+    }
+    return encrypted ? "Vaisala RS41-SGM" : "Vaisala RS41";
+}
+
+bool RS41State::temperature(const uint32_t meas[3], const bool hum_sensor, float& out) const {
+    const uint64_t req = hum_sensor
+                             ? ((1ULL << 0x03) | (1ULL << 0x04) | (1ULL << 0x12) | (1ULL << 0x13))
+                             : (0xFULL << 0x03);
+    if ((calfrchk & req) != req)
+        return false;
+
+    float Rf1, Rf2, p[3], c[3];
+    memcpy(&Rf1, calibytes + 61, 4);
+    memcpy(&Rf2, calibytes + 65, 4);
+    const size_t co_ofs = hum_sensor ? 293 : 77;
+    const size_t cal_ofs = hum_sensor ? 305 : 89;
+    for (size_t i = 0; i < 3; i++) {
+        memcpy(p + i, calibytes + co_ofs + 4 * i, 4);
+        memcpy(c + i, calibytes + cal_ofs + 4 * i, 4);
+    }
+
+    const int32_t df = static_cast<int32_t>(meas[2]) - static_cast<int32_t>(meas[1]);
+    if (df == 0 || Rf2 == Rf1)
+        return false;
+    const float g = static_cast<float>(df) / (Rf2 - Rf1);
+    if (g == 0.0f)
+        return false;
+    const float Rb = (meas[1] * Rf2 - meas[2] * Rf1) / static_cast<float>(df);
+    const float Rc = meas[0] / g - Rb;
+    const float R = Rc * c[0];
+    out = (p[0] + p[1] * R + p[2] * R * R + c[1]) * (1.0f + c[2]);
+    return (out > -120.0f && out < 150.0f);
+}
+
+float RS41State::humidity(const uint32_t meas[9], const float Tc) const {
+    if (!(calfrchk & (1ULL << 0x07)) || Tc <= -120.0f || Tc >= 100.0f)
+        return 0.0f;
+
+    float calH0;
+    memcpy(&calH0, calibytes + 117, 4);
+    if (calH0 <= 0.0f)
+        return 0.0f;
+
+    const int32_t df = static_cast<int32_t>(meas[5]) - static_cast<int32_t>(meas[4]);
+    if (df == 0)
+        return 0.0f;
+
+    // Humidity sensor is heated (Th > Tc); use Th for sensor response and convert to ambient Tc.
+    float Th = Tc;
+    temperature(meas + 6, true, Th);
+
+    const float fh = static_cast<float>(static_cast<int32_t>(meas[3]) - static_cast<int32_t>(meas[4])) / static_cast<float>(df);
+    float rh = 100.0f * ((350.0f / calH0) * fh - 7.5f);
+    rh -= Th / 5.5f;
+    if (Th < -20.0f) rh *= 1.0f + (-20.0f - Th) / 100.0f;
+    if (Th < -40.0f) rh *= 1.0f + (-40.0f - Th) / 100.0f;
+
+    if (Th != Tc) {
+        const double es_exp = (17.625 * Th) / (243.04 + Th) - (17.625 * Tc) / (243.04 + Tc);
+        rh *= static_cast<float>(exp(es_exp));
+    }
+    if (rh < 0.0f) rh = 0.0f;
+    if (rh > 100.0f) rh = 100.0f;
+    return rh;
+}
+
+float RS41State::pressure(const uint32_t meas_p[3], const int16_t fx) const {
+    constexpr uint64_t req = (1ULL << 0x21) | (0x3FULL << 0x25);  // 0x21 and 0x25..0x2A
+    if ((calfrchk & req) != req || calibytes[0x21F] != 'P')
+        return 0.0f;
+    if (meas_p[1] == meas_p[2] || meas_p[1] == meas_p[0])
+        return 0.0f;
+
+    float calP[25]{};
+    for (size_t j = 0; j < 6; j++)
+        memcpy(calP + j * 4, calibytes + 606 + 4 * j, 4);
+    memcpy(calP + 24, calibytes + 630, 4);
+    for (size_t j = 0; j < 4; j++) {
+        memcpy(calP + j * 4 + 1, calibytes + 634 + 4 * j, 4);
+        memcpy(calP + j * 4 + 2, calibytes + 650 + 4 * j, 4);
+    }
+    for (size_t j = 0; j < 3; j++)
+        memcpy(calP + j * 4 + 3, calibytes + 666 + 4 * j, 4);
+
+    const double a0 = calP[24] / (static_cast<double>(static_cast<int32_t>(meas_p[0] - meas_p[1])) /
+                                  static_cast<double>(static_cast<int32_t>(meas_p[2] - meas_p[1])));
+    const double a1 = fx * 0.01;
+    double p = 0.0;
+    double a0j = 1.0;
+    for (size_t j = 0; j < 6; j++) {
+        double a1k = 1.0;
+        for (size_t k = 0; k < 4; k++) {
+            p += a0j * a1k * calP[j * 4 + k];
+            a1k *= a1;
+        }
+        a0j *= a0;
+    }
+    return (p > 0.0 && p < 1500.0) ? static_cast<float>(p) : 0.0f;
+}
 
 static void ecef_to_lla(const double_t X[3], GPS_data& result) {
     constexpr double_t a = 6378137.0;
@@ -508,13 +672,13 @@ GPS_data Packet::get_GPS_data() const {
         result.alt = reader_bi_m.read(8 * 8, 24) / 100.0;       // <|
         result.lat = reader_bi_m.read(28 * 8, 32) / 1000000.0;  // <| Inspired by https://raw.githubusercontent.com/projecthorus/radiosonde_auto_rx/master/demod/mod/m20mod.c
         result.lon = reader_bi_m.read(32 * 8, 32) / 1000000.0;  // <|
-    } else if (type_ == Type::Vaisala_RS41_SG && crc16rs41(block_gpspos)) {
+    } else if (type_ == Type::Vaisala_RS41_SG && rs41_gps_ok_) {
         uint8_t XYZ_bytes[4];
         int32_t XYZ;  // 32bit
         double_t X[3];
-        for (int32_t k = 0; k < 3; k++) {    // Get X,Y,Z ECEF position from GPS
+        for (int32_t k = 0; k < 3; k++) {    // Get X,Y,Z ECEF position from GPS (0x7B or 0x82)
             for (int32_t i = 0; i < 4; i++)  // each one is 4 bytes (32 bits)
-                XYZ_bytes[i] = vaisala_descramble(pos_GPSecefX + (4 * k) + i);
+                XYZ_bytes[i] = vaisala_descramble(rs41_gps_pos_ + 2 + (4 * k) + i);
             memcpy(&XYZ, XYZ_bytes, 4);
             X[k] = XYZ / 100.0;
         }
@@ -553,8 +717,9 @@ uint32_t Packet::battery_voltage() const {
     } else if (type_ == Type::Meteomodem_M2K2)
         return reader_bi_m.read(69 * 8, 8) * 66;  // Actually 65.8
     else if (type_ == Type::Vaisala_RS41_SG) {
-        uint32_t voltage = vaisala_descramble(pos_Voltage) * 100;  // byte 69 = voltage * 10 (check if this value needs to be multiplied)
-        return voltage;
+        if (!rs41_status_ok_)
+            return NO_VALUE;
+        return vaisala_descramble(rs41_status_pos_ + 0x0C) * 100;  // voltage x 10 (e.g. 26 = 2.6V)
     } else if (type_ == Type::Meteoradiy_MRZ) {
         // Config subframe 0x9 carries the battery as a 12-bit ADC reading; it comes round once
         // every 16 frames. Scale fitted to a reference decoder on a flight recording
@@ -573,8 +738,9 @@ uint32_t Packet::battery_voltage() const {
 
 uint32_t Packet::frame() const {
     if (type_ == Type::Vaisala_RS41_SG) {
-        uint32_t frame_number = vaisala_descramble(pos_FrameNb) | (vaisala_descramble(pos_FrameNb + 1) << 8);
-        return frame_number;
+        if (!rs41_status_pos_)
+            return 0;
+        return vaisala_descramble(rs41_status_pos_ + 2) | (vaisala_descramble(rs41_status_pos_ + 3) << 8);
     } else if (type_ == Type::Meteomodem_M20) {
         return reader_bi_m.read(0x15 * 8, 8);
     } else if (type_ == Type::Meteoradiy_MRZ) {
@@ -619,6 +785,18 @@ float Packet::get_pressure() const {
             hPa = -1.0f;
         }
         pressure = hPa;
+    } else if (type_ == Type::Vaisala_RS41_SG && rs41_meas_ok_ && !rs41_meas_short_ && state_) {
+        uint32_t meas_p[3];
+        for (size_t i = 0; i < 3; i++) {
+            const uint32_t p = rs41_meas_pos_ + 2 + 3 * (9 + i);
+            meas_p[i] = vaisala_descramble(p) |
+                        (vaisala_descramble(p + 1) << 8) |
+                        (vaisala_descramble(p + 2) << 16);
+        }
+        const int16_t fx = static_cast<int16_t>(
+            vaisala_descramble(rs41_meas_pos_ + 2 + 38) |
+            (vaisala_descramble(rs41_meas_pos_ + 2 + 39) << 8));
+        pressure = state_->rs41.pressure(meas_p, fx);
     }
     return pressure;
 }
@@ -703,90 +881,18 @@ temp_humid Packet::get_temp_humid() const {
         }
     }
 
-    if (type_ == Type::Vaisala_RS41_SG && crc16rs41(block_meas))  // Only process if packet is healthy
-    {
-        // memset(calfrchk, 0, 51); // is this necessary ? only if the sondeID changes (new sonde)
-        // original code from https://github.com/rs1729/RS/blob/master/rs41/rs41ptu.c
-        float Rf1,     // ref-resistor f1 (750 Ohm)
-            Rf2,       // ref-resistor f2 (1100 Ohm)
-            co1[3],    // { -243.911 , 0.187654 , 8.2e-06 }
-            calT1[3],  // calibration T1
-            co2[3],    // { -243.911 , 0.187654 , 8.2e-06 }
-            calT2[3],  // calibration T2-Hum
-            calH[2];   // calibration Hum
-
-        uint32_t meas[12], i;
-
-        //-------------- get_CalData
-
-        //-------------- populate calibytes (from getFrameConf)
-
-        uint8_t calfr = vaisala_descramble(pos_CalData);  // get subframe #slot
-
-        for (i = 0; i < 16; i++)                                                  // Load subrfame calibration page (16 bytes) into #slot
-            calibytes[calfr * 16 + i] = vaisala_descramble(pos_CalData + 1 + i);  // pos = pos_CalData + 1 + i ; vaisala_descramble(pos)
-
-        calfrchk[calfr] = 1;  // flag this #slot as populated
-
-        memcpy(&Rf1, calibytes + 61, 4);  // 0x03*0x10+13
-        memcpy(&Rf2, calibytes + 65, 4);  // 0x04*0x10+ 1
-
-        memcpy(co1 + 0, calibytes + 77, 4);  // 0x04*0x10+13
-        memcpy(co1 + 1, calibytes + 81, 4);  // 0x05*0x10+ 1
-        memcpy(co1 + 2, calibytes + 85, 4);  // 0x05*0x10+ 5
-
-        memcpy(calT1 + 0, calibytes + 89, 4);  // 0x05*0x10+ 9
-        memcpy(calT1 + 1, calibytes + 93, 4);  // 0x05*0x10+13
-        memcpy(calT1 + 2, calibytes + 97, 4);  // 0x06*0x10+ 1
-
-        memcpy(calH + 0, calibytes + 117, 4);  // 0x07*0x10+ 5
-        memcpy(calH + 1, calibytes + 121, 4);  // 0x07*0x10+ 9
-
-        memcpy(co2 + 0, calibytes + 293, 4);  // 0x12*0x10+ 5
-        memcpy(co2 + 1, calibytes + 297, 4);  // 0x12*0x10+ 9
-        memcpy(co2 + 2, calibytes + 301, 4);  // 0x12*0x10+13
-
-        memcpy(calT2 + 0, calibytes + 305, 4);  // 0x13*0x10+ 1
-        memcpy(calT2 + 1, calibytes + 309, 4);  // 0x13*0x10+ 5
-        memcpy(calT2 + 2, calibytes + 313, 4);  // 0x13*0x10+ 9
-        //---------------------------------------
-        for (i = 0; i < 12; i++)
-            meas[i] = vaisala_descramble(pos_temp + (3 * i)) |
-                      (vaisala_descramble(pos_temp + (3 * i) + 1) << 8) |
-                      (vaisala_descramble(pos_temp + (3 * i) + 2) << 16);
-
-        //----Check if necessary calibytes are already present for calculation
-
-        if (calfrchk[0x03] && calfrchk[0x04] && calfrchk[0x04] && calfrchk[0x05] && calfrchk[0x05] && calfrchk[0x06])  // Calibites OK for Temperature
-        {
-            //----------get_Tc------------------------
-            float* p = co1;
-            float* c = calT1;
-            float g = (float)(meas[2] - meas[1]) / (Rf2 - Rf1),                     // gain
-                Rb = (meas[1] * Rf2 - meas[2] * Rf1) / (float)(meas[2] - meas[1]),  // ofs
-                Rc = meas[0] / g - Rb,
-                  R = Rc * c[0],
-                  T = (p[0] + p[1] * R + p[2] * R * R + c[1]) * (1.0 + c[2]);
-            result.temp = T;
+    if (type_ == Type::Vaisala_RS41_SG && rs41_meas_ok_ && state_) {
+        uint32_t meas[9];
+        for (size_t i = 0; i < 9; i++) {
+            const uint32_t p = rs41_meas_pos_ + 2 + (3 * i);
+            meas[i] = vaisala_descramble(p) |
+                      (vaisala_descramble(p + 1) << 8) |
+                      (vaisala_descramble(p + 2) << 16);
         }
-
-        if (calfrchk[0x07]) {
-            //----------get_RH------------------------
-            float a0 = 7.5;              // empirical
-            float a1 = 350.0 / calH[0];  // empirical
-            float fh = (meas[3] - meas[4]) / (float)(meas[5] - meas[4]);
-            float rh = 100.0 * (a1 * fh - a0);
-            float T0 = 0.0, T1 = -25.0;    // T/C
-            rh += T0 - result.temp / 5.5;  // empir. temperature compensation
-            if (result.temp < T1)
-                rh *= 1.0 + (T1 - result.temp) / 90.0;  // empir. temperature compensation
-            if (rh < 0.0)
-                rh = 0.0;
-            if (rh > 100.0)
-                rh = 100.0;
-            if (result.temp < -273.0)
-                rh = -1.0;
-            result.humid = rh;
+        float Tc = 0.0f;
+        if (state_->rs41.temperature(meas, false, Tc)) {
+            result.temp = Tc;
+            result.humid = state_->rs41.humidity(meas, Tc);
         }
     }
 
@@ -889,7 +995,9 @@ std::string Packet::type_string() const {
         case Type::Meteomodem_M2K2:
             return "Meteomodem M2K2";
         case Type::Vaisala_RS41_SG:
-            return "Vaisala RS41-SG";
+            if (state_)
+                return state_->rs41.type_string();
+            return rs41_encrypted_ ? "Vaisala RS41-SGM" : "Vaisala RS41";
         case Type::Meteoradiy_MRZ:
             return "Meteo-Radiy MRZ";
         case Type::Meisei_iMS100:
@@ -915,15 +1023,14 @@ std::string Packet::serial_number() const {
                to_string_dec_uint(reader_bi_m.read(93 * 8 + 24, 3), 1) +
                to_string_dec_uint(reader_bi_m.read(93 * 8 + 27, 13), 4, '0');
     } else if (type_ == Type::Vaisala_RS41_SG) {
-        std::string serial_id = "";
-        uint8_t achar;
-        for (uint8_t i = 0; i < 8; i++) {  // euquiq: Serial ID is 8 bytes long, each byte a char
-            achar = vaisala_descramble(pos_SondeID + i);
-            if (achar < 32 || achar > 126) {
-                serial_id += "?";  // Maybe there are ids with less than 8 bytes and this is not OK.
-            } else {
-                serial_id += (char)achar;
-            }
+        if (!rs41_status_ok_ && state_ && state_->rs41.serial[0])
+            return state_->rs41.serial;
+        if (!rs41_status_pos_)
+            return "?";
+        std::string serial_id;
+        for (uint8_t i = 0; i < 8; i++) {
+            const uint8_t achar = vaisala_descramble(rs41_status_pos_ + 4 + i);
+            serial_id += (achar >= 32 && achar <= 126) ? static_cast<char>(achar) : '?';
         }
         return serial_id;
     } else if (type_ == Type::Meteomodem_M20) {
@@ -954,15 +1061,13 @@ uint32_t Packet::serial_part(const size_t part) const {
 }
 
 FormattedSymbols Packet::symbols_formatted() const {
-    if (type_ == Type::Vaisala_RS41_SG) {     // Euquiq: now we distinguish different types
-        uint32_t bytes = packet_.size() / 8;  // Need the byte amount, which if full, it SHOULD be 320 size() should return 2560
-        std::string hex_data;
-        std::string hex_error;
-        hex_data.reserve(bytes * 2);  // 2 hexa chars per byte
-        hex_error.reserve(1);
-        for (uint32_t i = 0; i < bytes; i++)  // log will show the packet starting on the last 4 bytes from signature 93DF1A60
+    if (type_ == Type::Vaisala_RS41_SG) {
+        const uint32_t frame_end = RS41_HDR_LEN + packet_.size() / 8;
+        std::string hex_data{"8635F44093DF1A60"};  // 8-byte descrambled RS41 header
+        hex_data.reserve(frame_end * 2);
+        for (uint32_t i = RS41_HDR_LEN; i < frame_end; i++)
             hex_data += to_string_hex(vaisala_descramble(i), 2);
-        return {hex_data, hex_error};
+        return {hex_data, {}};
     } else if (type_ == Type::Meteoradiy_MRZ) {
         // MRZ is plain Manchester, which the biphase-mark view below turns into all-ones:
         // log the frame bytes instead, AA BF 35 ... up to and including the CRC.
@@ -1072,28 +1177,27 @@ bool Packet::mrz_latlon() const {
 //  2 bytes CRC16 over the data.
 bool Packet::crc_ok_RS41() const  // check CRC for the data blocks we need
 {
-    if (!crc16rs41(block_status)) return false;
-    if (!crc16rs41(block_gpspos)) return false;
-    if (!crc16rs41(block_meas)) return false;
-    return true;
+    if (!rs41_status_ok_) return false;
+    if (rs41_encrypted_) return true;  // RS41-SGM encrypted: status block is plaintext, rest is 0x80 ciphertext
+    return rs41_meas_ok_ && rs41_gps_ok_;
 }
 
-// Checks CRC16 on a RS41 field:
+// Checks CRC16 on an RS41 field at canonical frame byte offset field_start:
 bool Packet::crc16rs41(uint32_t field_start) const {
-    int crc16poly = 0x1021;
-    int rem = 0xFFFF, b, j;
-    int xbyte;
-    uint32_t pos = field_start + 1;
-    uint8_t length = vaisala_descramble(pos);
+    const uint32_t frame_end = RS41_HDR_LEN + packet_.size() / 8;
+    if (field_start < RS41_HDR_LEN || field_start + 4 > frame_end)
+        return false;
 
-    if (pos + length + 2 > packet_.size() / 8)
+    const uint8_t length = vaisala_descramble(field_start + 1);
+    if (field_start + 4 + length > frame_end)
         return false;  // Out of packet!
 
-    for (b = 0; b < length; b++) {
-        pos++;
-        xbyte = vaisala_descramble(pos);
-        rem = rem ^ (xbyte << 8);
-        for (j = 0; j < 8; j++) {
+    int crc16poly = 0x1021;
+    int rem = 0xFFFF;
+    for (uint32_t b = 0; b < length; b++) {
+        const int xbyte = vaisala_descramble(field_start + 2 + b);
+        rem ^= (xbyte << 8);
+        for (int j = 0; j < 8; j++) {
             if (rem & 0x8000) {
                 rem = (rem << 1) ^ crc16poly;
             } else {
@@ -1102,11 +1206,9 @@ bool Packet::crc16rs41(uint32_t field_start) const {
             rem &= 0xFFFF;
         }
     }
-    // Check calculated CRC against packet's one
-    int crcok = vaisala_descramble(field_start + 2 + length) | (vaisala_descramble(field_start + 2 + length + 1) << 8);
-    if (crcok != rem)
-        return false;
-    return true;
+    const int crcok = vaisala_descramble(field_start + 2 + length) |
+                      (vaisala_descramble(field_start + 2 + length + 1) << 8);
+    return crcok == rem;
 }
 
 bool Packet::crc_ok_M10() const {
