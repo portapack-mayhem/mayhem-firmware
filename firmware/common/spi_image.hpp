@@ -146,6 +146,8 @@ constexpr image_tag_t image_tag_subghz_chat{'P', 'C', 'H', 'T'};
 constexpr image_tag_t image_tag_gsm_rx{'P', 'G', 'S', 'M'};
 constexpr image_tag_t image_tag_lte_rx{'P', 'L', 'T', 'E'};
 constexpr image_tag_t image_tag_iridium_rx{'P', 'I', 'R', 'A'};
+constexpr image_tag_t image_tag_nr_rx{'P', 'N', 'R', '5'};
+constexpr image_tag_t image_tag_umts_rx{'P', 'U', 'M', 'T'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
 

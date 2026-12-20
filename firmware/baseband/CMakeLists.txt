@@ -996,8 +996,23 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PIRA iridium_rx)
 
-set(MODE_FLAGS "-O3")
+### 5G NR RX
 
+set(MODE_CPPSRC
+	proc_nr_rx.cpp
+	nr_dsp.cpp
+)
+DeclareTargets(PNR5 nr_rx)
+
+### 3G UMTS RX
+
+set(MODE_CPPSRC
+	proc_umts_rx.cpp
+	umts_dsp.cpp
+)
+DeclareTargets(PUMT umts_rx)
+
+set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp
