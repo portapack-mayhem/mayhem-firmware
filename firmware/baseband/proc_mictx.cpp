@@ -127,8 +127,10 @@ void MicTXProcessor::on_message(const Message* const msg) {
             if (fm_enabled) {
                 dsp::modulate::FM* fm = new dsp::modulate::FM();
 
-                // Config fm_delta private var inside DSP modulate.cpp
-                fm->set_fm_delta(config_message.deviation_hz * (0xFFFFFFUL / baseband_fs));
+                // Peak frequency deviation (±Hz) at a post-gain modulation magnitude of 128.
+                // 2^25 = 2^32 / 128.
+                fm->set_fm_delta(config_message.deviation_hz *
+                                 (static_cast<float>(0x2000000ULL) / baseband_fs));
 
                 // Config properly the private tone_gen function parameters inside DSP modulate.cpp
                 fm->set_tone_gen_configure(config_message.tone_key_delta, config_message.tone_key_mix_weight);
