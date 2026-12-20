@@ -168,6 +168,8 @@ mbt_use_existing_toolchain_env() {
     export PATH="$repo_toolchain_bin:$PATH"
 }
 
+MBT_ALL_DEVICES=(hackrf-one hackrf-pro portarf)
+
 mbt_normalize_device() {
     local raw
     raw="$(printf "%s" "$1" | tr '[:upper:]' '[:lower:]')"
@@ -182,6 +184,9 @@ mbt_normalize_device() {
     3|portarf|porta-rf|porta_rf)
         printf "portarf"
         ;;
+    4|all)
+        printf "all"
+        ;;
     *)
         return 1
         ;;
@@ -189,7 +194,8 @@ mbt_normalize_device() {
 }
 
 mbt_prompt_device() {
-    local choice normalized
+    local allow_all="${1:-1}"
+    local choice normalized max_choice=3
 
     cat >&2 <<'EOF'
 Select device type:
@@ -197,15 +203,19 @@ Select device type:
   2) HackRF Pro (PRALINE)
   3) PortaRF
 EOF
+    if [[ "$allow_all" -eq 1 ]]; then
+        printf "  4) All devices\n" >&2
+        max_choice=4
+    fi
 
     while true; do
-        printf "Device [1-3]: " >&2
+        printf "Device [1-%d]: " "$max_choice" >&2
         if ! IFS= read -r choice; then
             return 1
         fi
 
         normalized="$(mbt_normalize_device "$choice" 2>/dev/null || true)"
-        if [[ -n "$normalized" ]]; then
+        if [[ -n "$normalized" ]] && [[ "$allow_all" -eq 1 || "$normalized" != "all" ]]; then
             printf "%s" "$normalized"
             return 0
         fi
@@ -226,7 +236,8 @@ Usage:
   ./mbt benchmark [options]      Benchmark clean-build time across generators and ccache modes
 
 Build options:
-  -d, --device <name>            Device: hackrf-one | hackrf-pro | portarf
+  -d, --device <name>            Device: hackrf-one | hackrf-pro | portarf | all
+                                 ('all' builds every device and collects renamed .ppfw.tar files in <build-dir>-all)
   --ccache / --no-ccache         Toggle USE_CCACHE (default: on)
   --with-deps / --no-deps        Install Linux dependencies before build
   --with-submodule-sync          Update git submodules before build (default)
@@ -262,6 +273,7 @@ Examples:
   ./mbt build --device hackrf-one
   ./mbt build --device hackrf-pro --no-submodule-sync
   ./mbt build --device portarf --no-toolchain --no-deps
+  ./mbt build --device all
   ./mbt build --device hackrf-one --cmake-arg=-DVERSION_STRING=my-build
   ./mbt benchmark --device hackrf-one --no-deps --no-submodule-sync
   ./mbt benchmark --device hackrf-one --bench-generators ninja --bench-ccache off,cold,warm
@@ -548,6 +560,37 @@ mbt_build() {
     mbt_verbose_log "The full tar.gz package (for MayhemHub and the Flash Utility OTA app), including external apps and the firmware file, is located at $build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
     mbt_verbose_log "If you have the dev's SD card switcher hardware, the fast flash script is at $build_dir/flash.py"
     # have to hard code the name here cuz it's too expensive to read cmake for just a file name.
+}
+
+mbt_build_all() {
+    local build_dir="${1%/}"
+    local generator="$2"
+    local use_ccache="$3"
+    local jobs="$4"
+    local target="$5"
+    local cmake_extra_name="$6"
+    local build_extra_name="$7"
+    local out_dir="${build_dir}-all"
+    local dev src_tar dst_tar
+
+    mkdir -p "$out_dir"
+
+    for dev in "${MBT_ALL_DEVICES[@]}"; do
+        mbt_log "building device: $dev"
+        mbt_build "$build_dir" "$generator" "$use_ccache" "$dev" "$jobs" "$target" 0 \
+            "$cmake_extra_name" "$build_extra_name"
+
+        src_tar="$build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
+        dst_tar="$out_dir/portapack-mayhem_${dev}_OCI.ppfw.tar"
+        if [[ -f "$src_tar" ]]; then
+            cp "$src_tar" "$dst_tar"
+            mbt_log "saved $dst_tar"
+        elif [[ -z "$target" ]]; then
+            mbt_die "expected firmware package not found: $src_tar"
+        fi
+    done
+
+    mbt_log "all device builds complete. Firmware packages are in $out_dir."
 }
 
 # Compute elapsed wall-clock seconds (with 2 decimals) between two `date +%s.%N` stamps.
@@ -1158,7 +1201,9 @@ main() {
     fi
 
     if [[ -n "$device" ]]; then
-        device="$(mbt_normalize_device "$device" 2>/dev/null || true)"
+        local raw_device="$device"
+        device="$(mbt_normalize_device "$raw_device" 2>/dev/null || true)"
+        [[ -n "$device" ]] || mbt_die "unsupported device: $raw_device (use hackrf-one, hackrf-pro, portarf, or all)"
     fi
 
     if [[ -z "$device" ]]; then
@@ -1168,7 +1213,9 @@ main() {
         if [[ ! -t 0 ]]; then
             mbt_die "missing --device and no interactive terminal available"
         fi
-        device="$(mbt_prompt_device)" || mbt_die "failed to read device selection"
+        local allow_all=1
+        [[ "$command" == "benchmark" ]] && allow_all=0
+        device="$(mbt_prompt_device "$allow_all")" || mbt_die "failed to read device selection"
     fi
 
     if [[ "$quickstart" -eq 1 ]]; then
@@ -1176,13 +1223,21 @@ main() {
     fi
 
     if [[ "$command" == "benchmark" ]]; then
+        if [[ "$device" == "all" ]]; then
+            mbt_die "benchmark does not support --device all; choose a single device."
+        fi
         mbt_benchmark "$build_dir" "$device" "$jobs" "$target" \
             "$benchmark_generators" "$benchmark_ccache" "$benchmark_tbw" cmake_extra_args
         exit $?
     fi
 
-    mbt_build "$build_dir" "$generator" "$use_ccache" "$device" "$jobs" "$target" "$clean_build" \
-        cmake_extra_args[@] build_extra_args[@]
+    if [[ "$device" == "all" ]]; then
+        mbt_build_all "$build_dir" "$generator" "$use_ccache" "$jobs" "$target" \
+            cmake_extra_args build_extra_args
+    else
+        mbt_build "$build_dir" "$generator" "$use_ccache" "$device" "$jobs" "$target" "$clean_build" \
+            cmake_extra_args build_extra_args
+    fi
 }
 
 main "$@"
