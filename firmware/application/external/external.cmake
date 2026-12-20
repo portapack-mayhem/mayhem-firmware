@@ -476,6 +476,10 @@ set(EXTCPPSRC
 	external/lte_rx/main.cpp
 	external/lte_rx/ui_lte_rx.cpp
 
+	#iridium_rx
+	external/iridium_rx/main.cpp
+	external/iridium_rx/ui_iridium_rx.cpp
+
 	#nr_rx
 	external/nr_rx/main.cpp
 	external/nr_rx/ui_nr_rx.cpp
@@ -597,6 +601,7 @@ set(EXTAPPLIST
 	dab_rx
 	gsm_rx
 	lte_rx
+	iridium_rx
 	nr_rx
 	umts_rx
 )
@@ -627,6 +632,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/gsm_rx/ui_gsm_rx.cpp
 		external/lte_rx/main.cpp
 		external/lte_rx/ui_lte_rx.cpp
+		external/iridium_rx/main.cpp
+		external/iridium_rx/ui_iridium_rx.cpp
 		external/nr_rx/main.cpp
 		external/nr_rx/ui_nr_rx.cpp
 		external/umts_rx/main.cpp
