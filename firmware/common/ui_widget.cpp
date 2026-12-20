@@ -2357,7 +2357,7 @@ void NumberField::getWidgetName(std::string& result) {
     result = "NumberField";
 }
 
-void NumberField::set_value(int32_t new_value, bool trigger_change) {
+void NumberField::set_value(int32_t new_value, bool trigger_change, bool snap_to_step) {
     const int32_t lo = range.first;
     const int32_t hi = range.second;
 
@@ -2373,7 +2373,9 @@ void NumberField::set_value(int32_t new_value, bool trigger_change) {
         return (r < 0) ? (r + m) : r;
     };
 
-    if (can_loop) {
+    if (!snap_to_step) {
+        new_value = clip(new_value, lo, hi);
+    } else if (can_loop) {
         // number of discrete positions
         const int64_t count = (int64_t)(hi - lo) / step + 1;
 

@@ -151,11 +151,10 @@ void GeoPos::hide_altandspeed() {
 }
 
 void GeoPos::set_altitude(int32_t altitude) {
-    field_altitude.set_step(1);
-    field_altitude.set_value(altitude);
+    field_altitude.set_value(altitude, true, false);
 }
 void GeoPos::set_speed(int32_t speed) {
-    field_speed.set_value(speed);
+    field_speed.set_value(speed, true, false);
 }
 
 void GeoPos::set_lat(float lat) {
