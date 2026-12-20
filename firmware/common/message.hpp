@@ -214,6 +214,7 @@ class Message {
         UmtsRxConfigure = 150,
         UmtsCell = 151,
         UmtsTelemetry = 152,
+        SatelliteTxConfigure = 153,
         MAX
     };
 
@@ -2125,6 +2126,46 @@ class StreamTXConfigurationMessage : public Message {
 
     uint32_t deviation = 60000;  // used in 2fsk
     uint8_t mode = 0;            // am = 0, 2fsk = 1
+};
+
+/* Satellite TX: start (or stop) the proc_satellite_tx baseband (M4).
+ * The bit stream is in shared_memory.bb_data, MSB first.
+ * stream_length_bits = 0 stops the transmission. */
+class SatelliteTxConfigureMessage : public Message {
+   public:
+    enum class Mod : uint8_t {
+        FSK = 0,    // rectangular 2-FSK; MSK when deviation = baud / 4
+        BPSK,       // half-cosine amplitude transitions
+        GFSK_BT05,  // Gaussian, BT 0.5; GMSK when deviation = baud / 4
+        GFSK_BT03,  // Gaussian, BT 0.3
+        AFSK,       // Bell 202 on FM: 1 = 1200 Hz, 0 = 2200 Hz
+        QPSK,       // bit pairs: first on I, second on Q
+        OQPSK,      // as QPSK, Q half a symbol late
+        CW,         // carrier on/off (Morse)
+        COUNT
+    };
+
+    constexpr SatelliteTxConfigureMessage(
+        uint32_t baud,
+        uint32_t deviation_hz,
+        uint8_t mod,
+        uint32_t stream_length_bits,
+        uint32_t progress_notice,
+        uint16_t repeat = 1)
+        : Message{ID::SatelliteTxConfigure},
+          baud{baud},
+          deviation_hz{deviation_hz},
+          mod{mod},
+          stream_length_bits{stream_length_bits},
+          progress_notice{progress_notice},
+          repeat{repeat} {}
+
+    uint32_t baud;          // bit rate
+    uint32_t deviation_hz;  // FSK family and AFSK (FM deviation)
+    uint8_t mod;            // Mod
+    uint32_t stream_length_bits;
+    uint32_t progress_notice;  // TXProgress every N bits, 0 = off
+    uint16_t repeat;           // play the buffer this many times back to back
 };
 
 class RTTYDataMessage : public Message {

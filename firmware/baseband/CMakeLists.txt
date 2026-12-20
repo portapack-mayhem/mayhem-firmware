@@ -639,6 +639,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PEPT epirb_tx)
 
+### Satellite TX
+
+set(MODE_CPPSRC
+	proc_satellite_tx.cpp
+)
+DeclareTargets(PSAT satellite_tx)
+
 
 ### P25 TX
 

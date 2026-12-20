@@ -128,6 +128,7 @@ MEMORY
     ram_external_app_iridium_rx            (rwx) : org = 0xAE170000, len = 32k
     ram_external_app_nr_rx                 (rwx) : org = 0xAE180000, len = 32k
     ram_external_app_umts_rx               (rwx) : org = 0xAE190000, len = 32k
+    ram_external_app_satellite_tx          (rwx) : org = 0xAE1A0000, len = 32k
 }
 
 SECTIONS
@@ -761,4 +762,10 @@ SECTIONS
         KEEP(*(.external_app.app_umts_rx.application_information));
         */external/umts_rx/*(*ui*external_app*umts_rx*);
     } > ram_external_app_umts_rx
+
+    .external_app_satellite_tx : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_satellite_tx.application_information));
+        */external/satellite_tx/*(*ui*external_app*satellite_tx*);
+    } > ram_external_app_satellite_tx
 }
