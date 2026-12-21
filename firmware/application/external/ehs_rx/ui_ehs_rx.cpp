@@ -135,6 +135,7 @@ EhsDetailView::EhsDetailView(NavigationView& nav)
         &text_wx1,
         &text_wx2,
         &text_wx3,
+        &text_acas,
         &button_log,
         &button_back,
     });
@@ -190,6 +191,7 @@ void EhsDetailView::refresh_fields() {
     if (entry_.bds_mask & kBdsFlag50) p = put_str(p, " 50");
     if (entry_.bds_mask & kBdsFlag60) p = put_str(p, " 60");
     if (entry_.bds_mask & kBdsFlag44) p = put_str(p, " 44");
+    if (entry_.bds_mask & kBdsFlagAcas) p = put_str(p, " ACAS");
     if (entry_.bds_mask & kBdsFlagTc29) p = put_str(p, " T29");
     if (entry_.bds_mask == 0u) p = put_str(p, " --");
     p = put_str(p, " H:");
@@ -236,6 +238,7 @@ void EhsDetailView::refresh_fields() {
         if (entry_.ap_modes & kApModeLnav) p = put_str(p, " LN");
         if (entry_.ap_modes & kApModeAltHold) p = put_str(p, " ALT");
         if (entry_.ap_modes & kApModeApp) p = put_str(p, " APP");
+        if (entry_.ap_modes & kApModeTcas) p = put_str(p, " TCAS");
         if (entry_.ap_modes == 0u) p = put_str(p, " OFF");
     } else {
         p = put_str(p, " ---");
@@ -355,6 +358,65 @@ void EhsDetailView::refresh_fields() {
         put_uint(p, entry_.hits);
     }
     set_text_cstr(text_wx3, buf);
+
+    if (entry_.acas_ra_active()) {
+        text_acas.set_style(Theme::getInstance()->fg_red);
+        p = put_str(buf, "RA:");
+        const uint16_t ara = entry_.acas_ara;
+        if (ara & 0x2000u) {
+            if (ara & 0x0080u) {
+                p = put_str(p, (ara & 0x0800u) ? "DESC" : "CLMB");
+            } else {
+                p = put_str(p, (ara & 0x0800u) ? "!CLM" : "!DSC");
+            }
+            if (ara & 0x0400u) p = put_str(p, "+");
+            if (ara & 0x0200u) p = put_str(p, " REV");
+            if (ara & 0x0100u) p = put_str(p, " X");
+        } else if (ara != 0u) {
+            p = put_str(p, "MULTI");
+        } else {
+            p = put_str(p, "ACT");
+        }
+        if (entry_.acas_rac & 0x08u) p = put_str(p, " !BLW");
+        if (entry_.acas_rac & 0x04u) p = put_str(p, " !ABV");
+        if (entry_.acas_tti == 1u && entry_.acas_threat_icao != 0u) {
+            p = put_str(p, " T:");
+            put_hex24(p, entry_.acas_threat_icao);
+        } else if (entry_.acas_tti == 2u) {
+            p = put_str(p, " R:");
+            p = put_fixed1(p, entry_.acas_threat_rng_x10);
+            p = put_str(p, " B:");
+            put_uint(p, entry_.acas_threat_brg);
+        }
+    } else if (entry_.acas_ra_seen && entry_.acas_rat) {
+        text_acas.set_style(Theme::getInstance()->fg_yellow);
+        p = put_str(buf, "ACAS RA: CLEAR");
+        if (entry_.acas_tti == 1u && entry_.acas_threat_icao != 0u) {
+            p = put_str(p, " T:");
+            put_hex24(p, entry_.acas_threat_icao);
+        }
+    } else if (entry_.acas_sl_valid) {
+        text_acas.set_style(Theme::getInstance()->fg_cyan);
+        p = put_str(buf, "ACAS SL:");
+        p = put_uint(p, entry_.acas_sl);
+        p = put_str(p, " ");
+        if (entry_.acas_sl == 0u || entry_.acas_ri == 0u) {
+            put_str(p, "STBY");
+        } else if (entry_.acas_ri == 2u) {
+            put_str(p, "TA-ONLY");
+        } else if (entry_.acas_ri == 3u) {
+            put_str(p, "V-RA");
+        } else if (entry_.acas_ri == 4u) {
+            put_str(p, "VH-RA");
+        } else {
+            p = put_str(p, "RI:");
+            put_uint(p, entry_.acas_ri);
+        }
+    } else {
+        text_acas.set_style(Theme::getInstance()->fg_medium);
+        put_str(buf, (entry_.ap_modes & kApModeTcas) ? "ACAS: TCAS OP" : "ACAS: ---");
+    }
+    set_text_cstr(text_acas, buf);
 }
 
 EhsWxProfileView::EhsWxProfileView(NavigationView& nav)
@@ -625,7 +687,7 @@ void EhsRxView::on_frame(const ADSBFrameMessage* msg) {
         if (icao == 0u || icao == 0xFFFFFFu) {
             return;
         }
-    } else if (df == 20u || df == 21u) {
+    } else if (df == 20u || df == 21u || df == 0u || df == 16u) {
         if (crc == 0u || crc == 0xFFFFFFu) {
             return;
         }
@@ -656,11 +718,13 @@ void EhsRxView::on_frame(const ADSBFrameMessage* msg) {
     if (df == 17u || df == 18u) {
         const uint8_t tc = static_cast<uint8_t>(raw[4] >> 3);
         const bool ok = decode_adsb_frame(raw, ac, mv);
-        if (ok && tc == 29u) {
+        if (ok && (tc == 29u || tc == 28u)) {
             got_ehs = true;
         }
     } else if (df == 20u || df == 21u) {
         got_ehs = decode_commb_frame(raw, df, ac, mv);
+    } else if (df == 0u || df == 16u) {
+        got_ehs = decode_acas_frame(raw, df, ac);
     }
 
     if (got_ehs) {
@@ -711,17 +775,28 @@ void EhsRxView::update_stats_text() {
     }
     uint16_t ehs_ac = 0u;
     uint16_t wx_ac = 0u;
+    uint16_t ra_ac = 0u;
     for (const auto& ac : entries_) {
         if (ac.ehs_hits > 0u) ++ehs_ac;
         if (ac.oat_valid || ac.wind_valid) ++wx_ac;
+        if (ac.acas_ra_active()) ++ra_ac;
     }
     char buf[32];
     char* p = put_str(buf, "AC:");
     p = put_uint(p, static_cast<uint32_t>(entries_.size()));
-    p = put_str(p, " EHS:");
-    p = put_uint(p, ehs_ac);
-    p = put_str(p, " WX:");
-    put_uint(p, wx_ac);
+    if (ra_ac > 0u) {
+        p = put_str(p, " RA:");
+        p = put_uint(p, ra_ac);
+        p = put_str(p, " WX:");
+        put_uint(p, wx_ac);
+        text_stats.set_style(Theme::getInstance()->fg_red);
+    } else {
+        p = put_str(p, " EHS:");
+        p = put_uint(p, ehs_ac);
+        p = put_str(p, " WX:");
+        put_uint(p, wx_ac);
+        text_stats.set_style(Theme::getInstance()->fg_cyan);
+    }
     if (std::strcmp(buf, last_stats_buf_) != 0) {
         std::strcpy(last_stats_buf_, buf);
         set_text_cstr(text_stats, buf);
@@ -735,8 +810,8 @@ void EhsRxView::sort_entries() {
         sortEntriesBy(entries_, [](const EhsAircraft& e) { return e.age_sec; }, true);
     } else {
         entries_.sort([](const EhsAircraft& a, const EhsAircraft& b) {
-            const uint8_t ra = (a.oat_valid || a.wind_valid) ? 2u : (a.ehs_hits > 0u ? 1u : 0u);
-            const uint8_t rb = (b.oat_valid || b.wind_valid) ? 2u : (b.ehs_hits > 0u ? 1u : 0u);
+            const uint8_t ra = a.acas_ra_active() ? 3u : ((a.oat_valid || a.wind_valid) ? 2u : (a.ehs_hits > 0u ? 1u : 0u));
+            const uint8_t rb = b.acas_ra_active() ? 3u : ((b.oat_valid || b.wind_valid) ? 2u : (b.ehs_hits > 0u ? 1u : 0u));
             if (ra != rb) return ra > rb;
             return a.age_sec < b.age_sec;
         });
@@ -765,12 +840,12 @@ void EhsRxView::log_aircraft_csv(const EhsAircraft& ac) {
 
     if (write_header) {
         static constexpr char kHdr[] =
-            "timestamp,icao,callsign,alt_ft,mcp_ft,qnh_hpa,gs_kt,tas_kt,ias_kt,mach,hdg,trk,roll,vr_fpm,oat_c,wind_dir,wind_kt,src\r\n";
+            "timestamp,icao,callsign,alt_ft,mcp_ft,qnh_hpa,gs_kt,tas_kt,ias_kt,mach,hdg,trk,roll,vr_fpm,oat_c,wind_dir,wind_kt,src,acas_sl,acas_ara,acas_thr\r\n";
         f.write(kHdr, sizeof(kHdr) - 1u);
     }
 
     const auto dt = rtc_time::now();
-    char row[168];
+    char row[192];
     char* p = row;
     p = put_uint(p, dt.year(), 4u, '0');
     *p++ = '-';
@@ -821,6 +896,12 @@ void EhsRxView::log_aircraft_csv(const EhsAircraft& ac) {
     if (ac.wind_valid) p = put_uint(p, ac.wind_spd_kt);
     *p++ = ',';
     p = put_str(p, (ac.oat_src == kWxSrcBds44 || ac.wind_src == kWxSrcBds44) ? "B44" : ((ac.oat_valid || ac.wind_valid) ? "EHS" : ""));
+    *p++ = ',';
+    if (ac.acas_sl_valid) p = put_uint(p, ac.acas_sl);
+    *p++ = ',';
+    if (ac.acas_ra_seen) p = put_uint(p, ac.acas_ara);
+    *p++ = ',';
+    if (ac.acas_ra_seen && ac.acas_tti == 1u && ac.acas_threat_icao != 0u) p = put_hex24(p, ac.acas_threat_icao);
     *p++ = '\r';
     *p++ = '\n';
 
@@ -956,7 +1037,9 @@ void RecentEntriesTable<ui::external_app::ehs_rx::EhsEntries>::draw(
     line[30] = '\0';
 
     Color fg = style.foreground;
-    if (entry.age_sec > 30u) {
+    if (entry.acas_ra_active()) {
+        fg = Theme::getInstance()->fg_red->foreground;
+    } else if (entry.age_sec > 30u) {
         fg = Theme::getInstance()->fg_medium->foreground;
     } else if (entry.oat_valid || entry.wind_valid) {
         fg = Theme::getInstance()->fg_green->foreground;

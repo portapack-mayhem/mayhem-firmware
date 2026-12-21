@@ -430,7 +430,60 @@ void apply_bds60(const Bds60Data& d, EhsAircraft& ac) {
     ac.bds_mask |= kBdsFlag60;
 }
 
-}  // namespace
+bool parse_acas_ra_payload(const uint8_t* mb, EhsAircraft& ac) {
+    const uint32_t ara = get_bits(mb, 9u, 22u);
+    const uint32_t rac = get_bits(mb, 23u, 26u);
+    const uint32_t rat = get_bits(mb, 27u, 27u);
+    const uint32_t mte = get_bits(mb, 28u, 28u);
+    const uint32_t tti = get_bits(mb, 29u, 30u);
+    const uint32_t tid = get_bits(mb, 31u, 56u);
+
+    if (tti == 3u) {
+        return false;
+    }
+    if (tti == 0u && tid != 0u) {
+        return false;
+    }
+    if (tti == 1u) {
+        if ((tid & 0x03u) != 0u) {
+            return false;
+        }
+        const uint32_t t_icao = tid >> 2;
+        if (t_icao == 0u || t_icao == 0xFFFFFFu) {
+            return false;
+        }
+    }
+    if (ara == 0u && rac == 0u && rat == 0u && mte == 0u) {
+        return false;
+    }
+
+    ac.acas_ara = static_cast<uint16_t>(ara);
+    ac.acas_rac = static_cast<uint8_t>(rac);
+    ac.acas_rat = (rat != 0u);
+    ac.acas_mte = (mte != 0u);
+    ac.acas_tti = static_cast<uint8_t>(tti);
+    ac.acas_threat_icao = 0u;
+    ac.acas_threat_rng_x10 = 0u;
+    ac.acas_threat_brg = 0u;
+    if (tti == 1u) {
+        ac.acas_threat_icao = tid >> 2;
+    } else if (tti == 2u) {
+        const uint32_t rng = get_bits(mb, 44u, 50u);
+        const uint32_t brg = get_bits(mb, 51u, 56u);
+        if (rng > 0u) {
+            ac.acas_threat_rng_x10 = static_cast<uint8_t>(rng - 1u);
+        }
+        if (brg > 0u) {
+            ac.acas_threat_brg = static_cast<uint16_t>(((brg - 1u) * 6u) % 360u);
+        }
+    }
+    ac.acas_ra_seen = true;
+    ac.bds_mask |= kBdsFlagAcas;
+    if (ac.ehs_hits < 65535u) ++ac.ehs_hits;
+    return true;
+}
+
+}
 
 int32_t sin_deg_q14(int32_t deg_x10) {
     int32_t a = deg_x10 % 3600;
@@ -621,6 +674,14 @@ bool decode_adsb_frame(const uint8_t* raw, EhsAircraft& ac, int8_t mag_var_deg) 
         return false;
     }
 
+    if (tc == 28u) {
+        const uint8_t sub = static_cast<uint8_t>(me[0] & 0x07u);
+        if (sub == 2u) {
+            return parse_acas_ra_payload(me, ac);
+        }
+        return false;
+    }
+
     if (tc == 29u) {
         const uint8_t sub = static_cast<uint8_t>(get_bits(me, 6u, 7u));
         if (sub != 1u) {
@@ -712,6 +773,12 @@ bool decode_commb_frame(const uint8_t* raw, uint8_t df, EhsAircraft& ac, int8_t 
             std::memcpy(ac.callsign, cs, 9u);
             ac.bds_mask |= kBdsFlag20;
             if (ac.ehs_hits < 65535u) ++ac.ehs_hits;
+            return true;
+        }
+    }
+
+    if (mb[0] == 0x30u) {
+        if (parse_acas_ra_payload(mb, ac)) {
             return true;
         }
     }
@@ -828,6 +895,31 @@ bool decode_commb_frame(const uint8_t* raw, uint8_t df, EhsAircraft& ac, int8_t 
         return true;
     }
 
+    return false;
+}
+
+bool decode_acas_frame(const uint8_t* raw, uint8_t df, EhsAircraft& ac) {
+    if ((raw[1] & 0x18u) != 0u || (raw[2] & 0x60u) != 0u) {
+        return false;
+    }
+    if (df == 16u && (raw[0] & 0x03u) != 0u) {
+        return false;
+    }
+
+    int32_t alt = 0;
+    if (decode_ac13_altitude(raw, alt)) {
+        ac.alt_ft = alt;
+        ac.alt_valid = true;
+    }
+
+    ac.acas_sl = static_cast<uint8_t>((raw[1] >> 5) & 0x07u);
+    ac.acas_ri = static_cast<uint8_t>(((raw[1] & 0x07u) << 1) | ((raw[2] >> 7) & 0x01u));
+    ac.acas_sl_valid = true;
+    ac.bds_mask |= kBdsFlagAcas;
+
+    if (df == 16u && raw[4] == 0x30u) {
+        return parse_acas_ra_payload(raw + 4u, ac);
+    }
     return false;
 }
 

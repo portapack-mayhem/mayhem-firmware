@@ -14,6 +14,7 @@ constexpr uint8_t kBdsFlag50 = 0x08u;
 constexpr uint8_t kBdsFlag60 = 0x10u;
 constexpr uint8_t kBdsFlagTc29 = 0x20u;
 constexpr uint8_t kBdsFlagTc19 = 0x40u;
+constexpr uint8_t kBdsFlagAcas = 0x80u;
 
 constexpr uint8_t kApModeAp = 0x01u;
 constexpr uint8_t kApModeVnav = 0x02u;
@@ -97,6 +98,19 @@ struct EhsAircraft {
     uint8_t oat_src{kWxSrcNone};
     uint8_t wind_src{kWxSrcNone};
 
+    uint8_t acas_sl{0u};
+    uint8_t acas_ri{0u};
+    bool acas_sl_valid{false};
+    uint16_t acas_ara{0u};
+    uint8_t acas_rac{0u};
+    uint8_t acas_tti{0u};
+    uint32_t acas_threat_icao{0u};
+    uint8_t acas_threat_rng_x10{0u};
+    uint16_t acas_threat_brg{0u};
+    bool acas_rat{false};
+    bool acas_mte{false};
+    bool acas_ra_seen{false};
+
     uint8_t bds_mask{0u};
 
     EhsAircraft() = default;
@@ -105,6 +119,10 @@ struct EhsAircraft {
 
     Key key() const {
         return icao;
+    }
+
+    bool acas_ra_active() const {
+        return acas_ra_seen && !acas_rat && (acas_ara != 0u || acas_rac != 0u || acas_mte);
     }
 };
 
@@ -130,6 +148,7 @@ int16_t isa_temp_x10(int32_t alt_ft);
 
 bool decode_adsb_frame(const uint8_t* raw, EhsAircraft& ac, int8_t mag_var_deg);
 bool decode_commb_frame(const uint8_t* raw, uint8_t df, EhsAircraft& ac, int8_t mag_var_deg);
+bool decode_acas_frame(const uint8_t* raw, uint8_t df, EhsAircraft& ac);
 void recompute_derived_weather(EhsAircraft& ac, int8_t mag_var_deg);
 
 }  // namespace ui::external_app::ehs_rx

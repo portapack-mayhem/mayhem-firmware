@@ -60,6 +60,7 @@ class EhsDetailView : public View {
     Text text_wx1{{UI_POS_X(0), UI_POS_Y(10) + 12, UI_POS_MAXWIDTH, 16}, ""};
     Text text_wx2{{UI_POS_X(0), UI_POS_Y(11) + 12, UI_POS_MAXWIDTH, 16}, ""};
     Text text_wx3{{UI_POS_X(0), UI_POS_Y(12) + 12, UI_POS_MAXWIDTH, 16}, ""};
+    Text text_acas{{UI_POS_X(0), UI_POS_Y(13) + 16, UI_POS_MAXWIDTH, 16}, ""};
 
     Button button_log{
         {UI_POS_X(0), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), 28},
