@@ -20,7 +20,7 @@ inline int8_t sq8_to_db(uint32_t max_sq) {
     return static_cast<int8_t>(db);
 }
 
-}
+}  // namespace
 
 void* WifiRxProcessor::operator new(size_t) {
     return wifi_processor_storage;
@@ -91,25 +91,48 @@ void WifiRxProcessor::execute(const buffer_c8_t& buffer) {
             }
         }
 
-        std::memcpy(cap_buf_, buffer.p, kBlockSamples * sizeof(complex8_t));
+        std::memcpy(cap_buf_ + static_cast<size_t>(pre_slot_) * kBlockSamples, buffer.p, kBlockSamples * sizeof(complex8_t));
         ++idle_blocks_;
 
         const bool energy_trig = (blk_pwr >= noise_pwr_ * 3u && blk_pwr >= 24u);
         const bool periodic_trig = (idle_blocks_ >= 400u);
         if (energy_trig || periodic_trig) {
+            if (pre_valid_) {
+                if (pre_slot_ == 0u) {
+                    uint32_t* a = reinterpret_cast<uint32_t*>(cap_buf_);
+                    uint32_t* b = reinterpret_cast<uint32_t*>(cap_buf_ + kBlockSamples);
+                    for (size_t k = 0u; k < (kBlockSamples >> 1); ++k) {
+                        const uint32_t tmp = a[k];
+                        a[k] = b[k];
+                        b[k] = tmp;
+                    }
+                }
+                cap_idx_ = 2u;
+            } else {
+                if (pre_slot_ != 0u) {
+                    std::memcpy(cap_buf_, cap_buf_ + kBlockSamples, kBlockSamples * sizeof(complex8_t));
+                }
+                cap_idx_ = 1u;
+            }
             capturing_ = true;
-            cap_idx_ = 1u;
             idle_blocks_ = 0u;
+            pre_slot_ = 0u;
+            pre_valid_ = false;
+        } else {
+            pre_slot_ ^= 1u;
+            pre_valid_ = true;
         }
     } else {
         std::memcpy(cap_buf_ + cap_idx_ * kBlockSamples, buffer.p, kBlockSamples * sizeof(complex8_t));
         ++cap_idx_;
-        if (cap_idx_ >= kCaptureBlocks) {
-            decoder_.decode_burst(cap_buf_, kCaptureSamples, rx_channel_, &WifiRxProcessor::on_beacon_cb, this);
+        if (cap_idx_ >= kMaxCaptureBlocks) {
+            decoder_.decode_burst(cap_buf_, kMaxCaptureSamples, rx_channel_, &WifiRxProcessor::on_beacon_cb, this);
+            stats_blocks_ += 16u;
             capturing_ = false;
             cap_idx_ = 0u;
+            pre_slot_ = 0u;
+            pre_valid_ = false;
             cooldown_ = 2u;
-            stats_blocks_ += 16u;
         }
     }
 
@@ -131,6 +154,8 @@ void WifiRxProcessor::on_message(const Message* const message) {
             capturing_ = false;
             cap_idx_ = 0u;
             idle_blocks_ = 0u;
+            pre_slot_ = 0u;
+            pre_valid_ = false;
             noise_pwr_ = 64u;
             stats_max_sq_ = 0u;
             stats_blocks_ = 0u;

@@ -109,7 +109,7 @@ class WifiDetailView : public View {
     WifiSignalBar signal_bar{
         {UI_POS_X(0), UI_POS_Y(8), UI_POS_MAXWIDTH, 14}};
 
-    Text text_info{{UI_POS_X(0), UI_POS_Y(9) + 6, UI_POS_MAXWIDTH, 16}, "802.11b 1Mbps DSSS Barker"};
+    Text text_info{{UI_POS_X(0), UI_POS_Y(9) + 6, UI_POS_MAXWIDTH, 16}, "802.11b 1Mbps DSSS 11M"};
 
     Button button_log{
         {UI_POS_X(0), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), 28},
@@ -132,13 +132,14 @@ class WifiRxView : public View {
     void paint(Painter& painter) override;
     void focus() override;
 
-    std::string title() const override { return "Wi-Fi Scanner"; }
+    std::string title() const override { return "Wi-Fi RX"; }
 
    private:
     static constexpr size_t kMaxAps = 40u;
     static constexpr Dim kHeaderHeight = 3 * 16;
 
     void configure_baseband(bool reset_sync);
+    void populate_channel_options();
     void tune_channel(uint8_t ch);
     void advance_scan();
     void update_status_bar();
@@ -155,12 +156,11 @@ class WifiRxView : public View {
     NavigationView& nav_;
 
     RxRadioState radio_state_{
-        wifi::channel_to_freq_hz(1u),
-        wifi::kBw,
-        wifi::kFs,
+        static_cast<rf::Frequency>(wifi::channel_to_freq_hz(1u)),
+        wifi::kDsssBw,
+        wifi::kDsssFs,
         ReceiverModel::Mode::SpectrumAnalysis};
 
-    uint8_t ch_idx_{0u};
     uint8_t sort_idx_{0u};
     bool logging_enabled_{false};
 
@@ -168,7 +168,6 @@ class WifiRxView : public View {
         "rx_wifi",
         app_settings::Mode::RX,
         {
-            {"ch"sv, &ch_idx_},
             {"sort"sv, &sort_idx_},
             {"log"sv, &logging_enabled_},
         }};
@@ -200,31 +199,17 @@ class WifiRxView : public View {
     OptionsField field_ch{
         {UI_POS_X(0), UI_POS_Y(0)},
         4,
-        {
-            {"CH01", 1},
-            {"CH02", 2},
-            {"CH03", 3},
-            {"CH04", 4},
-            {"CH05", 5},
-            {"CH06", 6},
-            {"CH07", 7},
-            {"CH08", 8},
-            {"CH09", 9},
-            {"CH10", 10},
-            {"CH11", 11},
-            {"CH12", 12},
-            {"CH13", 13},
-        }};
+        {}};
 
     RFAmpField field_rf_amp{
         {UI_POS_X(5), UI_POS_Y(0)}};
     LNAGainField field_lna{
-        {UI_POS_X(8), UI_POS_Y(0)}};
+        {UI_POS_X(9), UI_POS_Y(0)}};
     VGAGainField field_vga{
-        {UI_POS_X(12), UI_POS_Y(0)}};
+        {UI_POS_X(14), UI_POS_Y(0)}};
 
     Button button_scan{
-        {UI_POS_X_RIGHT(5), UI_POS_Y(0), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)},
+        {UI_POS_X_RIGHT(6), UI_POS_Y(0), UI_POS_WIDTH(6), UI_POS_HEIGHT(1)},
         "Stop"};
 
     Text text_status{

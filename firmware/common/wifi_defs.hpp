@@ -5,19 +5,19 @@
 
 namespace wifi {
 
-constexpr uint32_t kFs = 11000000u;
-constexpr uint32_t kBw = 14000000u;
+constexpr uint32_t kDsssFs = 11000000u;
+constexpr uint32_t kDsssBw = 14000000u;
 constexpr uint8_t kMinChannel = 1u;
-constexpr uint8_t kMaxChannel = 13u;
+constexpr uint8_t kMaxChannel2g = 13u;
 
-inline constexpr uint32_t channel_to_freq_hz(uint8_t ch) {
+inline constexpr uint64_t channel_to_freq_hz(uint8_t ch) {
     if (ch >= 1u && ch <= 13u) {
-        return 2407000000u + static_cast<uint32_t>(ch) * 5000000u;
+        return 2407000000ULL + static_cast<uint64_t>(ch) * 5000000ULL;
     }
     if (ch == 14u) {
-        return 2484000000u;
+        return 2484000000ULL;
     }
-    return 2412000000u;
+    return 2412000000ULL;
 }
 
 enum class Security : uint8_t {
@@ -52,6 +52,6 @@ struct BeaconPacket {
     uint8_t reserved{0u};
 };
 
-}
+}  // namespace wifi
 
 #endif

@@ -14,7 +14,7 @@ namespace ui::external_app::wifi_rx {
 
 namespace {
 
-constexpr uint8_t kScanOrder[13] = {
+constexpr uint8_t kScanOrder2g[13] = {
     1u, 6u, 11u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 10u, 12u, 13u};
 
 constexpr char kSecShort[8][5] = {
@@ -116,7 +116,7 @@ const char* sec_long_name(wifi::Security s) {
     return (idx < 8u) ? kSecLong[idx] : kSecLong[0];
 }
 
-}
+}  // namespace
 
 void WifiSignalBar::set_db(int8_t db) {
     if (db < -96) db = -96;
@@ -248,9 +248,9 @@ void WifiDetailView::refresh_fields() {
     put_bssid(p, entry_.bssid);
     set_text_cstr(text_bssid, buf);
 
-    const uint32_t mhz = wifi::channel_to_freq_hz(entry_.channel) / 1000000u;
+    const uint32_t mhz = static_cast<uint32_t>(wifi::channel_to_freq_hz(entry_.channel) / 1000000ULL);
     p = put_str(buf, "CH:");
-    p = put_uint(p, entry_.channel, 2u);
+    p = put_uint(p, entry_.channel);
     p = put_str(p, " (");
     p = put_uint(p, mhz);
     p = put_str(p, "M) 11b");
@@ -273,7 +273,7 @@ void WifiDetailView::refresh_fields() {
     p = put_uint(p, entry_.beacon_int);
     p = put_str(p, "TU H:");
     p = put_uint(p, entry_.hits);
-    p = put_str(p, (entry_.flags & wifi::kFlagFcsOk) ? " FCS:OK" : " PLCP");
+    put_str(p, " FCS:OK");
     set_text_cstr(text_meta, buf);
 
     update_db(live_db_);
@@ -304,21 +304,21 @@ WifiRxView::WifiRxView(NavigationView& nav)
     text_cnt.set_style(Theme::getInstance()->fg_medium);
     text_status.set_style(Theme::getInstance()->fg_cyan);
 
-    if (ch_idx_ >= 13u) ch_idx_ = 0u;
     if (sort_idx_ > 2u) sort_idx_ = 0u;
 
-    field_ch.set_selected_index(ch_idx_, false);
+    syncing_ch_ = true;
+    populate_channel_options();
     field_sort.set_selected_index(sort_idx_, false);
+    syncing_ch_ = false;
     set_btn_cstr(button_log, logging_enabled_ ? "Log:Y" : "Log:N");
 
-    field_ch.on_change = [this](size_t idx, OptionsField::value_t val) {
+    field_ch.on_change = [this](size_t, OptionsField::value_t val) {
         if (syncing_ch_) {
             return;
         }
         if (locked_detail_) {
             on_show_list();
         }
-        ch_idx_ = static_cast<uint8_t>(idx);
         scanning_ = false;
         set_btn_cstr(button_scan, "Scan");
         tune_channel(static_cast<uint8_t>(val));
@@ -329,7 +329,7 @@ WifiRxView::WifiRxView(NavigationView& nav)
         set_btn_cstr(button_scan, scanning_ ? "Stop" : "Scan");
         if (scanning_) {
             scan_pos_ = 0u;
-            tune_channel(kScanOrder[0]);
+            tune_channel(kScanOrder2g[0]);
         }
         update_status_bar();
     };
@@ -363,15 +363,15 @@ WifiRxView::WifiRxView(NavigationView& nav)
         log_ap_csv(entry);
     };
 
+    receiver_model.set_sampling_rate(wifi::kDsssFs);
+    receiver_model.set_baseband_bandwidth(wifi::kDsssBw);
     receiver_model.set_modulation(ReceiverModel::Mode::SpectrumAnalysis);
-    receiver_model.set_sampling_rate(wifi::kFs);
-    receiver_model.set_baseband_bandwidth(wifi::kBw);
     receiver_model.enable();
 
     scanning_ = true;
     scan_pos_ = 0u;
     set_btn_cstr(button_scan, "Stop");
-    tune_channel(kScanOrder[0]);
+    tune_channel(kScanOrder2g[0]);
 
     signal_token_tick_second_ = rtc_time::signal_tick_second += [this]() {
         on_tick_second();
@@ -405,8 +405,23 @@ void WifiRxView::focus() {
     if (locked_detail_) {
         detail_view_.focus();
     } else {
-        button_scan.focus();
+        field_ch.focus();
     }
+}
+
+void WifiRxView::populate_channel_options() {
+    OptionsField::options_t opts{};
+    opts.reserve(wifi::kMaxChannel2g);
+    for (uint8_t ch = 1u; ch <= wifi::kMaxChannel2g; ++ch) {
+        char lbl[5];
+        lbl[0] = 'C';
+        lbl[1] = 'H';
+        lbl[2] = static_cast<char>('0' + (ch / 10u));
+        lbl[3] = static_cast<char>('0' + (ch % 10u));
+        lbl[4] = '\0';
+        opts.emplace_back(lbl, ch);
+    }
+    field_ch.set_options(opts);
 }
 
 void WifiRxView::configure_baseband(bool reset_sync) {
@@ -423,24 +438,25 @@ void WifiRxView::configure_baseband(bool reset_sync) {
 }
 
 void WifiRxView::tune_channel(uint8_t ch) {
-    if (ch < wifi::kMinChannel || ch > wifi::kMaxChannel) {
+    if (ch < wifi::kMinChannel || ch > wifi::kMaxChannel2g) {
         ch = 1u;
     }
     ++tune_gen_;
     cur_ch_ = ch;
-    ch_idx_ = static_cast<uint8_t>(ch - 1u);
     scan_ticks_ = 0u;
+
     syncing_ch_ = true;
-    field_ch.set_selected_index(ch_idx_, false);
+    field_ch.set_selected_index(static_cast<size_t>(ch - 1u), false);
     syncing_ch_ = false;
-    receiver_model.set_target_frequency(wifi::channel_to_freq_hz(ch));
+
+    receiver_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(ch)));
     configure_baseband(true);
     update_status_bar();
 }
 
 void WifiRxView::advance_scan() {
     scan_pos_ = static_cast<uint8_t>((scan_pos_ + 1u) % 13u);
-    tune_channel(kScanOrder[scan_pos_]);
+    tune_channel(kScanOrder2g[scan_pos_]);
 }
 
 void WifiRxView::update_status_bar() {
@@ -448,8 +464,8 @@ void WifiRxView::update_status_bar() {
         return;
     }
     char buf[28];
-    const uint32_t mhz = wifi::channel_to_freq_hz(cur_ch_) / 1000000u;
-    char* p = put_str(buf, scanning_ ? "SC " : "LK ");
+    const uint32_t mhz = static_cast<uint32_t>(wifi::channel_to_freq_hz(cur_ch_) / 1000000ULL);
+    char* p = put_str(buf, scanning_ ? "SCN " : "LCK ");
     p = put_uint(p, mhz);
     p = put_str(p, "M B:");
     put_uint(p, total_beacons_);
@@ -490,12 +506,12 @@ void WifiRxView::log_ap_csv(const WifiApEntry& e) {
     }
 
     if (write_header) {
-        static constexpr char kHeader[] = "timestamp,ch,freq_mhz,bssid,ssid,security,rssi_db,beacon_int,fcs_ok\r\n";
+        static constexpr char kHeader[] = "timestamp,ch,freq_mhz,bssid,ssid,security,rssi_db,beacon_int\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }
 
     const auto dt = rtc_time::now();
-    const uint32_t mhz = wifi::channel_to_freq_hz(e.channel) / 1000000u;
+    const uint32_t mhz = static_cast<uint32_t>(wifi::channel_to_freq_hz(e.channel) / 1000000ULL);
 
     char row[144];
     char* p = row;
@@ -529,8 +545,6 @@ void WifiRxView::log_ap_csv(const WifiApEntry& e) {
     p = put_int(p, e.rssi_db);
     *p++ = ',';
     p = put_uint(p, e.beacon_int);
-    *p++ = ',';
-    *p++ = (e.flags & wifi::kFlagFcsOk) ? '1' : '0';
     *p++ = '\r';
     *p++ = '\n';
 
@@ -651,7 +665,7 @@ void WifiRxView::on_show_detail(const WifiApEntry& entry) {
     locked_detail_ = true;
     scanning_ = false;
     set_btn_cstr(button_scan, "Scan");
-    if (entry.channel >= wifi::kMinChannel && entry.channel <= wifi::kMaxChannel && entry.channel != cur_ch_) {
+    if (entry.channel != cur_ch_) {
         tune_channel(entry.channel);
     }
     set_list_hidden(true);
@@ -661,7 +675,7 @@ void WifiRxView::on_show_detail(const WifiApEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::wifi_rx
 
 namespace ui {
 
@@ -710,4 +724,4 @@ void RecentEntriesTable<ui::external_app::wifi_rx::WifiApEntries>::draw(
     painter.draw_string(target_rect.location(), style, line);
 }
 
-}
+}  // namespace ui

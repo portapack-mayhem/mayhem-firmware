@@ -21,7 +21,7 @@ class BeaconDecoder {
         void* ctx);
 
    private:
-    static constexpr size_t kMaxMacBytes = 512u;
+    static constexpr size_t kMaxMacBytes = 768u;
 
     struct DemodState {
         const complex8_t* buf;
@@ -56,6 +56,6 @@ class BeaconDecoder {
         BeaconPacket& out);
 };
 
-}
+}  // namespace wifi
 
 #endif

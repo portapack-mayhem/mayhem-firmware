@@ -27,17 +27,17 @@ class WifiRxProcessor : public BasebandProcessor {
    private:
     static constexpr size_t kBlockSamples = 2048u;
 #if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
-    static constexpr size_t kCaptureBlocks = 22u;
+    static constexpr size_t kMaxCaptureBlocks = 23u;
 #else
-    static constexpr size_t kCaptureBlocks = 13u;
+    static constexpr size_t kMaxCaptureBlocks = 13u;
 #endif
-    static constexpr size_t kCaptureSamples = kBlockSamples * kCaptureBlocks;
-    static constexpr size_t baseband_fs = wifi::kFs;
+    static constexpr size_t kMaxCaptureSamples = kBlockSamples * kMaxCaptureBlocks;
+    static constexpr size_t baseband_fs = wifi::kDsssFs;
 
     static void on_beacon_cb(const wifi::BeaconPacket& pkt, void* ctx);
     void handle_beacon(const wifi::BeaconPacket& pkt);
 
-    complex8_t cap_buf_[kCaptureSamples]{};
+    complex8_t cap_buf_[kMaxCaptureSamples]{};
     wifi::BeaconDecoder decoder_{};
 
     size_t cap_idx_{0u};
@@ -50,6 +50,8 @@ class WifiRxProcessor : public BasebandProcessor {
     uint16_t tune_gen_{0u};
     uint8_t rx_channel_{1u};
     uint8_t cooldown_{0u};
+    uint8_t pre_slot_{0u};
+    bool pre_valid_{false};
     bool capturing_{false};
     bool configured_{false};
 

@@ -70,7 +70,7 @@ void parse_rsn_ie(const uint8_t* body, uint8_t len, bool& has_psk, bool& has_ent
     }
 }
 
-}
+}  // namespace
 
 void BeaconDecoder::barker_corr(
     const complex8_t* p,
@@ -241,8 +241,7 @@ bool BeaconDecoder::parse_mac_beacon(
     out.cap_info = read_le16(mac + 34u);
     out.ds_channel = rx_channel;
     out.rssi_db = rssi_db;
-    out.flags = static_cast<uint8_t>(kFlagFcsOk |
-                                     ((fsub == 5u) ? kFlagProbeResp : 0u));
+    out.flags = static_cast<uint8_t>(kFlagFcsOk | ((fsub == 5u) ? kFlagProbeResp : 0u));
 
     bool has_rsn = false;
     bool has_wpa1 = false;
@@ -440,7 +439,7 @@ uint8_t BeaconDecoder::decode_burst(
             static_cast<uint16_t>(bits_to_u8(hdr_bits + 16u)) |
             (static_cast<uint16_t>(bits_to_u8(hdr_bits + 24u)) << 8));
 
-        if (sig != 0x0Au || (length_us & 7u) != 0u || length_us < 288u || length_us > 4096u) {
+        if (sig != 0x0Au || (length_us & 7u) != 0u || length_us < 288u || length_us > 6144u) {
             win = st.pos;
             continue;
         }
@@ -482,4 +481,4 @@ uint8_t BeaconDecoder::decode_burst(
     return found_count;
 }
 
-}
+}  // namespace wifi
