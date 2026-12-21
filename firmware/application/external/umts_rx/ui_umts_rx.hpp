@@ -123,15 +123,15 @@ class UmtsCellDetailView : public View {
     Text text_info{{UI_POS_X(0), 188, UI_POS_MAXWIDTH, 16}, "WCDMA: PSCH/SSCH/CPICH/BCH"};
 
     Button button_log{
-        {UI_POS_X(0), 236, UI_POS_WIDTH(9), 28},
+        {UI_POS_X(0), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(9), 28},
         "Log CSV"};
 
     Button button_unlock{
-        {UI_POS_X(10), 236, UI_POS_WIDTH(10), 28},
+        {UI_POS_X_CENTER(10), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(10), 28},
         "Scan"};
 
     Button button_back{
-        {UI_POS_X(21), 236, UI_POS_WIDTH(9), 28},
+        {UI_POS_X_RIGHT(9), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(9), 28},
         "Back"};
 };
 
@@ -271,7 +271,7 @@ class UmtsRxView : public View {
         {UI_POS_X(7), UI_POS_Y(1)},
         nav_};
     Text text_ul{
-        {UI_POS_X(18), UI_POS_Y(1), UI_POS_WIDTH(12), UI_POS_HEIGHT(1)},
+        {UI_POS_X(18), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(18), UI_POS_HEIGHT(1)},
         ""};
 
     OptionsField field_sort{
@@ -301,7 +301,7 @@ class UmtsRxView : public View {
         {UI_POS_X(0), UI_POS_Y(3), UI_POS_WIDTH(22), UI_POS_HEIGHT(1)},
         ""};
     UmtsSignalBar status_bar{
-        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH(8), 10}};
+        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH_REMAINING(22), 10}};
 
     MessageHandlerRegistration message_handler_cell{
         Message::ID::UmtsCell,
