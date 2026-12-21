@@ -34,7 +34,7 @@ inline uint32_t scan_peak_sq(const buffer_c16_t& buf) {
     return max_sq;
 }
 
-}
+}  // namespace
 
 void* AntPlusRxProcessor::operator new(size_t) {
     return antplus_processor_storage;

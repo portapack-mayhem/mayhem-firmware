@@ -19,7 +19,7 @@ inline uint8_t popcnt4(uint8_t v) {
     return static_cast<uint8_t>((v & 0x03u) + ((v >> 2) & 0x03u));
 }
 
-}
+}  // namespace
 
 uint16_t crc16_ccitt(const uint8_t* data, size_t len, uint16_t init) {
     uint16_t crc = init;
@@ -230,4 +230,4 @@ bool Demodulator::try_decode_pending(int8_t max_db) {
     return false;
 }
 
-}
+}  // namespace antplus

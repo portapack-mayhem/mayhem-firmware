@@ -297,6 +297,6 @@ class AntPlusRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::antplus_rx
 
 #endif

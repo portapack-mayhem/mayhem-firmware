@@ -364,7 +364,7 @@ char* format_short_value(char* p, const AntSensorEntry& e) {
     return start + 9;
 }
 
-}
+}  // namespace
 
 void AntSignalBar::set_db(int8_t db) {
     if (db < -96) db = -96;
@@ -1012,7 +1012,7 @@ void AntPlusRxView::on_show_detail(const AntSensorEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::antplus_rx
 
 namespace ui {
 
@@ -1062,4 +1062,4 @@ void RecentEntriesTable<ui::external_app::antplus_rx::AntSensorEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui

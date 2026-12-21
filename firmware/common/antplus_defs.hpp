@@ -40,6 +40,6 @@ struct Packet {
     uint8_t data[8]{};
 };
 
-}
+}  // namespace antplus
 
 #endif

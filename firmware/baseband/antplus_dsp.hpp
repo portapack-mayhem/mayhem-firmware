@@ -45,6 +45,6 @@ class Demodulator {
     uint32_t pending_end_idx_{0u};
 };
 
-}
+}  // namespace antplus
 
 #endif
