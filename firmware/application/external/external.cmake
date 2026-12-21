@@ -1,4 +1,8 @@
 set(EXTCPPSRC
+    external/p25_tdma/main.cpp
+    external/p25_tdma/ui_p25_tdma.cpp
+    external/p25_monitor/main.cpp
+    external/p25_monitor/ui_p25_monitor.cpp
 	#afsk_rx   16 byte
 	external/afsk_rx/main.cpp
 	external/afsk_rx/ui_afsk_rx.cpp
@@ -490,6 +494,8 @@ set(EXTCPPSRC
 )
 
 set(EXTAPPLIST
+    p25_tdma
+    p25_monitor
 	afsk_rx
 	calculator
 	font_viewer

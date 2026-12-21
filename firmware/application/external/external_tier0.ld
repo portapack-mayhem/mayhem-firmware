@@ -135,6 +135,8 @@ MEMORY
     ram_external_app_iridium_rx            (rwx) : org = 0xAE1E0000, len = 32k
     ram_external_app_nr_rx                 (rwx) : org = 0xAE1F0000, len = 32k
     ram_external_app_umts_rx               (rwx) : org = 0xAE200000, len = 32k
+    ram_external_app_p25_tdma              (rwx) : org = 0xAE210000, len = 32k
+    ram_external_app_p25_monitor           (rwx) : org = 0xAE220000, len = 32k
 }
 
 SECTIONS
@@ -810,4 +812,16 @@ SECTIONS
         KEEP(*(.external_app.app_umts_rx.application_information));
         */external/umts_rx/*(*ui*external_app*umts_rx*);
     } > ram_external_app_umts_rx
+
+    .external_app_p25_tdma : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_p25_tdma.application_information));
+        */external/p25_tdma/*(*ui*external_app*p25_tdma*);
+    } > ram_external_app_p25_tdma
+
+    .external_app_p25_monitor : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_p25_monitor.application_information));
+        */external/p25_monitor/*(*ui*external_app*p25_monitor*);
+    } > ram_external_app_p25_monitor
 }
