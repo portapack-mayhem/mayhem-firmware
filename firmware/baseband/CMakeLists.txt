@@ -589,6 +589,14 @@ if(FLASH_TIER GREATER_EQUAL 2)
 endif()
 
 
+### P25 monitor RX
+set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions")
+set(MODE_CPPSRC proc_p25_monitor.cpp dab_audio_out.cpp p25_codec/mbelib.c p25_codec/imbe7200x4400.c p25_codec/ecc.c)
+DeclareTargets(PP25 p25_monitor)
+set(MODE_CPPSRC proc_p25_tdma.cpp dab_audio_out.cpp p25_codec/mbelib.c p25_codec/ambe3600x2450.c p25_codec/ecc.c)
+DeclareTargets(PP2T p25_tdma)
+set(MODE_FLAGS "-O3")
+
 ### VOR TX
 
 set(MODE_CPPSRC
