@@ -24,24 +24,105 @@
 
 namespace ui::external_app::satellite_tx {
 
-using Mod = SatelliteTxConfigureMessage::Mod;
+using Mod = ::satellite_tx::Mod;
+using Shape = ::satellite_tx::Shape;
+using satcore::Coding;
+using satcore::FrameProfile;
+using satcore::Framing;
+using satcore::Outcome;
 
-// What a modulation picks: the modem and whether G3RUH scrambling is on. The
-// payload always goes out as an AX.25 UI frame - except CW, which keys the
-// text as Morse.
-enum class Framing : uint8_t {
-    Ax25,     // AX.25 UI frame in HDLC
-    Morse,    // text payload keyed as Morse
-    Carrier,  // no data, key down for the whole burst
+enum class LineCode : uint8_t {
+    NrzL = 0,
+    NrzM,
+    BiphaseL,
 };
 
-struct Modulation {
-    char name[18];
-    Framing framing;
+// One entry of the Modulation field. Append only: the index is saved.
+struct ModEntry {
+    char name[11];  // = width of the field
     Mod mod;
-    uint16_t baud;
-    uint16_t deviation_hz;  // FSK family; FM deviation for AFSK
-    bool g3ruh;
+    uint8_t flags;    // DQPSK
+    bool subcarrier;  // PCM/PSK/PM
+};
+
+struct Preset {
+    char name[23];       // = width of the field
+    uint8_t modulation;  // index into modulation_table
+    uint16_t rate;       // symbol rate
+    uint8_t shape;       // Shape, or the subcarrier ratio for PCM/PSK/PM
+    uint16_t deviation;
+    Framing framing;
+    Coding coding;
+    LineCode line;
+};
+
+// Rows of the Data frame screen, in screen order.
+enum class Row : uint8_t {
+    Profile = 0,
+    Errors,
+    ErrorBits,
+    Preamble,
+    Pattern,
+    Crc,
+    Polarity,
+    BitOrder,
+    Sync,
+    Scid,
+    Vcid,
+    Counter,
+    Dest,
+    Source,
+    Scrambler,
+    Line,
+    Doppler,  // channel rows from here: Doppler offset and drift
+    Drift,
+    COUNT
+};
+
+// How far a setting moves the frame away from the standard; also the colour.
+enum Level : uint8_t {
+    standard = 0,  // white
+    custom,        // cyan: a normal decoder still reads it
+    nonstandard,   // yellow: the receiver needs matching settings
+    corrupted,     // red: deliberately broken
+};
+
+class SatelliteTxView;
+
+// The parameter list of the Data frame screen: label left, value right in
+// its level colour. Up/Down pick a row, Left/Right or the encoder change it
+// (Doppler and drift: Left/Right in big steps, the encoder in small ones),
+// OK types text rows (sync word, callsigns). Scrolls when there are more
+// rows than lines.
+class FrameRows : public Widget {
+   public:
+    FrameRows(Rect parent_rect, SatelliteTxView& owner);
+    void paint(Painter& painter) override;
+    bool on_key(KeyEvent key) override;
+    bool on_encoder(EncoderEvent delta) override;
+    void on_focus() override { set_dirty(); }
+    void on_blur() override { set_dirty(); }
+
+   private:
+    void step(int delta);
+    SatelliteTxView& owner_;
+    static constexpr uint8_t visible_rows = 15;
+    uint8_t selected_{0};  // among the rows shown
+    uint8_t top_{0};       // first row on screen
+};
+
+class DataFrameView : public View {
+   public:
+    DataFrameView(NavigationView& nav, SatelliteTxView& owner);
+    void focus() override;
+    std::string title() const override { return "Data frame"; };
+    void update();  // after any change: list, burst size, state
+
+   private:
+    SatelliteTxView& owner_;
+    // 15 rows, then burst size and state, then the expectation
+    FrameRows rows{{0 * 8, 0, 30 * 8, 15 * 16 + 36}, owner_};
+    Button button_defaults{{9 * 8, 280, 12 * 8, 22}, "Defaults", false};
 };
 
 class SatelliteTxView : public View {
@@ -49,177 +130,217 @@ class SatelliteTxView : public View {
     SatelliteTxView(NavigationView& nav);
     ~SatelliteTxView() override;
 
+    SatelliteTxView(const SatelliteTxView&) = delete;
+    SatelliteTxView& operator=(const SatelliteTxView&) = delete;
+
     void focus() override;
+    void paint(Painter& painter) override;
     std::string title() const override { return "Satellite TX"; };
 
    private:
+    friend class FrameRows;
+    friend class DataFrameView;
+
     static constexpr uint32_t sampling_rate = 2280000;  // proc_satellite_tx
     static constexpr size_t payload_max = 64;           // text
-    static constexpr size_t file_payload_max = 256;     // first bytes of a file
+    static constexpr size_t file_payload_max = 512;     // first bytes of a file
     static constexpr rf::Frequency default_frequency = 433920000;
+    static constexpr uint32_t custom_preset = 255;
 
     static constexpr uint8_t modulation_count = 13;
-    static const Modulation modulations[modulation_count];
+    static const ModEntry modulation_table[modulation_count];
+    static constexpr uint8_t preset_count = 14;
+    static const Preset presets[preset_count];
+    static constexpr uint32_t manual_profile = 255;
+    static constexpr uint32_t standard_value = 255;  // Data frame setting: the framing's own
 
-    const Modulation& modulation() const;
+    const ModEntry& modulation() const;
+    Shape shape() const;
+    uint8_t subcarrier() const;
+    uint8_t flags() const;
+    uint8_t bits() const;  // per symbol
+    satcore::Link link() const;
+    guard::Sweep sweep(rf::Frequency frequency, const satcore::Link& l) const;
     uint8_t region_index() const;
     bool lab_region() const;
-    bool sends_file() const;  // file payload selected and the modulation uses it
-    uint32_t occupied_bw_hz() const;
+    bool uses_payload() const;
+    bool sends_file() const;  // file payload selected and the framing uses it
     uint32_t repeat() const;
-    uint32_t airtime_ms() const;
+    size_t payload_length() const;  // bytes of the payload in the frame
 
+    void apply_preset(uint32_t index);
+    bool matches_preset(uint32_t index) const;
+    void rebuild();  // option lists that depend on other fields, then refresh()
+    void changed();  // a field was changed by hand
+    void bind(OptionsField& field, uint32_t& setting);
     size_t build_stream();  // fills shared_memory.bb_data, returns the bit count
-    void refresh();         // clamp the frequency, build the stream, update the texts
+    void refresh(bool keep_status = false);
     void start_tx();
     void stop_tx();
     void on_tx_progress(const uint32_t progress, const bool done);
+    void check_tx_timeout();
     void show_verdict(guard::Verdict verdict);
+    void status(const char* text);
     bool load_file(const std::filesystem::path& path);
     void pick_payload();
+    void update_gain_range();
     void update_hint();
     void update_payload_note();
     std::string payload_label() const;
-    std::string airtime_label() const;
+    std::string summary_label() const;
+
+    SettingBindings bindings();
+
+    // Data frame
+    satcore::FrameParams frame_params() const;
+    bool framed() const;  // a frame the Data frame screen can change
+    uint8_t frame_rows(Row* rows) const;
+    std::string row_value(Row row) const;
+    Level row_level(Row row) const;
+    Level frame_level() const;  // worst row
+    Outcome expectation() const;
+    void row_step(Row row, int delta);
+    void row_select(Row row);
+    void frame_defaults(bool keep_identity = false);
+    void apply_profile(uint32_t index);
+    bool profile_applies(uint32_t index) const;
+    bool can_invert() const;
+    bool can_doppler() const;
+    void check_frame_settings();
 
     NavigationView& nav_;
 
     // Saved between runs. The radio model is not (NO_RF below): start_tx()
-    // sets frequency, gain and amp itself, and clamps the gain again.
-    uint32_t region_setting{0};           // index into guard::regions, not saved
-    std::string region_name{"EU433-LP"};  // saved: indexes move when the table changes
-    uint32_t modulation_setting{1};
+    // sets frequency, gain and amp itself, and clamps the gain again. The
+    // defaults are those of the first preset.
+    uint32_t region_setting{0};         // index into guard::regions, not saved
+    std::string region_name{"CUSTOM"};  // saved: indexes move when the table changes
+    uint32_t preset_setting{0};
+    uint32_t modulation_setting{3};  // BPSK
+    uint32_t rate_setting{9600};     // symbol rate
+    uint32_t bitrate_setting{0};     // = rate x bits per symbol; 0 in files from before it
+    uint32_t shape_setting{(uint32_t)Shape::RRC035};
+    uint32_t subcarrier_setting{8};
+    uint32_t deviation_setting{2400};
+    uint32_t framing_setting{(uint32_t)Framing::CcsdsTm};
+    uint32_t coding_setting{(uint32_t)Coding::Rs};
+    uint32_t scrambler_setting{1};  // 0 none, 1 the framing's own, 2 CCSDS, 3 G3RUH
+    uint32_t line_setting{(uint32_t)LineCode::NrzL};
     uint32_t gain_setting{0};
     uint32_t repeat_setting{1};
     rf::Frequency frequency_setting{default_frequency};
     std::string payload{"hello from HackRF"};
     uint32_t payload_source{0};  // 0 = text, 1 = file
     std::string payload_file{};
+    // Data frame; standard_value = what the framing uses
+    uint32_t profile_setting{0};
+    uint32_t preamble_setting{standard_value};  // bytes, or AX.25 flags
+    uint32_t pattern_setting{standard_value};   // index into frame_patterns
+    uint32_t crc_setting{standard_value};       // satcore::Crc
+    uint32_t bit_order_setting{0};              // 1 = the other order
+    uint32_t polarity_setting{0};               // 1 = inverted
+    std::string sync_setting{};                 // hex digits, empty = standard
+    uint32_t scid_setting{0x0AB};
+    uint32_t vcid_setting{0};
+    uint32_t counter_setting{0};
+    std::string dst_setting{"CQ-0"};
+    std::string src_setting{"N0CALL-0"};
+    uint32_t doppler_setting{0};  // Hz, signed; 0 and 0 = off
+    uint32_t drift_setting{0};    // Hz/s, signed
+    // Red settings: never saved, so a restart always gives a valid frame.
+    uint8_t error_setting{0};  // Errors row choice
+    uint8_t error_bits{4};
+    bool wrong_crc{false};
+    std::string edit_text{};  // what the keyboard edits
 
     TxRadioState radio_state_{
         default_frequency,
         1750000 /* bandwidth */,
         sampling_rate};
-    app_settings::SettingsManager settings_{
-        "tx_satellite",
-        app_settings::Mode::NO_RF,
-        {
-            {"region"sv, &region_name},
-            {"profile"sv, &modulation_setting},
-            {"tx_gain"sv, &gain_setting},
-            {"repeat"sv, &repeat_setting},
-            {"frequency"sv, &frequency_setting},
-            {"payload"sv, &payload},
-            {"payload_source"sv, &payload_source},
-            {"payload_file"sv, &payload_file},
-        }};
+    app_settings::SettingsManager settings_{"tx_satellite", app_settings::Mode::NO_RF, bindings()};
 
     guard::TxAccount account_{};
     uint8_t file_data[file_payload_max]{};
     size_t file_len{0};
     uint32_t file_size{0};
-    uint8_t frame[satcore::ax25_ui_overhead + file_payload_max]{};
+    uint8_t frame[satcore::frame_work_size]{};
     size_t stream_bits{0};
+    uint8_t frame_count{0};     // frame counters, one step per TX
+    uint32_t frame_framing{0};  // framing the Data frame fields belong to
+    uint8_t line_mask{1};       // line codes the link allows, bit = LineCode
     bool tx_active{false};
+    // what went out with the last TX, for the timeout and the "TX done" line
+    uint32_t tx_start_ms{0};
+    uint32_t tx_airtime_ms{0};
+    uint8_t tx_gain_db{0};
     bool ready{false};
+    bool updating{false};  // rebuilding option lists: ignore their on_change
+    Widget* return_focus{nullptr};
 
-    Labels labels{
-        {{0 * 8, 4}, "Region", Theme::getInstance()->fg_light->foreground},
-        {{0 * 8, 24}, "Modulation", Theme::getInstance()->fg_light->foreground},
-        {{0 * 8, 44}, "Frequency", Theme::getInstance()->fg_light->foreground},
-        {{0 * 8, 64}, "Payload", Theme::getInstance()->fg_light->foreground},
-        {{20 * 8, 64}, "Repeat", Theme::getInstance()->fg_light->foreground},
-        {{0 * 8, 136}, "Gain", Theme::getInstance()->fg_light->foreground},
-        {{14 * 8, 136}, "dB", Theme::getInstance()->fg_light->foreground},
-    };
+    // Layout: 30 columns of 8 px, rows on a 20 px pitch. The PC test
+    // tools/test_ui_layout.py reads the rectangles below and fails on any
+    // overlap or anything outside 240 x 304 (the screen minus the title bar).
+    // The field labels are drawn by paint() from a table in the .cpp.
 
-    OptionsField options_region{
-        {11 * 8, 4},
-        8,
-        {}};
+    OptionsField options_region{{8 * 8, 0}, 8, {}};
 
-    // right of the region: CUSTOM has no band to stay in
-    Text text_region_tag{
-        {20 * 8, 4, 10 * 8, 16},
-        ""};
+    // CUSTOM has no band to stay in
+    Text text_region_tag{{17 * 8, 0, 10 * 8, 16}};
 
-    OptionsField options_modulation{
-        {11 * 8, 24},
-        17,
-        {}};
+    OptionsField options_preset{{7 * 8, 20}, 22, {}};
+    OptionsField options_modulation{{4 * 8, 40}, 10, {}};
+    Text text_deviation_label{{15 * 8, 40, 3 * 8, 16}};
+    NumberField field_deviation{{19 * 8, 40}, 6, {100, 200000}, 100, ' ', false};
+    Text text_deviation_unit{{26 * 8, 40, 4 * 8, 16}};
 
-    FrequencyField field_frequency{
-        {11 * 8, 44},
-        {1000000, 6000000000}};
+    OptionsField options_rate{{8 * 8, 60}, 6, {}};  // bit/s
+    Text text_shape_label{{15 * 8, 60, 5 * 8, 16}};
+    OptionsField options_shape{{20 * 8, 60}, 10, {}};
 
-    // right of the frequency: why it stopped, or why TX will refuse it
-    Text text_frequency_tag{
-        {22 * 8, 44, 8 * 8, 16},
-        ""};
+    OptionsField options_framing{{6 * 8, 80}, 8, {}};
+    OptionsField options_coding{{21 * 8, 80}, 9, {}};
 
-    OptionsField options_payload{
-        {11 * 8, 64},
-        4,
-        {{"Text", 0}, {"File", 1}}};
+    // opens the Data frame screen; shows the worst state in its colour
+    Button button_frame{{0 * 8, 100, 30 * 8, 18}, "", false};
 
-    NumberField field_repeat{
-        {27 * 8, 64},
-        2,
-        {1, 20},
-        1,
-        ' ',
-        false};
+    FrequencyField field_frequency{{10 * 8, 120}, {1000000, 6000000000}};
 
-    Button button_payload{
-        {0 * 8, 84, 30 * 8, 24},
-        ""};
+    // why the frequency stopped, or why TX will refuse it
+    Text text_frequency_tag{{21 * 8, 120, 8 * 8, 16}};
+
+    OptionsField options_payload{{8 * 8, 140}, 4, {}};
+    NumberField field_repeat{{27 * 8, 140}, 2, {1, 20}, 1, ' ', false};
+
+    Button button_payload{{0 * 8, 160, 30 * 8, 20}, "", false};
 
     // how much of the payload goes out
-    Text text_payload_note{
-        {0 * 8, 111, 30 * 8, 16},
-        ""};
+    Text text_payload_note{{0 * 8, 182, 30 * 8, 16}};
 
-    NumberField field_gain{
-        {11 * 8, 136},
-        2,
-        {0, 0},
-        1,
-        ' ',
-        false};
+    NumberField field_gain{{5 * 8, 202}, 2, {0, 0}, 1, ' ', false};
+    Checkbox check_amp{{12 * 8, 202}, 6, "RF amp", true};
 
-    Checkbox check_amp{
-        {18 * 8, 132},
-        6,
-        "RF amp"};
+    // bits, airtime, occupied bandwidth
+    Text text_summary{{0 * 8, 222, 30 * 8, 16}};
 
-    Text text_chain{
-        {0 * 8, 160, 30 * 8, 16},
-        ""};
+    Button button_tx{{7 * 8, 242, 16 * 8, 22}, "TX", false};
 
-    Text text_airtime{
-        {0 * 8, 176, 30 * 8, 16},
-        ""};
+    ProgressBar tx_progress{{1 * 8, 266, 28 * 8, 4}};
 
-    Button button_tx{
-        {7 * 8, 198, 16 * 8, 34},
-        "TX ONCE"};
+    Text text_status{{0 * 8, 272, 30 * 8, 16}, "ready"};
 
-    ProgressBar tx_progress{
-        {1 * 8, 238, 28 * 8, 12}};
-
-    Text text_status{
-        {0 * 8, 256, 30 * 8, 16},
-        "ready"};
-
-    Text text_hint{
-        {0 * 8, 284, 30 * 8, 16},
-        ""};
+    Text text_hint{{0 * 8, 288, 30 * 8, 16}};
 
     MessageHandlerRegistration message_handler_tx_progress{
         Message::ID::TXProgress,
         [this](const Message* const p) {
             const auto message = *reinterpret_cast<const TXProgressMessage*>(p);
             this->on_tx_progress(message.progress, message.done);
+        }};
+
+    MessageHandlerRegistration message_handler_frame_sync{
+        Message::ID::DisplayFrameSync,
+        [this](const Message* const) {
+            this->check_tx_timeout();
         }};
 };
 

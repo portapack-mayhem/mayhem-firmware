@@ -3,7 +3,8 @@
  *
  * What it checks, in order:
  *   - deny list (satellite, GNSS, distress, aero bands) - always wins
- *   - the whole signal, not just the centre, sits inside a band of the region
+ *   - the whole signal, not just the centre, sits inside a band of the region,
+ *     over all of its Doppler walk
  *   - bandwidth class of the region, where there is one
  *   - length of one transmission (60 s, 1 s in the US/CA 433 MHz rows)
  *   - duty cycle per hour and the silent period after a burst
@@ -45,6 +46,10 @@ inline constexpr uint32_t airtime_cap_ms = 60000;
 inline constexpr uint32_t duty_window_ms = 3600000;
 
 // 64-bit on purpose: freq - bw/2 must not wrap for silly inputs.
+constexpr int64_t hz(uint32_t khz) {
+    return (int64_t)khz * 1000;
+}
+
 struct Span {
     int64_t lo;
     int64_t hi;
@@ -60,17 +65,34 @@ constexpr Verdict check_frequency(int64_t freq_hz, uint32_t bw_hz, uint8_t regio
     const Span s = span_of(freq_hz, bw_hz);
 
     for (uint8_t i = 0; i < deny_count; i++)
-        if (s.lo <= (int64_t)deny_list[i].hi_hz && s.hi >= (int64_t)deny_list[i].lo_hz)
+        if (s.lo <= hz(deny_list[i].hi_khz) && s.hi >= hz(deny_list[i].lo_khz))
             return Verdict::Denied;
 
     bool inside = false;
     for (uint8_t i = 0; i < region.band_count; i++)
-        if (s.lo >= (int64_t)region.bands[i].lo_hz && s.hi <= (int64_t)region.bands[i].hi_hz)
+        if (s.lo >= hz(region.bands[i].lo_khz) && s.hi <= hz(region.bands[i].hi_khz))
             inside = true;
     if (!inside) return Verdict::OutOfBand;
 
     if (region.max_bw_hz != 0 && bw_hz > region.max_bw_hz) return Verdict::TooWide;
     return Verdict::Allowed;
+}
+
+// Doppler: the carrier starts offset_hz away and walks drift_hz_s x airtime
+// during the burst. The walk plus the signal is checked as one wide signal,
+// so the deny list and the band edges see both ends; a bandwidth class
+// counts the walk too.
+struct Sweep {
+    int64_t freq_hz;  // middle of the walk
+    uint32_t bw_hz;
+};
+
+constexpr Sweep sweep(int64_t freq_hz, uint32_t bw_hz, int32_t offset_hz, int32_t drift_hz_s, uint32_t airtime_ms) {
+    // a burst over the cap is refused anyway; this keeps the walk in 32 bits
+    const int32_t walk = drift_hz_s * (int32_t)(airtime_ms < airtime_cap_ms ? airtime_ms : airtime_cap_ms) / 1000;
+    // an odd walk loses half a hertz on each side when halved: give 1 back
+    const uint32_t width = (uint32_t)(walk < 0 ? -walk : walk) + ((walk & 1) ? 2 : 0);
+    return {freq_hz + offset_hz + walk / 2, bw_hz + width};
 }
 
 // Pulls a frequency to the nearest spot where the signal fits in the region.
@@ -83,8 +105,8 @@ constexpr int64_t clamp_to_region(int64_t freq_hz, uint32_t bw_hz, uint8_t regio
     int64_t best = freq_hz;
     int64_t best_distance = -1;
     for (uint8_t i = 0; i < region.band_count; i++) {
-        const int64_t lo = (int64_t)region.bands[i].lo_hz + half;
-        const int64_t hi = (int64_t)region.bands[i].hi_hz - half;
+        const int64_t lo = hz(region.bands[i].lo_khz) + half;
+        const int64_t hi = hz(region.bands[i].hi_khz) - half;
         if (lo > hi) continue;
         const int64_t c = freq_hz < lo ? lo : (freq_hz > hi ? hi : freq_hz);
         const int64_t d = c > freq_hz ? c - freq_hz : freq_hz - c;
@@ -123,6 +145,14 @@ constexpr uint32_t max_tx_ms(uint8_t region_index) {
     return regions[region_index].max_tx_ms;
 }
 
+// The app stops the radio itself this long after the burst should have
+// ended, in case the baseband's "done" message never arrives.
+constexpr uint32_t tx_timeout_margin_ms = 500;
+
+constexpr bool tx_overdue(uint32_t now_ms, uint32_t start_ms, uint32_t airtime_ms) {
+    return (uint32_t)(now_ms - start_ms) >= airtime_ms + tx_timeout_margin_ms;
+}
+
 // Required silence after a burst. The rules say "30 times the duration of
 // the transmission" without saying which one, so take the longer of the two.
 constexpr uint32_t gap_ms(uint8_t region_index, uint32_t last_airtime_ms, uint32_t next_airtime_ms) {
@@ -159,9 +189,11 @@ struct TxAccount {
         if (budget != 0 && started && used_ms + airtime_ms > budget)
             wait = duty_window_ms - (uint32_t)(now_ms - window_start_ms);
 
-        if (has_last && last_region == region_index) {
+        // The silence is owed by the last burst, so its region sets the gap
+        // even after a switch to a region with no such rule.
+        if (has_last) {
             const uint32_t since_start = (uint32_t)(now_ms - last_start_ms);
-            const uint32_t gap = gap_ms(region_index, last_airtime_ms, airtime_ms);
+            const uint32_t gap = gap_ms(last_region, last_airtime_ms, airtime_ms);
             uint32_t gap_wait = 0;
             if (since_start < last_airtime_ms)  // asked during the transmission
                 gap_wait = (last_airtime_ms - since_start) + gap;

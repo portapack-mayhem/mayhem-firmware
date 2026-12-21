@@ -49,6 +49,7 @@
 #include "iridium_defs.hpp"
 #include "nr_defs.hpp"
 #include "umts_defs.hpp"
+#include "satellite_tx_types.hpp"
 
 #include "utility.hpp"
 
@@ -2129,43 +2130,65 @@ class StreamTXConfigurationMessage : public Message {
 };
 
 /* Satellite TX: start (or stop) the proc_satellite_tx baseband (M4).
- * The bit stream is in shared_memory.bb_data, MSB first.
- * stream_length_bits = 0 stops the transmission. */
+ * The bit stream is in shared_memory.bb_data, MSB first, unless a PRBS flag
+ * is set. stream_length_bits = 0 stops the transmission. Anything out of
+ * range is refused and the baseband stays silent. */
 class SatelliteTxConfigureMessage : public Message {
    public:
-    enum class Mod : uint8_t {
-        FSK = 0,    // rectangular 2-FSK; MSK when deviation = baud / 4
-        BPSK,       // half-cosine amplitude transitions
-        GFSK_BT05,  // Gaussian, BT 0.5; GMSK when deviation = baud / 4
-        GFSK_BT03,  // Gaussian, BT 0.3
-        AFSK,       // Bell 202 on FM: 1 = 1200 Hz, 0 = 2200 Hz
-        QPSK,       // bit pairs: first on I, second on Q
-        OQPSK,      // as QPSK, Q half a symbol late
-        CW,         // carrier on/off (Morse)
-        COUNT
-    };
+    using Mod = satellite_tx::Mod;
+    using Shape = satellite_tx::Shape;
 
     constexpr SatelliteTxConfigureMessage(
-        uint32_t baud,
-        uint32_t deviation_hz,
+        uint32_t symbol_rate,
+        uint32_t deviation,
         uint8_t mod,
+        uint8_t shape,
+        uint8_t flags,
+        uint8_t subcarrier_ratio,
         uint32_t stream_length_bits,
         uint32_t progress_notice,
-        uint16_t repeat = 1)
+        uint16_t repeat = 1,
+        uint8_t error_mode = 0,
+        uint8_t error_count = 0,
+        uint32_t error_threshold = 0,
+        uint32_t error_seed = 0,
+        uint32_t protect_bits = 0,
+        int32_t doppler_offset_hz = 0,
+        int16_t doppler_drift_hz_s = 0)
         : Message{ID::SatelliteTxConfigure},
-          baud{baud},
-          deviation_hz{deviation_hz},
+          symbol_rate{symbol_rate},
+          deviation{deviation},
           mod{mod},
+          shape{shape},
+          flags{flags},
+          subcarrier_ratio{subcarrier_ratio},
           stream_length_bits{stream_length_bits},
           progress_notice{progress_notice},
-          repeat{repeat} {}
+          repeat{repeat},
+          error_mode{error_mode},
+          error_count{error_count},
+          error_threshold{error_threshold},
+          error_seed{error_seed},
+          protect_bits{protect_bits},
+          doppler_offset_hz{doppler_offset_hz},
+          doppler_drift_hz_s{doppler_drift_hz_s} {}
 
-    uint32_t baud;          // bit rate
-    uint32_t deviation_hz;  // FSK family and AFSK (FM deviation)
-    uint8_t mod;            // Mod
-    uint32_t stream_length_bits;
-    uint32_t progress_notice;  // TXProgress every N bits, 0 = off
-    uint16_t repeat;           // play the buffer this many times back to back
+    uint32_t symbol_rate;         // Bd; with Manchester the bit rate before bi-phase
+    uint32_t deviation;           // Hz for FSK (outer level) and AFSK, mrad for PM
+    uint8_t mod;                  // Mod
+    uint8_t shape;                // Shape
+    uint8_t flags;                // satellite_tx::flag
+    uint8_t subcarrier_ratio;     // PM: 0 = data on the carrier, else sine subcarrier at ratio x rate
+    uint32_t stream_length_bits;  // per pass; with PRBS the PRBS bits per pass
+    uint32_t progress_notice;     // TXProgress every N source bits, 0 = off
+    uint16_t repeat;              // play the stream this many times back to back
+    uint8_t error_mode;           // satellite_tx::ErrorMode, channel bit errors for lab tests
+    uint8_t error_count;          // Bits: flips, Burst: length (1-64)
+    uint32_t error_threshold;     // Ber: flip when the next random number is below
+    uint32_t error_seed;
+    uint32_t protect_bits;       // source bits at the start of each pass that never get errors
+    int32_t doppler_offset_hz;   // Hz at the start of the burst, 0 = no Doppler
+    int16_t doppler_drift_hz_s;  // Hz per second, continues over repeats
 };
 
 class RTTYDataMessage : public Message {
