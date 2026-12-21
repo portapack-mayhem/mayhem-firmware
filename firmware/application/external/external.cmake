@@ -487,6 +487,11 @@ set(EXTCPPSRC
 	#umts_rx
 	external/umts_rx/main.cpp
 	external/umts_rx/ui_umts_rx.cpp
+
+	#ehs_rx
+	external/ehs_rx/main.cpp
+	external/ehs_rx/ehs_decoder.cpp
+	external/ehs_rx/ui_ehs_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -604,6 +609,7 @@ set(EXTAPPLIST
 	iridium_rx
 	nr_rx
 	umts_rx
+	ehs_rx
 )
 
 
@@ -638,6 +644,9 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/nr_rx/ui_nr_rx.cpp
 		external/umts_rx/main.cpp
 		external/umts_rx/ui_umts_rx.cpp
+		external/ehs_rx/main.cpp
+		external/ehs_rx/ehs_decoder.cpp
+		external/ehs_rx/ui_ehs_rx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

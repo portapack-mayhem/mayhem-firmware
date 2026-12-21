@@ -50,8 +50,9 @@ class ADSBRXProcessor : public BasebandProcessor {
     int32_t amp{0};
     size_t bit_count{0};
     size_t sample_count{0};
+    uint8_t byte{0};
 
-    uint32_t shifter[ADSB_PREAMBLE_LENGTH + 1];
+    uint32_t shifter[ADSB_PREAMBLE_LENGTH + 1]{};
 
     void on_beep_message(const AudioBeepMessage& message);
 
