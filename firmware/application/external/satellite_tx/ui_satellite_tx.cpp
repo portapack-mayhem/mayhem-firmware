@@ -12,6 +12,7 @@
 #include "ui_textentry.hpp"
 
 #include <ch.h>
+#include <cstdlib>
 
 using namespace portapack;
 
@@ -645,7 +646,7 @@ void SatelliteTxView::refresh(bool keep_status) {
     const Level level = frame_level();
     // Morse and Carrier have nothing to change
     const bool frame_screen = framed() || is_prbs((Framing)framing_setting);
-    button_frame.set_text(frame_screen ? "Frame: " + std::string{level_words[level]} : "Data frame: n/a");
+    button_frame.set_text(frame_screen ? "Frame: " + row_value(Row::Profile) : "Data frame: n/a");
     button_frame.set_style(level_style(level));
     button_payload.set_text(uses_payload() ? payload_label() : "-");
     update_payload_note();
@@ -1115,6 +1116,48 @@ void SatelliteTxView::focus() {
         return;
     }
     options_preset.focus();
+}
+
+// Mayhem moves the focus to the nearest widget by a distance score, and the
+// full-width buttons beat the narrow fields beside them: Payload, Repeat,
+// Gain and RF amp could not be reached with the arrows. The children are
+// added in reading order, so walk them instead: left and right to the next
+// field, up and down to the nearest field of the next row.
+bool SatelliteTxView::on_key(const KeyEvent key) {
+    const auto& list = children();
+    const int n = list.size();
+    int at = 0;
+    while (at < n && !list[at]->has_focus()) at++;
+    const bool vertical = key == KeyEvent::Up || key == KeyEvent::Down;
+    if (at == n || (!vertical && key != KeyEvent::Left && key != KeyEvent::Right)) return false;
+    const int step = (key == KeyEvent::Up || key == KeyEvent::Left) ? -1 : 1;
+    const Rect here = list[at]->parent_rect();
+    Widget* pick = nullptr;
+    for (int i = at + step; i >= 0 && i < n; i += step) {
+        Widget* const w = list[i];
+        if (w->hidden() || !w->focusable()) continue;
+        const Rect r = w->parent_rect();
+        if (!vertical) {
+            pick = w;
+            break;
+        }
+        if (r.top() == here.top()) continue;
+        if (pick && r.top() != pick->parent_rect().top()) break;  // past that row
+        if (!pick || std::abs(r.left() - here.left()) < std::abs(pick->parent_rect().left() - here.left())) pick = w;
+    }
+    if (pick) {
+        pick->focus();
+        return true;
+    }
+    // before the first field Mayhem goes on to the back button
+    return step > 0;
+}
+
+// The encoder on the Frame button steps the profile, as on the Data frame screen.
+bool SatelliteTxView::on_encoder(const EncoderEvent delta) {
+    if (!button_frame.has_focus() || tx_active || !(framed() || is_prbs((Framing)framing_setting))) return false;
+    row_step(Row::Profile, delta);
+    return true;
 }
 
 // Data frame

@@ -135,6 +135,8 @@ class SatelliteTxView : public View {
 
     void focus() override;
     void paint(Painter& painter) override;
+    bool on_key(KeyEvent key) override;
+    bool on_encoder(EncoderEvent delta) override;
     std::string title() const override { return "Satellite TX"; };
 
    private:
