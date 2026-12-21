@@ -168,7 +168,6 @@ class AntPlusRxView : public View {
 
     void configure_baseband(bool reset_sync);
     void tune_freq(uint32_t hz);
-    void advance_scan();
     void update_channel_display();
     void update_status_bar();
     void sort_entries();
@@ -203,11 +202,8 @@ class AntPlusRxView : public View {
             {"log"sv, &logging_enabled_},
         }};
 
-    bool scanning_{false};
     bool locked_detail_{false};
     bool syncing_freq_{false};
-    uint8_t scan_ch_{0u};
-    uint8_t scan_ticks_{0u};
     uint16_t tune_gen_{0u};
     uint32_t cur_freq_hz_{antplus::kDefaultFreqHz};
 
@@ -258,11 +254,8 @@ class AntPlusRxView : public View {
         {UI_POS_X(0), UI_POS_Y(1)},
         nav_};
     Text text_rf_ch{
-        {UI_POS_X(11), UI_POS_Y(1), static_cast<Dim>(UI_POS_WIDTH_REMAINING(11) - UI_POS_WIDTH(6)), UI_POS_HEIGHT(1)},
+        {UI_POS_X(11), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(11), UI_POS_HEIGHT(1)},
         ""};
-    Button button_scan{
-        {UI_POS_X_RIGHT(5), UI_POS_Y(1), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)},
-        "Scan"};
 
     OptionsField field_sort{
         {UI_POS_X(0), UI_POS_Y(2)},

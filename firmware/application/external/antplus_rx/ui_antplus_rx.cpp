@@ -652,7 +652,6 @@ AntPlusRxView::AntPlusRxView(NavigationView& nav)
         &field_squelch,
         &field_freq,
         &text_rf_ch,
-        &button_scan,
         &field_sort,
         &button_log,
         &button_clear,
@@ -683,8 +682,6 @@ AntPlusRxView::AntPlusRxView(NavigationView& nav)
             on_show_list();
         }
         chan_idx_ = static_cast<uint8_t>(idx);
-        scanning_ = false;
-        set_btn_cstr(button_scan, "Scan");
         tune_freq(kPresetFreqs[chan_idx_]);
     };
 
@@ -697,19 +694,7 @@ AntPlusRxView::AntPlusRxView(NavigationView& nav)
         if (syncing_freq_) {
             return;
         }
-        scanning_ = false;
-        set_btn_cstr(button_scan, "Scan");
         tune_freq(static_cast<uint32_t>(f));
-    };
-
-    button_scan.on_select = [this](Button&) {
-        scanning_ = !scanning_;
-        set_btn_cstr(button_scan, scanning_ ? "Stop" : "Scan");
-        if (scanning_) {
-            scan_ch_ = chan_idx_;
-            advance_scan();
-        }
-        update_status_bar();
     };
 
     field_sort.on_change = [this](size_t idx, OptionsField::value_t) {
@@ -746,8 +731,6 @@ AntPlusRxView::AntPlusRxView(NavigationView& nav)
     receiver_model.set_baseband_bandwidth(antplus::kBw);
     receiver_model.enable();
 
-    scanning_ = false;
-    set_btn_cstr(button_scan, "Scan");
     tune_freq(kPresetFreqs[chan_idx_]);
 
     signal_token_tick_second_ = rtc_time::signal_tick_second += [this]() {
@@ -802,7 +785,6 @@ void AntPlusRxView::configure_baseband(bool reset_sync) {
 void AntPlusRxView::tune_freq(uint32_t hz) {
     ++tune_gen_;
     cur_freq_hz_ = hz;
-    scan_ticks_ = 0u;
     syncing_freq_ = true;
     field_freq.set_value(hz);
     syncing_freq_ = false;
@@ -810,13 +792,6 @@ void AntPlusRxView::tune_freq(uint32_t hz) {
     configure_baseband(true);
     update_channel_display();
     update_status_bar();
-}
-
-void AntPlusRxView::advance_scan() {
-    scan_ch_ = static_cast<uint8_t>((scan_ch_ + 1u) % kPresetCount);
-    chan_idx_ = scan_ch_;
-    field_chan.set_selected_index(chan_idx_, false);
-    tune_freq(kPresetFreqs[scan_ch_]);
 }
 
 void AntPlusRxView::update_channel_display() {
@@ -841,7 +816,7 @@ void AntPlusRxView::update_status_bar() {
         return;
     }
     char buf[28];
-    char* p = put_str(buf, scanning_ ? "SC " : "RX ");
+    char* p = put_str(buf, "RX ");
     p = put_int(p, live_db_, 3u);
     p = put_str(p, "dB P:");
     put_uint(p, total_pkts_);
@@ -984,15 +959,6 @@ void AntPlusRxView::on_channel_stats(const ChannelStatistics& stats) {
 
     status_bar.set_db(live_db_);
     update_status_bar();
-
-    if (!scanning_) {
-        return;
-    }
-
-    ++scan_ticks_;
-    if (scan_ticks_ >= 15u) {
-        advance_scan();
-    }
 }
 
 void AntPlusRxView::on_tick_second() {
@@ -1010,7 +976,6 @@ void AntPlusRxView::set_list_hidden(bool hide) {
     Widget* const widgets[] = {
         &field_freq,
         &text_rf_ch,
-        &button_scan,
         &field_sort,
         &button_log,
         &button_clear,
@@ -1037,8 +1002,6 @@ void AntPlusRxView::on_show_list() {
 
 void AntPlusRxView::on_show_detail(const AntSensorEntry& entry) {
     locked_detail_ = true;
-    scanning_ = false;
-    set_btn_cstr(button_scan, "Scan");
     if (entry.freq_hz != cur_freq_hz_) {
         tune_freq(entry.freq_hz);
     }
