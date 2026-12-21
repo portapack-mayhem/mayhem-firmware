@@ -176,7 +176,7 @@ const char* cmce_name(uint8_t cmce_type) {
     }
 }
 
-}
+}  // namespace
 
 template <size_t OutBytes>
 bool TetraChannelDecoder::decode_block(
@@ -1212,7 +1212,7 @@ void TetraRxView::on_show_detail(const TetraCellEntry& entry) {
     detail_view_.focus();
 }
 
-}
+}  // namespace ui::external_app::tetra_rx
 
 namespace ui {
 
@@ -1278,4 +1278,4 @@ void RecentEntriesTable<ui::external_app::tetra_rx::TetraCellEntries>::draw(
     painter.draw_string(target_rect.location(), row_style, buf);
 }
 
-}
+}  // namespace ui

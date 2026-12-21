@@ -103,11 +103,11 @@ class IraDetailView : public View {
     Text text_info{{UI_POS_X(0), 198, UI_POS_MAXWIDTH, 16}, "IRA: DQPSK 25ksps BCH(31,21)"};
 
     Button button_log{
-        {UI_POS_X(0), 236, UI_POS_WIDTH(12), 28},
+        {UI_POS_X(0), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), 28},
         "Log CSV"};
 
     Button button_back{
-        {UI_POS_X(18), 236, UI_POS_WIDTH(12), 28},
+        {UI_POS_X_RIGHT(12), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), 28},
         "Back"};
 };
 
@@ -222,7 +222,7 @@ class IridiumRxView : public View {
         {UI_POS_X(0), UI_POS_Y(1)},
         nav_};
     Text text_doppler{
-        {UI_POS_X(11), UI_POS_Y(1), UI_POS_WIDTH(19), UI_POS_HEIGHT(1)},
+        {UI_POS_X(11), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(11), UI_POS_HEIGHT(1)},
         ""};
 
     OptionsField field_sort{
@@ -244,7 +244,7 @@ class IridiumRxView : public View {
         {UI_POS_X(0), UI_POS_Y(3), UI_POS_WIDTH(22), UI_POS_HEIGHT(1)},
         ""};
     IridiumSignalBar status_bar{
-        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH(8), 10}};
+        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH_REMAINING(22), 10}};
 
     MessageHandlerRegistration message_handler_ira{
         Message::ID::IridiumIra,

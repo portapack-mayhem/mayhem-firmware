@@ -132,28 +132,28 @@ class GsmCellDetailView : public View {
     Text text_nb2{{UI_POS_X(0), 208, UI_POS_MAXWIDTH, 16}, ""};
 
     Text label_nb{
-        {UI_POS_X(0), 228, UI_POS_WIDTH(8), UI_POS_HEIGHT(1)},
+        {UI_POS_X(0), UI_POS_Y_BOTTOM(6) + 4, UI_POS_WIDTH(8), UI_POS_HEIGHT(1)},
         "Jump NB:"};
 
     OptionsField field_nb{
-        {UI_POS_X(9), 228},
+        {UI_POS_X(9), UI_POS_Y_BOTTOM(6) + 4},
         6,
         {{"None", -1}}};
 
     Button button_tune_nb{
-        {UI_POS_X(16), 226, UI_POS_WIDTH(6), 20},
+        {UI_POS_X(16), UI_POS_Y_BOTTOM(6) + 2, UI_POS_WIDTH(6), 20},
         "Tune"};
 
     Button button_log{
-        {UI_POS_X(0), 256, UI_POS_WIDTH(9), 28},
+        {UI_POS_X(0), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(9), 28},
         "Log CSV"};
 
     Button button_unlock{
-        {UI_POS_X(10), 256, UI_POS_WIDTH(10), 28},
+        {UI_POS_X_CENTER(10), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(10), 28},
         "Unlock"};
 
     Button button_back{
-        {UI_POS_X(21), 256, UI_POS_WIDTH(9), 28},
+        {UI_POS_X_RIGHT(9), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(9), 28},
         "Back"};
 };
 
@@ -310,7 +310,7 @@ class GsmRxView : public View {
         {UI_POS_X(7), UI_POS_Y(1)},
         nav_};
     Text text_ul{
-        {UI_POS_X(18), UI_POS_Y(1), UI_POS_WIDTH(12), UI_POS_HEIGHT(1)},
+        {UI_POS_X(18), UI_POS_Y(1), UI_POS_WIDTH_REMAINING(18), UI_POS_HEIGHT(1)},
         ""};
 
     Button button_scan{
@@ -343,7 +343,7 @@ class GsmRxView : public View {
         {UI_POS_X(0), UI_POS_Y(3), UI_POS_WIDTH(22), UI_POS_HEIGHT(1)},
         ""};
     GsmSignalBar status_bar{
-        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH(8), 10}};
+        {UI_POS_X(22), UI_POS_Y(3) + 3, UI_POS_WIDTH_REMAINING(22), 10}};
 
     SignalToken signal_token_tick_second_{};
 
