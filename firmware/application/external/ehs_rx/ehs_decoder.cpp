@@ -483,7 +483,7 @@ bool parse_acas_ra_payload(const uint8_t* mb, EhsAircraft& ac) {
     return true;
 }
 
-}
+}  // namespace
 
 int32_t sin_deg_q14(int32_t deg_x10) {
     int32_t a = deg_x10 % 3600;
