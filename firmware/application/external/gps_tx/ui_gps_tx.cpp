@@ -191,7 +191,7 @@ void build_sv_subframes(GpsTxSvPayload& p) {
     encode_subframe_words(p.sf_words[4], raw);
 }
 
-}
+}  // namespace
 
 GpsTxView::GpsTxView(NavigationView& nav)
     : nav_{nav} {
@@ -546,4 +546,4 @@ void GpsTxView::refresh_status() {
     set_text_cstr(text_status, buf);
 }
 
-}
+}  // namespace ui::external_app::gps_tx

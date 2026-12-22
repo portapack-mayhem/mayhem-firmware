@@ -122,6 +122,6 @@ class GpsTxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::gps_tx
 
 #endif

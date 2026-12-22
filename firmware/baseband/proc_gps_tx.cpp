@@ -26,14 +26,38 @@ constexpr uint32_t kParMask29 = 0xAEC7CDu;
 constexpr uint32_t kParMask30 = 0x2DEA27u;
 
 constexpr uint8_t kG2Taps[32][2] = {
-    {2u, 6u}, {3u, 7u}, {4u, 8u}, {5u, 9u},
-    {1u, 9u}, {2u, 10u}, {1u, 8u}, {2u, 9u},
-    {3u, 10u}, {2u, 3u}, {3u, 4u}, {5u, 6u},
-    {6u, 7u}, {7u, 8u}, {8u, 9u}, {9u, 10u},
-    {1u, 4u}, {2u, 5u}, {3u, 6u}, {4u, 7u},
-    {5u, 8u}, {6u, 9u}, {1u, 3u}, {4u, 6u},
-    {5u, 7u}, {6u, 8u}, {7u, 9u}, {8u, 10u},
-    {1u, 6u}, {2u, 7u}, {3u, 8u}, {4u, 9u}};
+    {2u, 6u},
+    {3u, 7u},
+    {4u, 8u},
+    {5u, 9u},
+    {1u, 9u},
+    {2u, 10u},
+    {1u, 8u},
+    {2u, 9u},
+    {3u, 10u},
+    {2u, 3u},
+    {3u, 4u},
+    {5u, 6u},
+    {6u, 7u},
+    {7u, 8u},
+    {8u, 9u},
+    {9u, 10u},
+    {1u, 4u},
+    {2u, 5u},
+    {3u, 6u},
+    {4u, 7u},
+    {5u, 8u},
+    {6u, 9u},
+    {1u, 3u},
+    {4u, 6u},
+    {5u, 7u},
+    {6u, 8u},
+    {7u, 9u},
+    {8u, 10u},
+    {1u, 6u},
+    {2u, 7u},
+    {3u, 8u},
+    {4u, 9u}};
 
 constexpr int32_t kSinQ30[129] = {
     0, 13176464, 26350943, 39521455,
@@ -113,7 +137,7 @@ void fast_zero_iq(complex8_t* dst, size_t count) {
     }
 }
 
-}
+}  // namespace
 
 void* GpsTxProcessor::operator new(size_t) {
     return gps_tx_storage;

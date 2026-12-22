@@ -8,7 +8,7 @@ void initialize_app(ui::NavigationView& nav) {
     nav.push<GpsTxView>();
 }
 
-}
+}  // namespace ui::external_app::gps_tx
 
 extern "C" {
 
@@ -28,5 +28,4 @@ __attribute__((section(".external_app.app_gps_tx.application_information"), used
     {'P', 'G', 'T', 'X'},
     0x00000000,
 };
-
 }
