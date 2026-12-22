@@ -89,7 +89,7 @@ ui::Color map_palette(uint8_t v, uint8_t pal_idx) {
     return Color(v, v, v);
 }
 
-}
+}  // namespace
 
 void TempestCanvasWidget::paint(Painter& painter) {
     const Rect r = screen_rect();
@@ -643,4 +643,4 @@ void TempestRxView::refresh_info() {
     set_text_cstr(text_info, buf);
 }
 
-}
+}  // namespace ui::external_app::tempest_rx

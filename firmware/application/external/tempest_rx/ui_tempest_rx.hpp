@@ -214,6 +214,6 @@ class TempestRxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::tempest_rx
 
 #endif
