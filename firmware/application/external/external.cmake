@@ -512,6 +512,10 @@ set(EXTCPPSRC
 	#tv_tx
 	external/tv_tx/main.cpp
 	external/tv_tx/ui_tv_tx.cpp
+
+	#gps_tx
+	external/gps_tx/main.cpp
+	external/gps_tx/ui_gps_tx.cpp
 )
 
 set(EXTAPPLIST
@@ -635,6 +639,7 @@ set(EXTAPPLIST
 	wifi_tx
 	antplus_tx
 	tv_tx
+	gps_tx
 )
 
 
@@ -682,6 +687,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/antplus_tx/ui_antplus_tx.cpp
 		external/tv_tx/main.cpp
 		external/tv_tx/ui_tv_tx.cpp
+		external/gps_tx/main.cpp
+		external/gps_tx/ui_gps_tx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

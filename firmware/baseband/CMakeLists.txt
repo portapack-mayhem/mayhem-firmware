@@ -1051,6 +1051,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PTVX tv_tx)
 
+### GPS L1 C/A Real-Time TX
+
+set(MODE_CPPSRC
+	proc_gps_tx.cpp
+)
+DeclareTargets(PGTX gps_tx)
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC
