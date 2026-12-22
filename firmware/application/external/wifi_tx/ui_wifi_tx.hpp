@@ -36,7 +36,8 @@ class WifiTxView : public View {
     static constexpr wifi::Security kHardcodedSecurity = wifi::Security::Wpa2Psk;
 
     void populate_channel_options();
-    void make_bssid_for_ssid(const char* ssid, uint8_t len, uint8_t out_bssid[6]);
+    uint32_t next_rand32();
+    void make_random_bssid(uint8_t out_bssid[6]);
     void send_tx_config(bool enable);
     void start_tx();
     void stop_tx();
@@ -54,7 +55,9 @@ class WifiTxView : public View {
         wifi::kDsssFs};
 
     uint8_t cur_ch_{1u};
+    uint8_t active_ch_{1u};
     uint8_t mode_idx_{0u};
+    uint32_t rng_state_{0x6D2B79F5u};
 
     app_settings::SettingsManager settings_{
         "tx_wifi",

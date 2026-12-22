@@ -98,12 +98,22 @@ WifiTxView::WifiTxView(NavigationView& nav)
     text_bssid.set_style(Theme::getInstance()->fg_medium);
     text_status.set_style(Theme::getInstance()->fg_light);
 
-    if (cur_ch_ < wifi::kMinChannel || cur_ch_ > wifi::kMaxChannel2g) cur_ch_ = 1u;
+    if (cur_ch_ > wifi::kMaxChannel2g) cur_ch_ = 1u;
     if (mode_idx_ > 1u) mode_idx_ = 0u;
+    active_ch_ = (cur_ch_ == 0u) ? 1u : cur_ch_;
+
+    const auto dt = rtc_time::now();
+    rng_state_ ^= (static_cast<uint32_t>(dt.second()) << 24) ^
+                  (static_cast<uint32_t>(dt.minute()) << 16) ^
+                  (static_cast<uint32_t>(dt.hour()) << 8) ^
+                  static_cast<uint32_t>(dt.day());
+    if (rng_state_ == 0u) {
+        rng_state_ = 0xA5A55A5Au;
+    }
 
     syncing_ch_ = true;
     populate_channel_options();
-    field_ch.set_selected_index(static_cast<size_t>(cur_ch_ - 1u), false);
+    field_ch.set_selected_index(static_cast<size_t>(cur_ch_), false);
     field_mode.set_selected_index(mode_idx_, false);
     syncing_ch_ = false;
 
@@ -125,14 +135,15 @@ WifiTxView::WifiTxView(NavigationView& nav)
     active_ssid_len_ = static_cast<uint8_t>(manual_ssid_.size() > 32u ? 32u : manual_ssid_.size());
     std::memcpy(active_ssid_, manual_ssid_.c_str(), active_ssid_len_);
     active_ssid_[active_ssid_len_] = '\0';
-    make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+    make_random_bssid(active_bssid_);
 
     field_ch.on_change = [this](size_t, OptionsField::value_t val) {
         if (syncing_ch_) {
             return;
         }
         cur_ch_ = static_cast<uint8_t>(val);
-        transmitter_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(cur_ch_)));
+        active_ch_ = (cur_ch_ == 0u) ? 1u : cur_ch_;
+        transmitter_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(active_ch_)));
         if (transmitting_) {
             send_tx_config(true);
         }
@@ -148,7 +159,7 @@ WifiTxView::WifiTxView(NavigationView& nav)
             active_ssid_len_ = static_cast<uint8_t>(manual_ssid_.size() > 32u ? 32u : manual_ssid_.size());
             std::memcpy(active_ssid_, manual_ssid_.c_str(), active_ssid_len_);
             active_ssid_[active_ssid_len_] = '\0';
-            make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+            make_random_bssid(active_bssid_);
             if (transmitting_) {
                 send_tx_config(true);
             }
@@ -179,7 +190,7 @@ WifiTxView::WifiTxView(NavigationView& nav)
                 active_ssid_len_ = static_cast<uint8_t>(s.size() > 32u ? 32u : s.size());
                 std::memcpy(active_ssid_, s.c_str(), active_ssid_len_);
                 active_ssid_[active_ssid_len_] = '\0';
-                make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+                make_random_bssid(active_bssid_);
                 if (transmitting_) {
                     send_tx_config(true);
                 }
@@ -229,7 +240,8 @@ void WifiTxView::focus() {
 
 void WifiTxView::populate_channel_options() {
     OptionsField::options_t opts{};
-    opts.reserve(wifi::kMaxChannel2g);
+    opts.reserve(wifi::kMaxChannel2g + 1u);
+    opts.emplace_back("ALL", 0);
     for (uint8_t ch = 1u; ch <= wifi::kMaxChannel2g; ++ch) {
         char lbl[5];
         lbl[0] = 'C';
@@ -242,21 +254,24 @@ void WifiTxView::populate_channel_options() {
     field_ch.set_options(opts);
 }
 
-void WifiTxView::make_bssid_for_ssid(const char* ssid, uint8_t len, uint8_t out_bssid[6]) {
-    uint32_t h1 = 2166136261u;
-    uint32_t h2 = 0x9E3779B9u;
-    for (uint8_t i = 0u; i < len; ++i) {
-        const uint8_t c = static_cast<uint8_t>(ssid[i]);
-        h1 ^= c;
-        h1 *= 16777619u;
-        h2 = ((h2 << 5) + h2) ^ c;
-    }
-    out_bssid[0] = static_cast<uint8_t>(((h1 & 0xFCu) | 0x02u));
-    out_bssid[1] = static_cast<uint8_t>((h1 >> 8) & 0xFFu);
-    out_bssid[2] = static_cast<uint8_t>((h1 >> 16) & 0xFFu);
-    out_bssid[3] = static_cast<uint8_t>((h1 >> 24) & 0xFFu);
-    out_bssid[4] = static_cast<uint8_t>(h2 & 0xFFu);
-    out_bssid[5] = static_cast<uint8_t>((h2 >> 8) & 0xFFu);
+uint32_t WifiTxView::next_rand32() {
+    uint32_t x = rng_state_;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    rng_state_ = (x != 0u) ? x : 0x9E3779B9u;
+    return rng_state_;
+}
+
+void WifiTxView::make_random_bssid(uint8_t out_bssid[6]) {
+    const uint32_t r1 = next_rand32();
+    const uint32_t r2 = next_rand32();
+    out_bssid[0] = static_cast<uint8_t>(((r1 & 0xFCu) | 0x02u));
+    out_bssid[1] = static_cast<uint8_t>((r1 >> 8) & 0xFFu);
+    out_bssid[2] = static_cast<uint8_t>((r1 >> 16) & 0xFFu);
+    out_bssid[3] = static_cast<uint8_t>((r1 >> 24) & 0xFFu);
+    out_bssid[4] = static_cast<uint8_t>(r2 & 0xFFu);
+    out_bssid[5] = static_cast<uint8_t>((r2 >> 8) & 0xFFu);
 }
 
 void WifiTxView::send_tx_config(bool enable) {
@@ -265,7 +280,7 @@ void WifiTxView::send_tx_config(bool enable) {
     std::memcpy(msg.ssid, active_ssid_, active_ssid_len_);
     msg.ssid[active_ssid_len_] = '\0';
     std::memcpy(msg.bssid, active_bssid_, 6u);
-    msg.channel = cur_ch_;
+    msg.channel = active_ch_;
     msg.security = kHardcodedSecurity;
     msg.tx_enable = enable;
 
@@ -294,16 +309,17 @@ void WifiTxView::start_tx() {
         active_ssid_len_ = static_cast<uint8_t>(manual_ssid_.size() > 32u ? 32u : manual_ssid_.size());
         std::memcpy(active_ssid_, manual_ssid_.c_str(), active_ssid_len_);
         active_ssid_[active_ssid_len_] = '\0';
-        make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+        make_random_bssid(active_bssid_);
     }
 
+    active_ch_ = (cur_ch_ == 0u) ? 1u : cur_ch_;
     pkts_sent_ = 0u;
     transmitting_ = true;
 
     baseband::run_image(portapack::spi_flash::image_tag_wifi_tx);
     transmitter_model.set_sampling_rate(wifi::kDsssFs);
     transmitter_model.set_baseband_bandwidth(wifi::kDsssBw);
-    transmitter_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(cur_ch_)));
+    transmitter_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(active_ch_)));
     transmitter_model.enable();
     send_tx_config(true);
 
@@ -376,7 +392,7 @@ bool WifiTxView::read_next_file_ssid() {
                     line[len] = '\0';
                     std::memcpy(active_ssid_, line, len + 1u);
                     active_ssid_len_ = len;
-                    make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+                    make_random_bssid(active_bssid_);
                     ++file_line_idx_;
                     return true;
                 }
@@ -395,7 +411,7 @@ bool WifiTxView::read_next_file_ssid() {
             line[len] = '\0';
             std::memcpy(active_ssid_, line, len + 1u);
             active_ssid_len_ = len;
-            make_bssid_for_ssid(active_ssid_, active_ssid_len_, active_bssid_);
+            make_random_bssid(active_bssid_);
             ++file_line_idx_;
             return true;
         }
@@ -417,12 +433,17 @@ void WifiTxView::on_tick_second() {
     if (!transmitting_) {
         return;
     }
-    if (mode_idx_ == 1u && file_loaded_) {
-        if (read_next_file_ssid()) {
-            send_tx_config(true);
-            refresh_ui();
-        }
+    if (cur_ch_ == 0u) {
+        active_ch_ = (active_ch_ >= wifi::kMaxChannel2g) ? 1u : static_cast<uint8_t>(active_ch_ + 1u);
+        transmitter_model.set_target_frequency(static_cast<rf::Frequency>(wifi::channel_to_freq_hz(active_ch_)));
     }
+    if (mode_idx_ == 1u && file_loaded_) {
+        read_next_file_ssid();
+    } else {
+        make_random_bssid(active_bssid_);
+    }
+    send_tx_config(true);
+    refresh_ui();
 }
 
 void WifiTxView::on_tx_progress(const TXProgressMessage* msg) {
@@ -454,20 +475,25 @@ void WifiTxView::refresh_ui() {
     put_bssid(p, active_bssid_);
     set_text_cstr(text_bssid, buf);
 
-    const uint32_t mhz = static_cast<uint32_t>(wifi::channel_to_freq_hz(cur_ch_) / 1000000ULL);
+    const uint32_t mhz = static_cast<uint32_t>(wifi::channel_to_freq_hz(active_ch_) / 1000000ULL);
     if (transmitting_) {
-        p = put_str(buf, "TX ");
+        p = put_str(buf, "TX CH");
+        p = put_uint(p, active_ch_, 2u, '0');
+        *p++ = ' ';
         p = put_uint(p, mhz);
-        p = put_str(p, "MHz  Pkts:");
+        p = put_str(p, "M P:");
         put_uint(p, pkts_sent_);
         text_status.set_style(Theme::getInstance()->fg_red);
     } else {
         p = put_str(buf, "IDLE ");
-        p = put_uint(p, mhz);
-        put_str(p, "MHz (CH");
-        p = buf + std::strlen(buf);
-        p = put_uint(p, cur_ch_, 2u, '0');
-        put_str(p, ")");
+        if (cur_ch_ == 0u) {
+            put_str(p, "ALL CH01-13");
+        } else {
+            p = put_uint(p, mhz);
+            p = put_str(p, "MHz (CH");
+            p = put_uint(p, active_ch_, 2u, '0');
+            put_str(p, ")");
+        }
         text_status.set_style(Theme::getInstance()->fg_light);
     }
     set_text_cstr(text_status, buf);
