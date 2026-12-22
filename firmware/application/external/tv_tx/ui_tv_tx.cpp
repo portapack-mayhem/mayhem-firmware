@@ -207,7 +207,7 @@ struct BmpRowReader {
     }
 };
 
-}
+}  // namespace
 
 void TvPreviewWidget::set_source(const std::filesystem::path* path, bool use_bars, bool color_mode) {
     bmp_path_ = path;
@@ -746,4 +746,4 @@ void TvTxView::refresh_ui() {
     refresh_status();
 }
 
-}
+}  // namespace ui::external_app::tv_tx

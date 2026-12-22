@@ -8,7 +8,7 @@ void initialize_app(ui::NavigationView& nav) {
     nav.push<TvTxView>();
 }
 
-}
+}  // namespace ui::external_app::tv_tx
 
 extern "C" {
 
@@ -28,5 +28,4 @@ __attribute__((section(".external_app.app_tv_tx.application_information"), used)
     {'P', 'T', 'V', 'X'},
     0x00000000,
 };
-
 }

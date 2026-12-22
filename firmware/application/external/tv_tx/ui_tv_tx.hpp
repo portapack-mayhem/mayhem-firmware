@@ -165,6 +165,6 @@ class TvTxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::tv_tx
 
 #endif

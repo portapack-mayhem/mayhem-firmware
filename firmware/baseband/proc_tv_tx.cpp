@@ -119,7 +119,7 @@ void fast_copy_iq(complex8_t* dst, const complex8_t* src, size_t count) {
     }
 }
 
-}
+}  // namespace
 
 void* TvTxProcessor::operator new(size_t) {
     return tv_tx_storage;
