@@ -222,6 +222,8 @@ class Message {
         AntPlusPacket = 156,
         WifiTxConfigure = 157,
         AntPlusTxConfigure = 158,
+        TvTxConfigure = 159,
+        TvTxLine = 160,
         MAX
     };
 
@@ -3016,5 +3018,23 @@ struct AntPlusTxConfigureMessage : public Message {
     uint8_t device_type{antplus::kDevHrm};
     uint8_t battery_pct{85u};
     bool tx_enable{false};
+};
+
+struct TvTxConfigureMessage : public Message {
+    constexpr TvTxConfigureMessage()
+        : Message(Message::ID::TvTxConfigure) {}
+
+    uint8_t standard{0u};
+    uint8_t color_mode{1u};
+    uint8_t test_bars{1u};
+    bool tx_enable{false};
+};
+
+struct TvTxLineMessage : public Message {
+    constexpr TvTxLineMessage()
+        : Message(Message::ID::TvTxLine) {}
+
+    uint8_t row{0u};
+    uint8_t has_uv{0u};
 };
 #endif /*__MESSAGE_H__*/
