@@ -32,36 +32,25 @@ class TvTxProcessor : public BasebandProcessor {
 
     static constexpr int8_t kSyncLevel = 120;
     static constexpr int8_t kBlankLevel = 90;
-    static constexpr int8_t kPalBlack = 90;
-    static constexpr int8_t kNtscBlack = 86;
     static constexpr int8_t kBurstAmp = 15;
 
     static constexpr uint32_t kPalScStep = 1904224844u;
     static constexpr uint32_t kNtscScStep = 1537402759u;
 
-    enum class LineType : uint8_t {
-        BroadBroad = 0,
-        BroadShort = 1,
-        ShortShort = 2,
-        ShortBroad = 3,
-        ShortBlank = 4,
-        BlankShort = 5,
-        Blank = 6,
-        Active = 7,
-    };
-
-    void init_sin_lut();
+    void init_luts();
     void fill_color_bars();
     void render_line();
     void render_sync_halves(size_t line_len, size_t half_len, size_t p0, size_t p1);
     void render_normal_line(size_t line_len, bool is_active, uint16_t active_idx, uint16_t active_total);
     void fill_iq(size_t start, size_t count, int8_t level);
 
-    uint8_t y_buf_[kImgH][kImgW]{};
+    uint8_t y_dac_buf_[kImgH][kImgW]{};
     int8_t u_buf_[kChromaH][kChromaW]{};
     int8_t v_buf_[kChromaH][kChromaW]{};
-    int8_t sin_lut_[320]{};
-    complex8_t line_buf_[kMaxLineSamples]{};
+    int8_t burst_lut_[256]{};
+    alignas(4) uint32_t sc_pos_lut_[256]{};
+    alignas(4) uint32_t sc_neg_lut_[256]{};
+    alignas(4) complex8_t line_buf_[kMaxLineSamples]{};
 
     size_t line_len_{640u};
     size_t line_pos_{640u};

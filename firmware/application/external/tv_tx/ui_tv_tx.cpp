@@ -620,8 +620,8 @@ bool TvTxView::upload_bmp_to_m4() {
                 const int32_t r_avg = (static_cast<int32_t>(r0) + static_cast<int32_t>(r1)) >> 1;
                 const int32_t b_avg = (static_cast<int32_t>(b0) + static_cast<int32_t>(b1)) >> 1;
                 const int32_t y_avg = (y0 + y1) >> 1;
-                u_dst[cx] = static_cast<int8_t>((30 * (b_avg - y_avg)) >> 8);
-                v_dst[cx] = static_cast<int8_t>((53 * (r_avg - y_avg)) >> 8);
+                u_dst[cx] = static_cast<int8_t>((26 * (b_avg - y_avg)) >> 8);
+                v_dst[cx] = static_cast<int8_t>((46 * (r_avg - y_avg)) >> 8);
             }
         }
 

@@ -1044,7 +1044,7 @@ DeclareTargets(PANX antplus_tx)
 
 ### PAL / NTSC TV TX
 
-set(MODE_FLAGS "-O2 -falign-functions=2 -fmerge-all-constants")
+set(MODE_FLAGS "-O3 -falign-functions=2 -fmerge-all-constants")
 
 set(MODE_CPPSRC
 	proc_tv_tx.cpp

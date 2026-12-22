@@ -30,10 +30,93 @@ constexpr uint8_t kEbuBarsRgb[8][3] = {
     {0u, 0u, 191u},
     {0u, 0u, 0u}};
 
-inline int8_t clamp_video(int32_t v) {
-    if (v < 4) return 4;
-    if (v > 114) return 114;
-    return static_cast<int8_t>(v);
+inline __attribute__((always_inline)) int32_t smuad_i16(uint32_t a, uint32_t b) {
+    int32_t res;
+    asm("smuad %0, %1, %2" : "=r"(res) : "r"(a), "r"(b));
+    return res;
+}
+
+inline __attribute__((always_inline)) uint32_t pack_i16(int32_t lo, int32_t hi) {
+    uint32_t res;
+    asm("pkhbt %0, %1, %2, lsl #16" : "=r"(res) : "r"(lo), "r"(hi));
+    return res;
+}
+
+inline int8_t sin_from_idx(size_t i) {
+    const size_t idx = i & 255u;
+    const size_t q = idx & 63u;
+    const size_t quad = idx >> 6;
+    if (quad == 0u) return kSinQuarter127[q];
+    if (quad == 1u) return kSinQuarter127[64u - q];
+    if (quad == 2u) return static_cast<int8_t>(-kSinQuarter127[q]);
+    return static_cast<int8_t>(-kSinQuarter127[64u - q]);
+}
+
+inline uint8_t y_to_dac(uint8_t y) {
+    return static_cast<uint8_t>(90u - ((static_cast<uint32_t>(y) * 56u) >> 8));
+}
+
+void fast_zero_iq(complex8_t* dst, size_t count) {
+    uint32_t* p = reinterpret_cast<uint32_t*>(dst);
+    size_t words = count >> 1;
+    while (words >= 4u) {
+        p[0] = 0u;
+        p[1] = 0u;
+        p[2] = 0u;
+        p[3] = 0u;
+        p += 4;
+        words -= 4u;
+    }
+    while (words-- > 0u) {
+        *p++ = 0u;
+    }
+}
+
+void fast_copy_iq(complex8_t* dst, const complex8_t* src, size_t count) {
+    if (((reinterpret_cast<uintptr_t>(dst) | reinterpret_cast<uintptr_t>(src)) & 3u) == 0u) {
+        uint32_t* d32 = reinterpret_cast<uint32_t*>(dst);
+        const uint32_t* s32 = reinterpret_cast<const uint32_t*>(src);
+        size_t words = count >> 1;
+        while (words >= 4u) {
+            const uint32_t w0 = s32[0];
+            const uint32_t w1 = s32[1];
+            const uint32_t w2 = s32[2];
+            const uint32_t w3 = s32[3];
+            d32[0] = w0;
+            d32[1] = w1;
+            d32[2] = w2;
+            d32[3] = w3;
+            s32 += 4;
+            d32 += 4;
+            words -= 4u;
+        }
+        while (words-- > 0u) {
+            *d32++ = *s32++;
+        }
+        if (count & 1u) {
+            dst[count - 1u] = src[count - 1u];
+        }
+        return;
+    }
+
+    uint16_t* d16 = reinterpret_cast<uint16_t*>(dst);
+    const uint16_t* s16 = reinterpret_cast<const uint16_t*>(src);
+    while (count >= 4u) {
+        const uint16_t v0 = s16[0];
+        const uint16_t v1 = s16[1];
+        const uint16_t v2 = s16[2];
+        const uint16_t v3 = s16[3];
+        d16[0] = v0;
+        d16[1] = v1;
+        d16[2] = v2;
+        d16[3] = v3;
+        s16 += 4;
+        d16 += 4;
+        count -= 4u;
+    }
+    while (count-- > 0u) {
+        *d16++ = *s16++;
+    }
 }
 
 }
@@ -46,29 +129,19 @@ void TvTxProcessor::operator delete(void*) noexcept {
 }
 
 TvTxProcessor::TvTxProcessor() {
-    init_sin_lut();
+    init_luts();
     fill_color_bars();
     baseband_thread.start();
 }
 
-void TvTxProcessor::init_sin_lut() {
+void TvTxProcessor::init_luts() {
     for (size_t i = 0u; i < 256u; ++i) {
-        const size_t q = i & 63u;
-        const size_t quad = i >> 6;
-        int8_t v = 0;
-        if (quad == 0u) {
-            v = kSinQuarter127[q];
-        } else if (quad == 1u) {
-            v = kSinQuarter127[64u - q];
-        } else if (quad == 2u) {
-            v = static_cast<int8_t>(-kSinQuarter127[q]);
-        } else {
-            v = static_cast<int8_t>(-kSinQuarter127[64u - q]);
-        }
-        sin_lut_[i] = v;
-    }
-    for (size_t i = 0u; i < 64u; ++i) {
-        sin_lut_[256u + i] = sin_lut_[i];
+        const int32_t s = sin_from_idx(i);
+        const int32_t c = sin_from_idx(i + 64u);
+        sc_pos_lut_[i] = pack_i16(s, c);
+        sc_neg_lut_[i] = pack_i16(s, -c);
+        const int32_t b = (static_cast<int32_t>(kBurstAmp) * s) >> 7;
+        burst_lut_[i] = static_cast<int8_t>(kBlankLevel - b);
     }
 }
 
@@ -81,9 +154,9 @@ void TvTxProcessor::fill_color_bars() {
         const int32_t g = kEbuBarsRgb[b][1];
         const int32_t bl = kEbuBarsRgb[b][2];
         const int32_t y = (77 * r + 150 * g + 29 * bl) >> 8;
-        const int32_t u = (30 * (bl - y)) >> 8;
-        const int32_t v = (53 * (r - y)) >> 8;
-        y_bar[b] = static_cast<uint8_t>(y);
+        const int32_t u = (26 * (bl - y)) >> 8;
+        const int32_t v = (46 * (r - y)) >> 8;
+        y_bar[b] = y_to_dac(static_cast<uint8_t>(y));
         u_bar[b] = static_cast<int8_t>(u);
         v_bar[b] = static_cast<int8_t>(v);
     }
@@ -91,7 +164,7 @@ void TvTxProcessor::fill_color_bars() {
     for (size_t row = 0u; row < kImgH; ++row) {
         for (size_t x = 0u; x < kImgW; ++x) {
             const size_t b = x / 21u;
-            y_buf_[row][x] = y_bar[(b < 8u) ? b : 7u];
+            y_dac_buf_[row][x] = y_bar[(b < 8u) ? b : 7u];
         }
     }
     for (size_t cy = 0u; cy < kChromaH; ++cy) {
@@ -105,10 +178,30 @@ void TvTxProcessor::fill_color_bars() {
 }
 
 void TvTxProcessor::fill_iq(size_t start, size_t count, int8_t level) {
+    if (count == 0u) return;
     complex8_t* p = line_buf_ + start;
     const complex8_t s{level, 0};
-    for (size_t i = 0u; i < count; ++i) {
-        p[i] = s;
+    if (start & 1u) {
+        *p++ = s;
+        --count;
+    }
+    const uint32_t lv = static_cast<uint8_t>(level);
+    const uint32_t pair = lv | (lv << 16);
+    uint32_t* p32 = reinterpret_cast<uint32_t*>(p);
+    size_t words = count >> 1;
+    while (words >= 4u) {
+        p32[0] = pair;
+        p32[1] = pair;
+        p32[2] = pair;
+        p32[3] = pair;
+        p32 += 4;
+        words -= 4u;
+    }
+    while (words-- > 0u) {
+        *p32++ = pair;
+    }
+    if (count & 1u) {
+        *reinterpret_cast<complex8_t*>(p32) = s;
     }
 }
 
@@ -130,9 +223,9 @@ void TvTxProcessor::render_normal_line(size_t line_len, bool is_active, uint16_t
     const bool is_pal = (standard_ == 0u);
     const uint32_t sc_step = is_pal ? kPalScStep : kNtscScStep;
     const size_t hsync_len = 47u;
-    const size_t burst_start = is_pal ? 56u : 53u;
+    const size_t burst_start = is_pal ? 56u : 54u;
     const size_t burst_end = 78u;
-    const size_t active_start = is_pal ? 113u : 105u;
+    const size_t active_start = is_pal ? 112u : 104u;
     const size_t active_len = kImgW * 3u;
     const size_t active_end = active_start + active_len;
 
@@ -143,11 +236,15 @@ void TvTxProcessor::render_normal_line(size_t line_len, bool is_active, uint16_t
 
     if (color_mode_ != 0u) {
         const uint8_t burst_off = is_pal ? ((pal_v_sign_ > 0) ? 96u : 160u) : 128u;
-        for (size_t i = burst_start; i < burst_end; ++i) {
-            const uint8_t idx = static_cast<uint8_t>((phi >> 24) + burst_off);
-            const int32_t b = (static_cast<int32_t>(kBurstAmp) * sin_lut_[idx]) >> 7;
-            line_buf_[i] = {static_cast<int8_t>(kBlankLevel - b), 0};
+        const int8_t* const bt = burst_lut_;
+        uint32_t* bdst = reinterpret_cast<uint32_t*>(line_buf_ + burst_start);
+        const size_t bpairs = (burst_end - burst_start) >> 1;
+        for (size_t i = 0u; i < bpairs; ++i) {
+            const uint32_t b0 = static_cast<uint8_t>(bt[static_cast<uint8_t>((phi >> 24) + burst_off)]);
             phi += sc_step;
+            const uint32_t b1 = static_cast<uint8_t>(bt[static_cast<uint8_t>((phi >> 24) + burst_off)]);
+            phi += sc_step;
+            *bdst++ = b0 | (b1 << 16);
         }
     } else {
         fill_iq(burst_start, burst_end - burst_start, kBlankLevel);
@@ -160,53 +257,55 @@ void TvTxProcessor::render_normal_line(size_t line_len, bool is_active, uint16_t
         return;
     }
 
-    const int32_t black_lvl = is_pal ? kPalBlack : kNtscBlack;
-    const int32_t luma_scale = is_pal ? 60 : 56;
-
-    fill_iq(burst_end, active_start - burst_end, static_cast<int8_t>(black_lvl));
+    fill_iq(burst_end, active_start - burst_end, kBlankLevel);
     phi += sc_step * static_cast<uint32_t>(active_start - burst_end);
 
     uint32_t img_y = (static_cast<uint32_t>(active_idx) * static_cast<uint32_t>(kImgH)) / static_cast<uint32_t>(active_total);
     if (img_y >= kImgH) {
         img_y = kImgH - 1u;
     }
-    const uint8_t* const y_row = y_buf_[img_y];
-    complex8_t* dst = line_buf_ + active_start;
+    const uint8_t* y_row = y_dac_buf_[img_y];
+    uint32_t* dst32 = reinterpret_cast<uint32_t*>(line_buf_ + active_start);
 
     if (color_mode_ != 0u) {
         const size_t cy = img_y >> 1;
-        const int8_t* const u_row = u_buf_[cy];
-        const int8_t* const v_row = v_buf_[cy];
-        const int8_t* const sin_t = sin_lut_;
-        const int8_t* const cos_t = sin_lut_ + 64u;
-        const bool neg_v = is_pal && (pal_v_sign_ < 0);
+        const int8_t* u_row = u_buf_[cy];
+        const int8_t* v_row = v_buf_[cy];
+        const uint32_t* const sc_lut = (is_pal && pal_v_sign_ < 0) ? sc_neg_lut_ : sc_pos_lut_;
 
         for (size_t cx = 0u; cx < kChromaW; ++cx) {
-            const int32_t u = u_row[cx];
-            const int32_t v = neg_v ? -static_cast<int32_t>(v_row[cx]) : static_cast<int32_t>(v_row[cx]);
-            const int32_t y0 = black_lvl - ((static_cast<int32_t>(y_row[cx * 2u]) * luma_scale) >> 8);
-            const int32_t y1 = black_lvl - ((static_cast<int32_t>(y_row[cx * 2u + 1u]) * luma_scale) >> 8);
+            const uint32_t uv = pack_i16(*u_row++, *v_row++);
+            const int32_t y0 = *y_row++;
+            const int32_t y1 = *y_row++;
 
-            for (size_t k = 0u; k < 3u; ++k) {
-                const uint8_t idx = static_cast<uint8_t>(phi >> 24);
-                const int32_t c = (u * sin_t[idx] + v * cos_t[idx]) >> 7;
-                *dst++ = {clamp_video(y0 - c), 0};
-                phi += sc_step;
-            }
-            for (size_t k = 0u; k < 3u; ++k) {
-                const uint8_t idx = static_cast<uint8_t>(phi >> 24);
-                const int32_t c = (u * sin_t[idx] + v * cos_t[idx]) >> 7;
-                *dst++ = {clamp_video(y1 - c), 0};
-                phi += sc_step;
-            }
+            const uint32_t s0 = static_cast<uint32_t>(y0 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            const uint32_t s1 = static_cast<uint32_t>(y0 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            dst32[0] = s0 | (s1 << 16);
+
+            const uint32_t s2 = static_cast<uint32_t>(y0 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            const uint32_t s3 = static_cast<uint32_t>(y1 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            dst32[1] = s2 | (s3 << 16);
+
+            const uint32_t s4 = static_cast<uint32_t>(y1 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            const uint32_t s5 = static_cast<uint32_t>(y1 - (smuad_i16(uv, sc_lut[phi >> 24]) >> 7));
+            phi += sc_step;
+            dst32[2] = s4 | (s5 << 16);
+
+            dst32 += 3;
         }
     } else {
-        for (size_t x = 0u; x < kImgW; ++x) {
-            const int8_t yv = static_cast<int8_t>(black_lvl - ((static_cast<int32_t>(y_row[x]) * luma_scale) >> 8));
-            const complex8_t s{yv, 0};
-            *dst++ = s;
-            *dst++ = s;
-            *dst++ = s;
+        for (size_t cx = 0u; cx < kChromaW; ++cx) {
+            const uint32_t y0 = *y_row++;
+            const uint32_t y1 = *y_row++;
+            dst32[0] = y0 | (y0 << 16);
+            dst32[1] = y0 | (y1 << 16);
+            dst32[2] = y1 | (y1 << 16);
+            dst32 += 3;
         }
     }
 
@@ -327,7 +426,7 @@ void TvTxProcessor::render_line() {
 
 void TvTxProcessor::execute(const buffer_c8_t& buffer) {
     if (!tx_enabled_) {
-        std::memset(static_cast<void*>(buffer.p), 0, buffer.count * sizeof(complex8_t));
+        fast_zero_iq(buffer.p, buffer.count);
         return;
     }
 
@@ -339,9 +438,7 @@ void TvTxProcessor::execute(const buffer_c8_t& buffer) {
         const size_t avail = line_len_ - line_pos_;
         const size_t need = buffer.count - written;
         const size_t chunk = (avail < need) ? avail : need;
-        std::memcpy(static_cast<void*>(buffer.p + written),
-                    static_cast<const void*>(line_buf_ + line_pos_),
-                    chunk * sizeof(complex8_t));
+        fast_copy_iq(buffer.p + written, line_buf_ + line_pos_, chunk);
         line_pos_ += chunk;
         written += chunk;
     }
@@ -372,7 +469,11 @@ void TvTxProcessor::on_message(const Message* const message) {
     } else if (message->id == Message::ID::TvTxLine) {
         const auto& lm = *reinterpret_cast<const TvTxLineMessage*>(message);
         if (lm.row < kImgH) {
-            std::memcpy(y_buf_[lm.row], shared_memory.bb_data.data, kImgW);
+            const uint8_t* src_y = shared_memory.bb_data.data;
+            uint8_t* dst_y = y_dac_buf_[lm.row];
+            for (size_t x = 0u; x < kImgW; ++x) {
+                dst_y[x] = y_to_dac(src_y[x]);
+            }
             if (lm.has_uv != 0u) {
                 const size_t cy = static_cast<size_t>(lm.row) >> 1;
                 if (cy < kChromaH) {
