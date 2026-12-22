@@ -220,6 +220,7 @@ class Message {
         WifiBeacon = 154,
         AntPlusRxConfigure = 155,
         AntPlusPacket = 156,
+        WifiTxConfigure = 157,
         MAX
     };
 
@@ -2988,5 +2989,17 @@ struct AntPlusPacketMessage : public Message {
 
     antplus::Packet pkt;
     uint16_t tune_gen;
+};
+
+struct WifiTxConfigureMessage : public Message {
+    constexpr WifiTxConfigureMessage()
+        : Message(Message::ID::WifiTxConfigure) {}
+
+    char ssid[33]{};
+    uint8_t bssid[6]{};
+    uint8_t ssid_len{0u};
+    uint8_t channel{1u};
+    wifi::Security security{wifi::Security::Wpa2Psk};
+    bool tx_enable{false};
 };
 #endif /*__MESSAGE_H__*/
