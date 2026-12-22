@@ -224,6 +224,8 @@ class Message {
         AntPlusTxConfigure = 158,
         TvTxConfigure = 159,
         TvTxLine = 160,
+        TempestConfigure = 161,
+        TempestSliceReq = 162,
         MAX
     };
 
@@ -3036,5 +3038,26 @@ struct TvTxLineMessage : public Message {
 
     uint8_t row{0u};
     uint8_t has_uv{0u};
+};
+
+struct TempestConfigureMessage : public Message {
+    constexpr TempestConfigureMessage()
+        : Message(Message::ID::TempestConfigure) {}
+
+    uint32_t x_step{0u};
+    uint32_t y_line_step{0u};
+    uint8_t avg_shift{2u};
+    uint8_t x_shift{0u};
+    uint8_t y_shift{0u};
+    bool invert{false};
+    bool clear_fb{false};
+    bool reset_scan{false};
+};
+
+struct TempestSliceReqMessage : public Message {
+    constexpr TempestSliceReqMessage()
+        : Message(Message::ID::TempestSliceReq) {}
+
+    uint8_t slice_idx{0u};
 };
 #endif /*__MESSAGE_H__*/
