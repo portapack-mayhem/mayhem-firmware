@@ -45,7 +45,7 @@ inline __attribute__((always_inline)) int32_t smlatt(uint32_t a, uint32_t b, int
     return res;
 }
 
-}  // namespace
+}
 
 void* TempestRxProcessor::operator new(size_t) {
     return tempest_rx_storage;

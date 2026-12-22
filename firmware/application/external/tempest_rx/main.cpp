@@ -8,7 +8,7 @@ void initialize_app(ui::NavigationView& nav) {
     nav.push<TempestRxView>();
 }
 
-}  // namespace ui::external_app::tempest_rx
+}
 
 extern "C" {
 

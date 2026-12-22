@@ -24,7 +24,7 @@ class TempestCanvasWidget : public Widget {
     TempestCanvasWidget& operator=(const TempestCanvasWidget&) = delete;
 
     void paint(Painter& painter) override;
-    void render_slice(uint8_t slice_idx, const uint8_t* data_4x128, uint8_t pal_idx);
+    void render_slice(uint8_t slice_idx, const uint8_t* data_4x128, uint8_t pal_idx, int32_t skew);
 };
 
 class TempestRxView : public View {
@@ -77,6 +77,8 @@ class TempestRxView : public View {
     int32_t v_off_chz_{0};
     int32_t x_shift_{0};
     int32_t y_shift_{0};
+    int32_t skew_{0};
+    uint8_t skew_step_idx_{0u};
 
     app_settings::SettingsManager settings_{
         "rx_tempest",
@@ -88,6 +90,7 @@ class TempestRxView : public View {
             {"pal"sv, &pal_idx_},
             {"xsh"sv, &x_shift_},
             {"ysh"sv, &y_shift_},
+            {"skew"sv, &skew_},
         }};
 
     rf::Frequency cur_freq_{445500000u};
@@ -176,20 +179,33 @@ class TempestRxView : public View {
         1,
         ' '};
 
+    Text lbl_skew{{UI_POS_X(0), UI_POS_Y(3) + 3, UI_POS_WIDTH(5), UI_POS_HEIGHT(1)}, "Skew:"};
+    NumberField field_skew{
+        {UI_POS_X(5), UI_POS_Y(3) + 3},
+        5,
+        {-1024, 1024},
+        1,
+        ' '};
+    Text lbl_skew_step{{UI_POS_X(12), UI_POS_Y(3) + 3, UI_POS_WIDTH(5), UI_POS_HEIGHT(1)}, "Step:"};
+    OptionsField field_skew_step{
+        {UI_POS_X(17), UI_POS_Y(3) + 3},
+        3,
+        {}};
+
     Button button_scan_harm{
-        {UI_POS_X(0), UI_POS_Y(3) + 4, UI_POS_WIDTH(10), 20},
+        {UI_POS_X(0), UI_POS_Y(4) + 5, UI_POS_WIDTH(10), 20},
         "Scan Harm"};
     Button button_scan_band{
-        {UI_POS_X(11), UI_POS_Y(3) + 4, UI_POS_WIDTH(10), 20},
+        {UI_POS_X(11), UI_POS_Y(4) + 5, UI_POS_WIDTH(10), 20},
         "Scan Band"};
     Button button_zero{
-        {UI_POS_X(22), UI_POS_Y(3) + 4, UI_POS_WIDTH_REMAINING(22), 20},
+        {UI_POS_X(22), UI_POS_Y(4) + 5, UI_POS_WIDTH_REMAINING(22), 20},
         "Zero"};
 
-    Text text_info{{UI_POS_X(0), UI_POS_Y(5), UI_POS_MAXWIDTH, 16}, ""};
+    Text text_info{{UI_POS_X(0), UI_POS_Y(6), UI_POS_MAXWIDTH, 16}, ""};
 
     TempestCanvasWidget canvas{
-        {UI_POS_X(0), UI_POS_Y(6), UI_POS_MAXWIDTH, UI_POS_HEIGHT_REMAINING(7)}};
+        {UI_POS_X(0), UI_POS_Y(7), UI_POS_MAXWIDTH, UI_POS_HEIGHT_REMAINING(8)}};
 
     MessageHandlerRegistration message_handler_frame_sync{
         Message::ID::DisplayFrameSync,

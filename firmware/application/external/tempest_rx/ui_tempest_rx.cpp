@@ -37,6 +37,8 @@ constexpr VideoPreset kPresets[10] = {
 constexpr char kAmpLabels[2][4] = {"OFF", "ON"};
 constexpr char kAvgLabels[5][4] = {"1x", "2x", "4x", "8x", "16x"};
 constexpr char kPalLabels[4][6] = {"Gray", "Green", "Amber", "Inv"};
+constexpr char kSkewStepLabels[4][4] = {"1", "4", "16", "64"};
+constexpr int32_t kSkewSteps[4] = {1, 4, 16, 64};
 
 constexpr uint32_t kBandMinHz = 100000000u;
 constexpr uint32_t kBandMaxHz = 800000000u;
@@ -95,7 +97,7 @@ void TempestCanvasWidget::paint(Painter& painter) {
     painter.draw_rectangle(r, Color::dark_grey());
 }
 
-void TempestCanvasWidget::render_slice(uint8_t slice_idx, const uint8_t* data_4x128, uint8_t pal_idx) {
+void TempestCanvasWidget::render_slice(uint8_t slice_idx, const uint8_t* data_4x128, uint8_t pal_idx, int32_t skew) {
     if (slice_idx >= 32u) {
         return;
     }
@@ -110,6 +112,7 @@ void TempestCanvasWidget::render_slice(uint8_t slice_idx, const uint8_t* data_4x
     }
     const Coord ox = static_cast<Coord>(r.left() + (r.width() - pw) / 2);
     const Coord oy = static_cast<Coord>(r.top() + 1);
+    const uint32_t x_inc = (128u << 16) / static_cast<uint32_t>(pw);
 
     ui::Color line_px[320];
 
@@ -121,9 +124,10 @@ void TempestCanvasWidget::render_slice(uint8_t slice_idx, const uint8_t* data_4x
             continue;
         }
         const uint8_t* const src_row = data_4x128 + dr * 128u;
+        uint32_t x_acc = static_cast<uint32_t>(static_cast<int32_t>(src_y) * skew) << 9;
         for (Dim px = 0; px < pw; ++px) {
-            const size_t sx = (static_cast<size_t>(px) << 7) / static_cast<size_t>(pw);
-            line_px[px] = map_palette(src_row[sx], pal_idx);
+            line_px[px] = map_palette(src_row[(x_acc >> 16) & 127u], pal_idx);
+            x_acc += x_inc;
         }
         for (Dim dy = y0; dy < y1; ++dy) {
             portapack::display.render_line({ox, static_cast<Coord>(oy + dy)}, static_cast<uint16_t>(pw), line_px);
@@ -155,6 +159,10 @@ TempestRxView::TempestRxView(NavigationView& nav)
         &field_x_shift,
         &lbl_ys,
         &field_y_shift,
+        &lbl_skew,
+        &field_skew,
+        &lbl_skew_step,
+        &field_skew_step,
         &button_scan_harm,
         &button_scan_band,
         &button_zero,
@@ -171,6 +179,8 @@ TempestRxView::TempestRxView(NavigationView& nav)
     lbl_v.set_style(Theme::getInstance()->fg_yellow);
     lbl_xs.set_style(Theme::getInstance()->fg_cyan);
     lbl_ys.set_style(Theme::getInstance()->fg_cyan);
+    lbl_skew.set_style(Theme::getInstance()->fg_cyan);
+    lbl_skew_step.set_style(Theme::getInstance()->fg_light);
     text_info.set_style(Theme::getInstance()->fg_light);
 
     populate_options();
@@ -181,6 +191,7 @@ TempestRxView::TempestRxView(NavigationView& nav)
     if (pal_idx_ > 3u) pal_idx_ = 0u;
     if (x_shift_ < 0 || x_shift_ > 127) x_shift_ = 0;
     if (y_shift_ < 0 || y_shift_ > 127) y_shift_ = 0;
+    if (skew_ < -1024 || skew_ > 1024) skew_ = 0;
 
     if (!settings_.loaded()) {
         receiver_model.set_lna(32);
@@ -200,6 +211,9 @@ TempestRxView::TempestRxView(NavigationView& nav)
     field_v_off.set_value(v_off_chz_);
     field_x_shift.set_value(x_shift_);
     field_y_shift.set_value(y_shift_);
+    field_skew.set_value(skew_);
+    field_skew.set_step(kSkewSteps[skew_step_idx_]);
+    field_skew_step.set_selected_index(skew_step_idx_, false);
     field_freq.set_step(100000);
     apply_preset_harmonic(true);
     syncing_ = false;
@@ -310,6 +324,17 @@ TempestRxView::TempestRxView(NavigationView& nav)
         send_rx_config(false, false);
     };
 
+    field_skew.on_change = [this](int32_t v) {
+        if (syncing_) return;
+        skew_ = v;
+    };
+
+    field_skew_step.on_change = [this](size_t idx, OptionsField::value_t) {
+        if (syncing_) return;
+        skew_step_idx_ = static_cast<uint8_t>(idx & 3u);
+        field_skew.set_step(kSkewSteps[skew_step_idx_]);
+    };
+
     button_scan_harm.on_select = [this](Button&) {
         if (scan_mode_ == ScanMode::Harmonics) {
             stop_scan(true);
@@ -331,11 +356,13 @@ TempestRxView::TempestRxView(NavigationView& nav)
         v_off_chz_ = 0;
         x_shift_ = 0;
         y_shift_ = 0;
+        skew_ = 0;
         syncing_ = true;
         field_h_off.set_value(0);
         field_v_off.set_value(0);
         field_x_shift.set_value(0);
         field_y_shift.set_value(0);
+        field_skew.set_value(0);
         syncing_ = false;
         send_rx_config(true, true);
         refresh_info();
@@ -393,6 +420,12 @@ void TempestRxView::populate_options() {
     p_opts.reserve(4u);
     for (size_t i = 0u; i < 4u; ++i) {
         p_opts.emplace_back(kPalLabels[i], static_cast<OptionsField::value_t>(i));
+    }
+
+    auto& s_opts = field_skew_step.options();
+    s_opts.reserve(4u);
+    for (size_t i = 0u; i < 4u; ++i) {
+        s_opts.emplace_back(kSkewStepLabels[i], static_cast<OptionsField::value_t>(i));
     }
 }
 
@@ -556,7 +589,7 @@ void TempestRxView::on_frame_sync() {
         TempestSliceReqMessage req{};
         req.slice_idx = slice_cursor_;
         send_baseband_msg(req);
-        canvas.render_slice(slice_cursor_, shared_memory.bb_data.data, pal_idx_);
+        canvas.render_slice(slice_cursor_, shared_memory.bb_data.data, pal_idx_, skew_);
         ++slice_cursor_;
         if (slice_cursor_ >= 32u) {
             slice_cursor_ = 0u;
