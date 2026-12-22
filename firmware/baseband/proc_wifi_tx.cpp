@@ -12,14 +12,30 @@ alignas(8) uint8_t wifi_tx_processor_storage[sizeof(WifiTxProcessor)];
 constexpr int8_t kAmp = 100;
 
 constexpr complex8_t kBarkerPos[11] = {
-    {kAmp, 0}, {-kAmp, 0}, {kAmp, 0}, {kAmp, 0},
-    {-kAmp, 0}, {kAmp, 0}, {kAmp, 0}, {kAmp, 0},
-    {-kAmp, 0}, {-kAmp, 0}, {-kAmp, 0}};
+    {kAmp, 0},
+    {-kAmp, 0},
+    {kAmp, 0},
+    {kAmp, 0},
+    {-kAmp, 0},
+    {kAmp, 0},
+    {kAmp, 0},
+    {kAmp, 0},
+    {-kAmp, 0},
+    {-kAmp, 0},
+    {-kAmp, 0}};
 
 constexpr complex8_t kBarkerNeg[11] = {
-    {-kAmp, 0}, {kAmp, 0}, {-kAmp, 0}, {-kAmp, 0},
-    {kAmp, 0}, {-kAmp, 0}, {-kAmp, 0}, {-kAmp, 0},
-    {kAmp, 0}, {kAmp, 0}, {kAmp, 0}};
+    {-kAmp, 0},
+    {kAmp, 0},
+    {-kAmp, 0},
+    {-kAmp, 0},
+    {kAmp, 0},
+    {-kAmp, 0},
+    {-kAmp, 0},
+    {-kAmp, 0},
+    {kAmp, 0},
+    {kAmp, 0},
+    {kAmp, 0}};
 
 constexpr uint8_t kRatesIe[6] = {0x01u, 0x04u, 0x82u, 0x84u, 0x8Bu, 0x96u};
 constexpr uint8_t kTimIe[6] = {0x05u, 0x04u, 0x00u, 0x01u, 0x00u, 0x00u};
@@ -76,7 +92,7 @@ inline void write_le64(uint8_t* p, uint64_t v) {
     write_le32(p + 4u, static_cast<uint32_t>((v >> 32) & 0xFFFFFFFFULL));
 }
 
-}
+}  // namespace
 
 void* WifiTxProcessor::operator new(size_t) {
     return wifi_tx_processor_storage;

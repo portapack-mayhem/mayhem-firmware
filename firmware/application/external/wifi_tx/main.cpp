@@ -8,7 +8,7 @@ void initialize_app(ui::NavigationView& nav) {
     nav.push<WifiTxView>();
 }
 
-}
+}  // namespace ui::external_app::wifi_tx
 
 extern "C" {
 
@@ -28,5 +28,4 @@ __attribute__((section(".external_app.app_wifi_tx.application_information"), use
     {'P', 'W', 'F', 'T'},
     0x00000000,
 };
-
 }

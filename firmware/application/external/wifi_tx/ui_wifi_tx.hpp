@@ -154,6 +154,6 @@ class WifiTxView : public View {
         }};
 };
 
-}
+}  // namespace ui::external_app::wifi_tx
 
 #endif

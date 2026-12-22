@@ -65,7 +65,7 @@ char* put_bssid(char* p, const uint8_t b[6]) {
     return p;
 }
 
-}
+}  // namespace
 
 WifiTxView::WifiTxView(NavigationView& nav)
     : nav_{nav} {
@@ -499,4 +499,4 @@ void WifiTxView::refresh_ui() {
     set_text_cstr(text_status, buf);
 }
 
-}
+}  // namespace ui::external_app::wifi_tx
