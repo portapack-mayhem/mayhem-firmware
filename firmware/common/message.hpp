@@ -221,6 +221,7 @@ class Message {
         AntPlusRxConfigure = 155,
         AntPlusPacket = 156,
         WifiTxConfigure = 157,
+        AntPlusTxConfigure = 158,
         MAX
     };
 
@@ -3000,6 +3001,20 @@ struct WifiTxConfigureMessage : public Message {
     uint8_t ssid_len{0u};
     uint8_t channel{1u};
     wifi::Security security{wifi::Security::Wpa2Psk};
+    bool tx_enable{false};
+};
+
+struct AntPlusTxConfigureMessage : public Message {
+    constexpr AntPlusTxConfigureMessage()
+        : Message(Message::ID::AntPlusTxConfigure) {}
+
+    uint16_t device_id{12345u};
+    uint16_t mfr_id{1u};
+    uint16_t val1{72u};
+    uint16_t val2{85u};
+    int16_t temp_x10{220};
+    uint8_t device_type{antplus::kDevHrm};
+    uint8_t battery_pct{85u};
     bool tx_enable{false};
 };
 #endif /*__MESSAGE_H__*/

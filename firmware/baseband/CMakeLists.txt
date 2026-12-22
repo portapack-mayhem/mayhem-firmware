@@ -1035,6 +1035,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PANT antplus_rx)
 
+### ANT+ TX
+
+set(MODE_CPPSRC
+	proc_antplus_tx.cpp
+)
+DeclareTargets(PANX antplus_tx)
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC

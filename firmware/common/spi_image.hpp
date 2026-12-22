@@ -151,6 +151,7 @@ constexpr image_tag_t image_tag_umts_rx{'P', 'U', 'M', 'T'};
 constexpr image_tag_t image_tag_wifi_rx{'P', 'W', 'I', 'F'};
 constexpr image_tag_t image_tag_wifi_tx{'P', 'W', 'F', 'T'};
 constexpr image_tag_t image_tag_antplus_rx{'P', 'A', 'N', 'T'};
+constexpr image_tag_t image_tag_antplus_tx{'P', 'A', 'N', 'X'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
 
