@@ -488,6 +488,14 @@ set(EXTCPPSRC
 	external/umts_rx/main.cpp
 	external/umts_rx/ui_umts_rx.cpp
 
+	#wifi_rx
+	external/wifi_rx/main.cpp
+	external/wifi_rx/ui_wifi_rx.cpp
+
+	#antplus_rx
+	external/antplus_rx/main.cpp
+	external/antplus_rx/ui_antplus_rx.cpp
+
 	#ehs_rx
 	external/ehs_rx/main.cpp
 	external/ehs_rx/ehs_decoder.cpp
@@ -609,6 +617,8 @@ set(EXTAPPLIST
 	iridium_rx
 	nr_rx
 	umts_rx
+	wifi_rx
+	antplus_rx
 	ehs_rx
 )
 
@@ -644,6 +654,10 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/nr_rx/ui_nr_rx.cpp
 		external/umts_rx/main.cpp
 		external/umts_rx/ui_umts_rx.cpp
+		external/wifi_rx/main.cpp
+		external/wifi_rx/ui_wifi_rx.cpp
+		external/antplus_rx/main.cpp
+		external/antplus_rx/ui_antplus_rx.cpp
 		external/ehs_rx/main.cpp
 		external/ehs_rx/ehs_decoder.cpp
 		external/ehs_rx/ui_ehs_rx.cpp

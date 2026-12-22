@@ -49,6 +49,8 @@
 #include "iridium_defs.hpp"
 #include "nr_defs.hpp"
 #include "umts_defs.hpp"
+#include "wifi_defs.hpp"
+#include "antplus_defs.hpp"
 
 #include "utility.hpp"
 
@@ -214,6 +216,10 @@ class Message {
         UmtsRxConfigure = 150,
         UmtsCell = 151,
         UmtsTelemetry = 152,
+        WifiRxConfigure = 153,
+        WifiBeacon = 154,
+        AntPlusRxConfigure = 155,
+        AntPlusPacket = 156,
         MAX
     };
 
@@ -2931,5 +2937,56 @@ struct UmtsTelemetryMessage : public Message {
     int8_t ecio_db;
     int8_t snr_db;
     bool signal_present;
+};
+
+struct WifiRxConfigureMessage : public Message {
+    constexpr WifiRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        uint8_t rx_channel = 1u,
+        bool reset_sync = true)
+        : Message(Message::ID::WifiRxConfigure),
+          tune_gen(tune_gen),
+          rx_channel(rx_channel),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    uint8_t rx_channel;
+    bool reset_sync;
+};
+
+struct WifiBeaconMessage : public Message {
+    constexpr WifiBeaconMessage(
+        const wifi::BeaconPacket& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::WifiBeacon),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    wifi::BeaconPacket pkt;
+    uint16_t tune_gen;
+};
+
+struct AntPlusRxConfigureMessage : public Message {
+    constexpr AntPlusRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::AntPlusRxConfigure),
+          tune_gen(tune_gen),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    bool reset_sync;
+};
+
+struct AntPlusPacketMessage : public Message {
+    constexpr AntPlusPacketMessage(
+        const antplus::Packet& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::AntPlusPacket),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    antplus::Packet pkt;
+    uint16_t tune_gen;
 };
 #endif /*__MESSAGE_H__*/

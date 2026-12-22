@@ -73,7 +73,7 @@ __attribute__((section(".external_app.app_dab_rx.application_information"), used
         0xF0,
         0xFF,
     },
-    /*.icon_color = */ ui::Color::green().v,
+    /*.icon_color = */ ui::Color::yellow().v,
     /*.menu_location = */ app_location_t::RX,
     /*.desired_menu_position = */ -1,
 

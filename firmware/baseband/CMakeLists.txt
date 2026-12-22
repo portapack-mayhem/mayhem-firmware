@@ -1012,6 +1012,22 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PUMT umts_rx)
 
+### Wi-Fi 802.11b RX
+
+set(MODE_CPPSRC
+	proc_wifi_rx.cpp
+	wifi_dsp.cpp
+)
+DeclareTargets(PWIF wifi_rx)
+
+### ANT+ RX
+
+set(MODE_CPPSRC
+	proc_antplus_rx.cpp
+	antplus_dsp.cpp
+)
+DeclareTargets(PANT antplus_rx)
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC
