@@ -131,6 +131,7 @@ MEMORY
     ram_external_app_wifi_rx               (rwx) : org = 0xAE1A0000, len = 32k
     ram_external_app_antplus_rx            (rwx) : org = 0xAE1B0000, len = 32k
     ram_external_app_ehs_rx                (rwx) : org = 0xAE1C0000, len = 32k
+    ram_external_app_wifi_tx               (rwx) : org = 0xAE1D0000, len = 32k
 }
 
 SECTIONS
@@ -782,4 +783,10 @@ SECTIONS
         KEEP(*(.external_app.app_ehs_rx.application_information));
         */external/ehs_rx/*(*ui*external_app*ehs_rx*);
     } > ram_external_app_ehs_rx
+
+    .external_app_wifi_tx : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_wifi_tx.application_information));
+        */external/wifi_tx/*(*ui*external_app*wifi_tx*);
+    } > ram_external_app_wifi_tx
 }

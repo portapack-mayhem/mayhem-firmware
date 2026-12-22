@@ -1020,6 +1020,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PWIF wifi_rx)
 
+### Wi-Fi 802.11b TX
+
+set(MODE_CPPSRC
+	proc_wifi_tx.cpp
+)
+DeclareTargets(PWFT wifi_tx)
+
 ### ANT+ RX
 
 set(MODE_CPPSRC

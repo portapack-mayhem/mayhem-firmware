@@ -500,6 +500,10 @@ set(EXTCPPSRC
 	external/ehs_rx/main.cpp
 	external/ehs_rx/ehs_decoder.cpp
 	external/ehs_rx/ui_ehs_rx.cpp
+
+	#wifi_tx
+	external/wifi_tx/main.cpp
+	external/wifi_tx/ui_wifi_tx.cpp
 )
 
 set(EXTAPPLIST
@@ -620,6 +624,7 @@ set(EXTAPPLIST
 	wifi_rx
 	antplus_rx
 	ehs_rx
+	wifi_tx
 )
 
 
@@ -661,6 +666,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/ehs_rx/main.cpp
 		external/ehs_rx/ehs_decoder.cpp
 		external/ehs_rx/ui_ehs_rx.cpp
+		external/wifi_tx/main.cpp
+		external/wifi_tx/ui_wifi_tx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

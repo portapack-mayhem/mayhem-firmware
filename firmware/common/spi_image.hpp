@@ -149,6 +149,7 @@ constexpr image_tag_t image_tag_iridium_rx{'P', 'I', 'R', 'A'};
 constexpr image_tag_t image_tag_nr_rx{'P', 'N', 'R', '5'};
 constexpr image_tag_t image_tag_umts_rx{'P', 'U', 'M', 'T'};
 constexpr image_tag_t image_tag_wifi_rx{'P', 'W', 'I', 'F'};
+constexpr image_tag_t image_tag_wifi_tx{'P', 'W', 'F', 'T'};
 constexpr image_tag_t image_tag_antplus_rx{'P', 'A', 'N', 'T'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
