@@ -1051,6 +1051,13 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PTVX tv_tx)
 
+### TEMPEST Monitor RX
+
+set(MODE_CPPSRC
+	proc_tempest_rx.cpp
+)
+DeclareTargets(PTMP tempest_rx)
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC

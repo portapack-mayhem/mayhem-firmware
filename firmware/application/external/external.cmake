@@ -512,6 +512,10 @@ set(EXTCPPSRC
 	#tv_tx
 	external/tv_tx/main.cpp
 	external/tv_tx/ui_tv_tx.cpp
+
+	#tempest_rx
+	external/tempest_rx/main.cpp
+	external/tempest_rx/ui_tempest_rx.cpp
 )
 
 set(EXTAPPLIST
@@ -635,6 +639,7 @@ set(EXTAPPLIST
 	wifi_tx
 	antplus_tx
 	tv_tx
+	tempest_rx
 )
 
 
@@ -682,6 +687,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/antplus_tx/ui_antplus_tx.cpp
 		external/tv_tx/main.cpp
 		external/tv_tx/ui_tv_tx.cpp
+		external/tempest_rx/main.cpp
+		external/tempest_rx/ui_tempest_rx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()
