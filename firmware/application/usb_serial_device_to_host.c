@@ -40,30 +40,72 @@
 
 SerialUSBDriver SUSBD1;
 
+/* Static DMA buffer for Bulk IN transfers. usb_transfer_schedule() hands this
+ * address directly to USB0 DMA and returns before the host reads it, so a
+ * stack buffer would be overwritten while the transfer is still in flight. */
+static uint8_t tx_buff[USB_BULK_BUFFER_SIZE];
+static BSEMAPHORE_DECL(tx_ready_sem, FALSE);
+
+static void tx_transfer_complete(void* user_data, unsigned int bytes_transferred) {
+    (void)user_data;
+    (void)bytes_transferred;
+
+    chSysLockFromIsr();
+    chBSemSignalI(&tx_ready_sem);
+    chSysUnlockFromIsr();
+}
+
+/* Called from the USB ISR when the Bulk IN endpoint is flushed/re-initialized
+ * and any in-flight transfer is dropped without invoking tx_transfer_complete. */
+void usb_serial_tx_reset(void) {
+    chSysLockFromIsr();
+    chBSemResetI(&tx_ready_sem, FALSE);
+    chSysUnlockFromIsr();
+}
+
 static void onotify(GenericQueue* qp) {
     SerialUSBDriver* sdp = chQGetLink(qp);
-    uint8_t buff[USBSERIAL_BUFFERS_SIZE];
-    int n = chOQGetFullI(&sdp->oqueue);
-    if (n > USBSERIAL_BUFFERS_SIZE) n = USBSERIAL_BUFFERS_SIZE;  // don't overflow
-    if (n > 0) {
-        for (int i = 0; i < n; i++) {
-            buff[i] = chOQGetI(&sdp->oqueue);
+
+    while (TRUE) {
+        int n = chOQGetFullI(&sdp->oqueue);
+        if (n <= 0) {
+            break;
         }
 
-        int ret;
+        if (chBSemWaitTimeoutS(&tx_ready_sem, MS2ST(1)) != RDY_OK) {
+            continue;
+        }
+
+        n = chOQGetFullI(&sdp->oqueue);
+        if (n <= 0) {
+            chBSemSignalI(&tx_ready_sem);
+            break;
+        }
+
+        if (n > USB_BULK_BUFFER_SIZE) {
+            n = USB_BULK_BUFFER_SIZE;
+        }
+
+        for (int i = 0; i < n; i++) {
+            tx_buff[i] = chOQGetI(&sdp->oqueue);
+        }
+
         chSysUnlock();
+
+        int ret;
         do {
             ret = usb_transfer_schedule(
                 &usb_endpoint_bulk_in,
-                &buff[0],
+                &tx_buff[0],
                 n,
-                NULL,
+                tx_transfer_complete,
                 NULL);
 
-            if (ret == -1)
+            if (ret == -1) {
                 chThdSleepMilliseconds(1);
-
+            }
         } while (ret == -1);
+
         chSysLock();
     }
 }
@@ -108,8 +150,9 @@ static const struct SerialUSBDriverVMT vmt = {
 
 void init_serial_usb_driver(SerialUSBDriver* sdp) {
     sdp->vmt = &vmt;
-    chIQInit(&sdp->iqueue, sdp->ib, USBSERIAL_BUFFERS_SIZE, NULL, sdp);
-    chOQInit(&sdp->oqueue, sdp->ob, USBSERIAL_BUFFERS_SIZE, onotify, sdp);
+    chIQInit(&sdp->iqueue, sdp->ib, sizeof(sdp->ib), NULL, sdp);
+    chOQInit(&sdp->oqueue, sdp->ob, sizeof(sdp->ob), onotify, sdp);
+    chBSemInit(&tx_ready_sem, FALSE);
 }
 
 // queue handler from ch
