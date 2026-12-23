@@ -41,7 +41,7 @@ struct SerialUSBDriver {
     InputQueue iqueue;                  /* Input queue.*/
     OutputQueue oqueue;                 /* Output queue.*/
     uint8_t ib[USBSERIAL_BUFFERS_SIZE]; /* Input circular buffer.*/
-    uint8_t ob[USB_BULK_BUFFER_SIZE];   /* Output circular buffer.*/
+    uint8_t ob[USBSERIAL_BUFFERS_SIZE]; /* Output circular buffer.*/
 };
 
 typedef struct SerialUSBDriver SerialUSBDriver;

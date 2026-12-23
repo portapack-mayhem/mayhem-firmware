@@ -43,7 +43,7 @@ SerialUSBDriver SUSBD1;
 /* Static DMA buffer for Bulk IN transfers. usb_transfer_schedule() hands this
  * address directly to USB0 DMA and returns before the host reads it, so a
  * stack buffer would be overwritten while the transfer is still in flight. */
-static uint8_t tx_buff[USB_BULK_BUFFER_SIZE];
+static uint8_t tx_buff[USBSERIAL_BUFFERS_SIZE];
 static BSEMAPHORE_DECL(tx_ready_sem, FALSE);
 
 static void tx_transfer_complete(void* user_data, unsigned int bytes_transferred) {
@@ -82,8 +82,8 @@ static void onotify(GenericQueue* qp) {
             break;
         }
 
-        if (n > USB_BULK_BUFFER_SIZE) {
-            n = USB_BULK_BUFFER_SIZE;
+        if (n > USBSERIAL_BUFFERS_SIZE) {
+            n = USBSERIAL_BUFFERS_SIZE;
         }
 
         for (int i = 0; i < n; i++) {
