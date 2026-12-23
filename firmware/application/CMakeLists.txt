@@ -44,7 +44,22 @@ if(cpp20_supported)
 else()
 	set(USE_CPPOPT "-std=c++17")
 endif()
-set(USE_CPPOPT "${USE_CPPOPT} -fno-rtti -fno-exceptions -Weffc++ -Wuninitialized -Wno-volatile")
+set(USE_CPPOPT "${USE_CPPOPT} -fno-rtti -fno-exceptions -Weffc++ -Wuninitialized")
+
+# C++ standard deprecations that the vendored ChibiOS 2.6 headers use when
+# included from C++: compound assignment to volatile, and the register storage
+# class, which GCC requires to bind a variable to an explicit register
+# (port_lock()/port_unlock() in chcore_v7m.h).
+#
+# Each -Wno-* is passed only when the compiler knows the positive form. GCC
+# accepts an unknown -Wno-* silently, then reports "unrecognized command line
+# option" as soon as any other diagnostic fires.
+foreach(cxx_warning volatile register)
+	check_cxx_compiler_flag("-W${cxx_warning}" cxx_warn_${cxx_warning}_supported)
+	if(cxx_warn_${cxx_warning}_supported)
+		set(USE_CPPOPT "${USE_CPPOPT} -Wno-${cxx_warning}")
+	endif()
+endforeach()
 
 # Enable this if you want the linker to remove unused code and data
 set(USE_LINK_GC yes)
@@ -192,6 +207,7 @@ set(CPPSRC
 	${COMMON}/battery.cpp
 	${COMMON}/performance_counter.cpp
 	${COMMON}/bmpfile.cpp
+	${COMMON}/gpio.cpp
 	app_settings.cpp
 	audio.cpp
 	baseband_api.cpp
@@ -207,6 +223,7 @@ set(CPPSRC
 	freqman_db.cpp
 	freqman.cpp
 	io_convert.cpp
+	lcd_tuning_file.cpp
 	io_file.cpp
 	io_wave.cpp
 	iq_trim.cpp
@@ -230,6 +247,7 @@ set(CPPSRC
 	qrcodegen.cpp
 	radio.cpp
 	receiver_model.cpp
+	spec_an_sweep.cpp
 	recent_entries.cpp
 	replay_thread.cpp
 	rf_path.cpp
@@ -238,7 +256,6 @@ set(CPPSRC
 	serializer.cpp
 	spectrum_color_lut.cpp
 	string_format.cpp
-	temperature_logger.cpp
 	theme.cpp
 	touch.cpp
 	tone_key.cpp
@@ -279,16 +296,12 @@ set(CPPSRC
 	ui/ui_tone_key.cpp
 	ui/ui_transmitter.cpp
 	ui/ui_bmpview.cpp
-	apps/ais_app.cpp
 	apps/analog_audio_app.cpp
 	apps/ble_rx_app.cpp
 	apps/ble_tx_app.cpp
 	apps/capture_app.cpp
 	apps/pocsag_app.cpp
 	apps/ui_about_simple.cpp
-	apps/ui_adsb_rx.cpp
-	apps/ui_aprs_rx.cpp
-	apps/ui_aprs_tx.cpp
 	apps/ui_battinfo.cpp
 	apps/ui_bmp_file_viewer.cpp
 	apps/ui_btle_rx.cpp
@@ -489,26 +502,43 @@ add_custom_command(
 	DEPENDS ${HACKRF_CPLD_TOOL} ${HACKRF_CPLD_XSVF_PATH}
 )
 
+
 add_executable(${PROJECT_NAME}.elf ${CSRC} ${CPPSRC} ${ASMSRC})
 target_link_options(${PROJECT_NAME}.elf PRIVATE
     "LINKER:--defsym,LD_FLASH_SIZE=${FLASH_BYTES_LIMIT_SIZE}"
 )
-set_target_properties(${PROJECT_NAME}.elf PROPERTIES LINK_DEPENDS ${LDSCRIPT})
+# NB: LPC43xx_M0.ld does INCLUDE external.ld, so that one has to be listed too -
+# otherwise editing the external app section rules silently does not relink.
+set_target_properties(${PROJECT_NAME}.elf PROPERTIES
+    LINK_DEPENDS "${LDSCRIPT};${CMAKE_BINARY_DIR}/firmware/application/external/external.ld")
+target_link_libraries(${PROJECT_NAME}.elf ${LIBS} "-L${CMAKE_CURRENT_BINARY_DIR}" "-L${CMAKE_CURRENT_BINARY_DIR}/external" "-L${CMAKE_CURRENT_LIST_DIR}/external")
+
 add_definitions(${DEFS})
 include_directories(. ${INCDIR})
 link_directories(${LLIBDIR})
-target_link_libraries(${PROJECT_NAME}.elf ${LIBS} "-L${CMAKE_CURRENT_LIST_DIR}/external")
 target_link_libraries(${PROJECT_NAME}.elf -Wl,-Map=${PROJECT_NAME}.map)
-target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+if(VERBOSE_BUILD)
+	target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+endif()
+# Keep the relocation entries in the .elf. "export_external_apps.py" uses them
+# to find the words in an external app's image that are addresses, instead of
+# guessing from the byte pattern. Only the .elf grows, the .bin and the .ppma
+# images are produced by objcopy and are unchanged.
+target_link_libraries(${PROJECT_NAME}.elf -Wl,--emit-relocs)
+
+set(BASEBAND_IMG_PATH ${CMAKE_BINARY_DIR}/firmware/baseband/baseband.img)
+set_source_files_properties(${BASEBAND_IMG_PATH} PROPERTIES GENERATED TRUE)
 
 add_custom_command(
 	OUTPUT ${PROJECT_NAME}.bin
-	COMMAND ${CMAKE_OBJCOPY} -v -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.bin --remove-section=.external_app_*
-	COMMAND ${EXPORT_EXTERNAL_APP_IMAGES} ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_OBJCOPY} ${EXTAPPLIST}
-	DEPENDS ${PROJECT_NAME}.elf
+	COMMAND ${CMAKE_OBJCOPY} ${OBJCOPY_VERBOSE_FLAG} -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.bin --remove-section=.external_app_*
+	COMMAND ${EXPORT_EXTERNAL_APP_IMAGES} ${TOOL_VERBOSE_FLAG} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_OBJCOPY} ${CMAKE_READELF} ${M4_CODE_SIZE} ${EXTAPPLIST}
+	DEPENDS ${PROJECT_NAME}.elf ${BASEBAND_IMG_PATH} ${EXPORT_EXTERNAL_APP_IMAGES}
 )
 
 add_custom_target(
 	${PROJECT_NAME}
 	DEPENDS ${PROJECT_NAME}.bin
 )
+
+add_dependencies(${PROJECT_NAME} baseband)

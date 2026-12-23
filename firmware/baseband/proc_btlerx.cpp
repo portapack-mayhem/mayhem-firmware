@@ -26,6 +26,7 @@
 #include "portapack_shared_memory.hpp"
 
 #include "event_m4.hpp"
+#include "audio_dma.hpp"
 
 inline float BTLERxProcessor::get_phase_diff(const complex16_t& sample0, const complex16_t& sample1) {
     // Calculate the phase difference between two samples.
@@ -375,6 +376,12 @@ void BTLERxProcessor::execute(const buffer_c8_t& buffer) {
 void BTLERxProcessor::on_message(const Message* const message) {
     if (message->id == Message::ID::BTLERxConfigure)
         configure(*reinterpret_cast<const BTLERxConfigureMessage*>(message));
+    else if (message->id == Message::ID::AudioBeep)
+        on_beep_message(*reinterpret_cast<const AudioBeepMessage*>(message));
+}
+
+void BTLERxProcessor::on_beep_message(const AudioBeepMessage& message) {
+    audio::dma::beep_start(message.freq, message.sample_rate, message.duration_ms);
 }
 
 void BTLERxProcessor::configure(const BTLERxConfigureMessage& message) {
@@ -385,6 +392,7 @@ void BTLERxProcessor::configure(const BTLERxConfigureMessage& message) {
 }
 
 int main() {
+    audio::dma::init_audio_out();
     EventDispatcher event_dispatcher{std::make_unique<BTLERxProcessor>()};
     event_dispatcher.run();
     return 0;

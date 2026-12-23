@@ -44,6 +44,156 @@ struct fir_taps_complex {
     std::array<complex16_t, N> taps;
 };
 
+/*
+ * 768kHz -> 384kHz half-band prefilter. The broad 80...304kHz
+ * transition makes this stage inexpensive while protecting the useful band.
+ */
+constexpr fir_taps_real<16> taps_audio_wide_halfband_0{
+    .low_frequency_normalized = -80000.0f / 768000.0f,
+    .high_frequency_normalized = 80000.0f / 768000.0f,
+    .transition_normalized = 224000.0f / 768000.0f,
+    .taps = {{
+        -171,
+        0,
+        1144,
+        0,
+        -4481,
+        0,
+        19892,
+        32767,
+        19892,
+        0,
+        -4481,
+        0,
+        1144,
+        0,
+        -171,
+        0,
+    }},
+};
+
+/*
+ * Spectrum capture anti-alias half-band filter. It is run only while a
+ * contiguous 256-sample FFT frame is being collected:
+ *   384kHz -> 192kHz (Zoom x1)
+ *   192kHz ->  96kHz (additional stage for Zoom x2)
+ *    96kHz ->  48kHz (additional stage for Zoom x3)
+ *    96kHz ->  48kHz -> 24kHz (after the direct /4 stage for Zoom x4)
+ */
+constexpr fir_taps_real<63> taps_audio_spectrum_halfband{
+    .low_frequency_normalized = -0.23f,
+    .high_frequency_normalized = 0.23f,
+    .transition_normalized = 0.04f,
+    .taps = {{
+        -15,
+        0,
+        37,
+        0,
+        -70,
+        0,
+        117,
+        0,
+        -184,
+        0,
+        274,
+        0,
+        -393,
+        0,
+        548,
+        0,
+        -751,
+        0,
+        1018,
+        0,
+        -1374,
+        0,
+        1872,
+        0,
+        -2622,
+        0,
+        3910,
+        0,
+        -6794,
+        0,
+        20812,
+        32767,
+        20812,
+        0,
+        -6794,
+        0,
+        3910,
+        0,
+        -2622,
+        0,
+        1872,
+        0,
+        -1374,
+        0,
+        1018,
+        0,
+        -751,
+        0,
+        548,
+        0,
+        -393,
+        0,
+        274,
+        0,
+        -184,
+        0,
+        117,
+        0,
+        -70,
+        0,
+        37,
+        0,
+        -16,
+    }},
+};
+
+/* Direct 384kHz -> 96kHz spectrum decimator for AM Zoom x4.
+ * Equiripple low-pass: passband edge 25.92kHz, stopband edge 70.08kHz.
+ */
+constexpr fir_taps_real<32> taps_audio_spectrum_decim_4{
+    .low_frequency_normalized = -25920.0f / 384000.0f,
+    .high_frequency_normalized = 25920.0f / 384000.0f,
+    .transition_normalized = 44160.0f / 384000.0f,
+    .taps = {{
+        -26,
+        -62,
+        -79,
+        -24,
+        126,
+        312,
+        377,
+        154,
+        -389,
+        -1020,
+        -1263,
+        -616,
+        1137,
+        3685,
+        6234,
+        7829,
+        7829,
+        6234,
+        3685,
+        1137,
+        -616,
+        -1263,
+        -1020,
+        -389,
+        154,
+        377,
+        312,
+        126,
+        -24,
+        -79,
+        -62,
+        -26,
+    }},
+};
+
 // NBFM 16K0F3E emission type /////////////////////////////////////////////
 
 // IFIR image-reject filter: fs=3072000, pass=8000, stop=344000, decim=8, fout=384000
@@ -869,6 +1019,96 @@ constexpr fir_taps_complex<64> taps_2k8_usb_channel{
         {-41, -45},
         {15, -145},
         {0, 0},
+    }},
+};
+
+// WSPR RX USB channel //////////////////////////////////////////////
+//
+// Complex USB filter for the WSPR RX frontend, applied at 24 kHz after the
+// real 11k0 channel filter and before demodulate::SSB (real-part extraction).
+// It makes the decoder path sideband-selective: the LSB image of a signal at
+// -f is rejected instead of being folded onto +f by Re{}.
+//
+// Filter design:
+//   fs = 24000, N = 64, real prototype low-pass fc = (1500+1800)/2 = 1650 Hz,
+//   Hamming window, shifted by +1500 Hz -> complex passband 0..3000 Hz,
+//   transition 300 Hz; taps normalized to passband gain 1.0 in Q16
+//   (passband |H| = 65532/65536 = -0.001 dB), quantized to int16.
+// Measured response (DFT of these exact int16 taps):
+//   1400/1500/1600 Hz: 0.00 dB; image band -1400/-1500/-1600 Hz:
+//   -60.8 / -67.5 / -55.9 dB; +3000 Hz: -3.0 dB, +3300 Hz: -10.6 dB,
+//   +4000 Hz: -60.4 dB. The lower (negative) transition is wider: -500 Hz is
+//   -20 dB and -1000 Hz is -61 dB; the WSPR LSB image (-1400..-1600) is in
+//   the deep stopband. Peak tap 8770 (< 32767).
+constexpr fir_taps_complex<64> taps_wspr_usb_24k{
+    .low_frequency_normalized = 0,
+    .high_frequency_normalized = 3000.0f / 24000.0f,
+    .transition_normalized = 300.0f / 24000.0f,
+    .taps = {{
+        {45, 9},
+        {27, 18},
+        {6, 9},
+        {-4, -18},
+        {11, -55},
+        {54, -80},
+        {109, -73},
+        {144, -29},
+        {127, 25},
+        {57, 38},
+        {-21, -32},
+        {-35, -178},
+        {65, -329},
+        {258, -386},
+        {437, -292},
+        {469, -93},
+        {292, 58},
+        {-14, -9},
+        {-241, -360},
+        {-173, -869},
+        {250, -1256},
+        {837, -1253},
+        {1212, -810},
+        {1028, -205},
+        {235, 47},
+        {-793, -530},
+        {-1363, -2039},
+        {-804, -4043},
+        {1129, -5677},
+        {4033, -6035},
+        {6947, -4642},
+        {8770, -1744},
+        {8770, 1744},
+        {6947, 4642},
+        {4033, 6035},
+        {1129, 5677},
+        {-804, 4043},
+        {-1363, 2039},
+        {-793, 530},
+        {235, -47},
+        {1028, 205},
+        {1212, 810},
+        {837, 1253},
+        {250, 1256},
+        {-173, 869},
+        {-241, 360},
+        {-14, 9},
+        {292, -58},
+        {469, 93},
+        {437, 292},
+        {258, 386},
+        {65, 329},
+        {-35, 178},
+        {-21, 32},
+        {57, -38},
+        {127, -25},
+        {144, 29},
+        {109, 73},
+        {54, 80},
+        {11, 55},
+        {-4, 18},
+        {6, -9},
+        {27, -18},
+        {45, -9},
     }},
 };
 
@@ -2068,6 +2308,22 @@ static constexpr fir_taps_complex<63> taps_1k5_LSB_channel = {
         {0, 0},
         {0, 0},
     }},
+};
+
+// TETRA 25kHz filters
+// IFIR wideband pre-filter: fs=3072000, pass=90000, decim=8, fout=384000
+constexpr fir_taps_real<24> taps_25k0_tetra_decim_0 = {
+    .low_frequency_normalized = -90000.0f / 3072000.0f,
+    .high_frequency_normalized = 90000.0f / 3072000.0f,
+    .transition_normalized = 160000.0f / 3072000.0f,
+    .taps = {{55, 122, 244, 424, 666, 965, 1308, 1669, 2019, 2321, 2544, 2663, 2663, 2544, 2321, 2019, 1669, 1308, 965, 666, 424, 244, 122, 55}},
+};
+// IFIR channel filter: fs=384000, pass=15000, decim=8, fout=48000
+constexpr fir_taps_real<32> taps_25k0_tetra_decim_1 = {
+    .low_frequency_normalized = -15000.0f / 384000.0f,
+    .high_frequency_normalized = 15000.0f / 384000.0f,
+    .transition_normalized = 25000.0f / 384000.0f,
+    .taps = {{2, -18, -60, -124, -198, -259, -267, -177, 53, 448, 1003, 1677, 2398, 3068, 3585, 3868, 3868, 3585, 3068, 2398, 1677, 1003, 448, 53, -177, -267, -259, -198, -124, -60, -18, 2}},
 };
 
 #endif /*__DSP_FIR_TAPS_H__*/

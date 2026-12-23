@@ -105,6 +105,85 @@
 #define RSSI_PITCH_WEIGHT (float(BEEP_MAX_FREQ - BEEP_BASE_FREQ) / RSSI_CEILING)
 #define DEFAULT_AUDIO_SAMPLE_RATE 24000
 
+// Vaisala RS41 matched filter: one 4800 bit/s symbol (8 samples at 38.4 kHz), half a 2400 Hz
+// cycle for +/-2400 Hz GFSK deviation; gain 1/8.
+constexpr std::array<std::complex<float>, 8> rs41_taps_38k4_8{{
+    {0.12500000f, 0.00000000f},
+    {0.11548494f, 0.04783543f},
+    {0.08838835f, 0.08838835f},
+    {0.04783543f, 0.11548494f},
+    {0.00000000f, 0.12500000f},
+    {-0.04783543f, 0.11548494f},
+    {-0.08838835f, 0.08838835f},
+    {-0.11548494f, 0.04783543f},
+}};
+
+// MRZ matched filter: one 2400 Hz cycle over 16 taps at 38.4 kHz, i.e. one 2400 chip/s
+// chip; gain 1/16 (sinusoid / number of taps), as the AIS taps are scaled.
+constexpr std::array<std::complex<float>, 16> mrz_taps_38k4_16{{
+    {0.06250000f, 0.00000000f},
+    {0.05774247f, 0.02391771f},
+    {0.04419417f, 0.04419417f},
+    {0.02391771f, 0.05774247f},
+    {0.00000000f, 0.06250000f},
+    {-0.02391771f, 0.05774247f},
+    {-0.04419417f, 0.04419417f},
+    {-0.05774247f, 0.02391771f},
+    {-0.06250000f, 0.00000000f},
+    {-0.05774247f, -0.02391771f},
+    {-0.04419417f, -0.04419417f},
+    {-0.02391771f, -0.05774247f},
+    {0.00000000f, -0.06250000f},
+    {0.02391771f, -0.05774247f},
+    {0.04419417f, -0.04419417f},
+    {0.05774247f, -0.02391771f},
+}};
+
+// iMS-100 matched filter: as the MRZ one, one 2400 chip/s chip over 16 taps, but tuned to the
+// +/-3600 Hz deviation measured on a live iMS-100 (404.5 MHz): with the +/-2400 Hz taps no frame of
+// that recording passed, and on simulated noisy signals these decode frames up to 500 Hz off tune.
+constexpr std::array<std::complex<float>, 16> ims100_taps_38k4_16{{
+    {0.06250000f, 0.00000000f},
+    {0.05196685f, 0.03472314f},
+    {0.02391771f, 0.05774247f},
+    {-0.01219315f, 0.06129908f},
+    {-0.04419417f, 0.04419417f},
+    {-0.06129908f, 0.01219315f},
+    {-0.05774247f, -0.02391771f},
+    {-0.03472314f, -0.05196685f},
+    {0.00000000f, -0.06250000f},
+    {0.03472314f, -0.05196685f},
+    {0.05774247f, -0.02391771f},
+    {0.06129908f, 0.01219315f},
+    {0.04419417f, 0.04419417f},
+    {0.01219315f, 0.06129908f},
+    {-0.02391771f, 0.05774247f},
+    {-0.05196685f, 0.03472314f},
+}};
+
+// DFM matched filter: one 2500 chip/s chip over 16 taps, tuned to 2000 Hz. The DFM-17 sends GFSK of
+// about +/-3000 Hz peak, but its Manchester chips rarely reach the peak: on the sigidwiki DFM-17 IQ
+// recording with added noise these taps decode 86/88 frames at 8 dB SNR where the iMS-100 +/-3600 Hz
+// taps decode none.
+constexpr std::array<std::complex<float>, 16> dfm_taps_38k4_16{{
+    {0.06250000f, 0.00000000f},
+    {0.05918313f, 0.02008997f},
+    {0.04958458f, 0.03804759f},
+    {0.03472314f, 0.05196685f},
+    {0.01617619f, 0.06037036f},
+    {-0.00408770f, 0.06236618f},
+    {-0.02391771f, 0.05774247f},
+    {-0.04120911f, 0.04698999f},
+    {-0.05412659f, 0.03125000f},
+    {-0.06129908f, 0.01219315f},
+    {-0.06196530f, -0.00815789f},
+    {-0.05605455f, -0.02764304f},
+    {-0.04419417f, -0.04419417f},
+    {-0.02764304f, -0.05605455f},
+    {-0.00815789f, -0.06196530f},
+    {0.01219315f, -0.06129908f},
+}};
+
 class SondeProcessor : public BasebandProcessor {
    public:
     SondeProcessor();
@@ -147,6 +226,8 @@ class SondeProcessor : public BasebandProcessor {
             shared_memory.application_queue.push(message);
         }};
 
+    dsp::matched_filter::MatchedFilter mf_rs41{rs41_taps_38k4_8, 2};
+
     clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_4800{
         19200,
         4800,
@@ -155,13 +236,99 @@ class SondeProcessor : public BasebandProcessor {
             const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
             this->packet_builder_fsk_4800_Vaisala.execute(sliced_symbol);
         }};
+    // Sync on the full 64-bit RS41 header (0x10B6CA11229612F8, LSB-first on air), allowing 4 bit errors.
+    // The 312 remaining bytes (2496 bits) of a standard 320-byte frame follow (bytes 0x08..0x13F).
     PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_4800_Vaisala{
-        {0b00001000011011010101001110001000, 32, 1},  // euquiq Header detects 4 of 8 bytes 0x10B6CA11 /this is in raw format) (these bits are not passed at the beginning of packet)
-        //{ 0b0000100001101101010100111000100001000100011010010100100000011111, 64, 1 }, //euquiq whole header detection would be 8 bytes.
+        {0x086D53884469481FULL, 64, 4},
         {},
-        {320 * 8},
+        {312 * 8},
         [this](const baseband::Packet& packet) {
             const SondePacketMessage message{sonde::Packet::Type::Vaisala_RS41_SG, packet};
+            shared_memory.application_queue.push(message);
+        }};
+
+    // MRZ-N1 / MP3-H1 (Meteo-Radiy, 403 MHz, issue #3309): 1200 bit/s Manchester, so
+    // 2400 chips/s. It gets its own matched filter, one chip long and tuned to +/-2400 Hz:
+    // the shared 4-tap filter above spans a quarter of a chip, and on a recorded MP3-H1
+    // it left about one data bit in ten wrong, against 64 of the 65 frames with this one.
+    dsp::matched_filter::MatchedFilter mf_mrz{mrz_taps_38k4_16, 2};
+
+    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2400{
+        19200,
+        2400,
+        {0.0555f},
+        [this](const float raw_symbol) {
+            const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
+            this->packet_builder_fsk_2400_MRZ.execute(sliced_symbol);
+        }};
+    // Sync on the whole 44-chip header, "1001" x9 + "10101010", allowing one chip error: the
+    // "1001" run alone also matches the AA AA that ends every frame, and a looser match
+    // fires a chip early and loses the frame. 800 chips cover the rest of the 51-byte frame.
+    // A shorter 752-chip payload, ending before the next frame's header, caught twice the
+    // frames on a recording, but on a live sonde nothing was received with it any more.
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2400_MRZ{
+        {0b10011001100110011001100110011001100110101010ULL, 44, 1},
+        {},
+        {800},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Meteoradiy_MRZ, packet};
+            shared_memory.application_queue.push(message);
+        }};
+
+    // Meisei iMS-100 (after rs1729/RS demod/mod/meisei100mod.c): 1200 bit/s biphase-S, 2400 chips/s.
+    dsp::matched_filter::MatchedFilter mf_ims100{ims100_taps_38k4_16, 2};
+
+    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2400_iMS100{
+        19200,
+        2400,
+        {0.0555f},
+        [this](const float raw_symbol) {
+            const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
+            this->packet_builder_fsk_2400_iMS100.execute(sliced_symbol);
+        }};
+    // Sync on the 48 chips of header 0x049DCE, sent inverted or not (biphase-S is differential),
+    // allowing two chip errors; the 1152 chips after it are the rest of the 0.5 s frame:
+    // 6 BCH blocks, header 0xFB6230, 6 more BCH blocks.
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2400_iMS100{
+        {0xAAB52B34CACDULL, 48, 2, true},
+        {},
+        {1152},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Meisei_iMS100, packet};
+            shared_memory.application_queue.push(message);
+        }};
+
+    // GRAW DFM-09 / DFM-17 (after rs1729/RS demod/mod/dfm09mod.c): 1250 bit/s Manchester, 2500 chips/s.
+    // It shares the iMS-100 matched filter (one 2400/s chip long, +/-3600 Hz).
+    dsp::matched_filter::MatchedFilter mf_dfm{dfm_taps_38k4_16, 2};
+
+    clock_recovery::ClockRecovery<clock_recovery::FixedErrorFilter> clock_recovery_fsk_2500_DFM{
+        19200,
+        2500,
+        {0.0555f},
+        [this](const float raw_symbol) {
+            const uint_fast8_t sliced_symbol = (raw_symbol >= 0.0f) ? 1 : 0;
+            this->packet_builder_fsk_2500_DFM.execute(sliced_symbol);
+            this->packet_builder_fsk_2500_DFM_inv.execute(sliced_symbol ^ 1);
+        }};
+    // Sync on the 32 chips of header 0x45CF, allowing two chip errors; the 528 chips after it are
+    // the rest of the 280-bit frame. The polarity of the chips depends on the sonde and receiver,
+    // and Manchester can't tell: a second builder takes the inverted chips, so every packet arrives
+    // the right way up.
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2500_DFM{
+        {0b10011010100110010101101001010101, 32, 2},
+        {},
+        {528},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Graw_DFM, packet};
+            shared_memory.application_queue.push(message);
+        }};
+    PacketBuilder<BitPattern, NeverMatch, FixedLength> packet_builder_fsk_2500_DFM_inv{
+        {0b10011010100110010101101001010101, 32, 2},
+        {},
+        {528},
+        [this](const baseband::Packet& packet) {
+            const SondePacketMessage message{sonde::Packet::Type::Graw_DFM, packet};
             shared_memory.application_queue.push(message);
         }};
 

@@ -201,15 +201,11 @@ void Widget::set_style(const Style* new_style) {
 }
 
 const Style& Widget::style() const {
-    if (style_ != nullptr)
-        return *style_;
-    else {
-        auto p = parent();
-        if (p == nullptr)
-            // TODO: debug
-            while (true);
-        return p->style();
+    for (const Widget* curr = this; curr; curr = curr->parent()) {
+        if (curr->style_) return *curr->style_;
     }
+    // default style should always be set by SystemView
+    return *style_;
 }
 
 void Widget::drawn(bool v) {
@@ -2595,9 +2591,12 @@ void SymField::set_value(std::string_view value) {
     if (value.length() > value_.length())
         return;
 
-    // Right-align string in field.
-    auto left_padding = value_.length() - value.length();
-    value_ = std::string(static_cast<size_t>(left_padding), '\0') + std::string{value};
+    // Left-align the string in the field, padding the remainder on the right. The only
+    // caller that passes a string is APRS TX (its source/dest callsigns), which must
+    // stay left-aligned. On load the stored value has its trailing pad trimmed, so
+    // right-aligning it turned "DEST" into "  DEST" and produced an invalid frame (#3299).
+    auto right_padding = value_.length() - value.length();
+    value_ = std::string{value} + std::string(static_cast<size_t>(right_padding), '\0');
     ensure_all_symbols();
 }
 

@@ -91,13 +91,19 @@ class MorseRadioView : public ui::View {
         MORSE_AM_LSB,
     };
     uint8_t saved_mode = MORSE_AM_CW;
+    bool sidetone_on = false;
+    uint32_t sidetone_freq_setting = 800;
 
     app_settings::SettingsManager settings_{
         "rx_morse_radio",
         app_settings::Mode::RX,
         {
             {"cwmode"sv, &saved_mode},
+            {"sidetone"sv, &sidetone_on},
+            {"stfreq"sv, &sidetone_freq_setting},
         }};
+
+    void send_morse_config();
 
     RxFrequencyField field_frequency{
         {UI_POS_X(0), UI_POS_Y(0)},
@@ -122,15 +128,15 @@ class MorseRadioView : public ui::View {
         ' ',
     };
     ui::Text txt_speed{{UI_POS_X(23), UI_POS_Y(1), UI_POS_WIDTH(3), UI_POS_HEIGHT(1)}, "??"};
-    ui::Text txt_last{{UI_POS_X(12), UI_POS_Y(4), UI_POS_WIDTH_REMAINING(12), UI_POS_HEIGHT(1)}, ""};
+    ui::Text txt_last{{UI_POS_X(12), UI_POS_Y(4) + 8, UI_POS_WIDTH_REMAINING(12), UI_POS_HEIGHT(1)}, ""};
     ui::Text txt_freq{{UI_POS_X(21), UI_POS_Y(2), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)}, "??"};
-    ui::Text txt_clip{{UI_POS_X(15), UI_POS_Y(3), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)}, "clipping"};
-    ui::Console console_text{{UI_POS_X(0), UI_POS_Y(5), UI_POS_MAXWIDTH, UI_POS_HEIGHT_REMAINING(7)}};
+    ui::Text txt_clip{{UI_POS_X(15), UI_POS_Y(3) + 8, UI_POS_WIDTH(5), UI_POS_HEIGHT(1)}, "clipping"};
+    ui::Console console_text{{UI_POS_X(0), UI_POS_Y(5) + 8, UI_POS_MAXWIDTH, UI_POS_HEIGHT_REMAINING(8)}};
     ui::Labels labels{
         {{UI_POS_X(0), UI_POS_Y(1)}, "Squelch:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(15), UI_POS_Y(1)}, "Speed:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(26), UI_POS_Y(1)}, "wpm", Theme::getInstance()->fg_light->foreground},
-        {{UI_POS_X(0), UI_POS_Y(4)}, "Last seq.:", Theme::getInstance()->fg_light->foreground},
+        {{UI_POS_X(0), UI_POS_Y(4) + 8}, "Last seq.:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(15), UI_POS_Y(2)}, "Tone:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(27), UI_POS_Y(2)}, "Hz", Theme::getInstance()->fg_light->foreground}};
 
@@ -146,6 +152,14 @@ class MorseRadioView : public ui::View {
         }};
 
     Checkbox chk_log{{UI_POS_X(0), UI_POS_Y(2)}, 12, "Log", false};
+    Checkbox chk_sidetone{{UI_POS_X(0), UI_POS_Y(3) + 8}, 8, "Sidetone", true};
+    NumberField field_sidetone_freq{
+        {UI_POS_X(11), UI_POS_Y(3) + 8},
+        4,
+        {100, 2000},
+        50,
+        ' ',
+    };
     ui::Button btn_clear{{UI_POS_X(0), UI_POS_Y_BOTTOM(2), UI_POS_WIDTH(6), UI_POS_HEIGHT(1)}, "CLR"};
 
     std::string arr_color[4] = {STR_COLOR_WHITE, STR_COLOR_RED, STR_COLOR_YELLOW, STR_COLOR_GREEN};

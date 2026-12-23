@@ -131,6 +131,19 @@ void JammerView::focus() {
 }
 
 JammerView::~JammerView() {
+    // Capture current UI state so settings_ saves it on destruction (#2881).
+    setting_type_ = options_type.selected_index();
+    setting_speed_ = options_speed.selected_index();
+    setting_hop_ = options_hop.selected_index();
+    setting_timetx_ = field_timetx.value();
+    setting_timepause_ = field_timepause.value();
+    setting_jitter_ = field_jitter.value();
+    for (size_t r = 0; r < 3; r++) {
+        setting_range_en_[r] = range_views[r]->check_enabled.value();
+        setting_range_center_[r] = range_views[r]->center;
+        setting_range_width_[r] = range_views[r]->width;
+    }
+
     transmitter_model.disable();
     baseband::shutdown();
 }
@@ -284,7 +297,7 @@ void JammerView::on_timer() {
 JammerView::JammerView(NavigationView& nav)
     : nav_{nav} {
     Rect view_rect = {0, 3 * 8, screen_width, 80};
-    baseband::run_prepared_image(portapack::memory::map::m4_code.base());
+    baseband::run_image(portapack::spi_flash::image_tag_jammer);
 
     add_children({&tab_view,
                   &view_range_a,
@@ -307,17 +320,20 @@ JammerView::JammerView(NavigationView& nav)
     view_range_b.set_parent_rect(view_rect);
     view_range_c.set_parent_rect(view_rect);
 
-    view_range_a.check_enabled.set_value(true);
-    view_range_a.frequency_range.enabled = true;
-    view_range_a.update_center(315'000'000);
-    view_range_a.update_width(1'000'000);
+    // Apply persisted settings (#2881); defaults mirror the originals.
+    for (size_t r = 0; r < 3; r++) {
+        range_views[r]->check_enabled.set_value(setting_range_en_[r]);
+        range_views[r]->frequency_range.enabled = setting_range_en_[r];
+        range_views[r]->update_center(setting_range_center_[r]);
+        range_views[r]->update_width(setting_range_width_[r]);
+    }
 
-    options_type.set_selected_index(3);
-    options_speed.set_selected_index(3);
-    options_hop.set_selected_index(0);
-    field_timetx.set_value(30);
-    field_timepause.set_value(0);
-    field_jitter.set_value(0);
+    options_type.set_selected_index(setting_type_);
+    options_speed.set_selected_index(setting_speed_);
+    options_hop.set_selected_index(setting_hop_);
+    field_timetx.set_value(setting_timetx_);
+    field_timepause.set_value(setting_timepause_);
+    field_jitter.set_value(setting_jitter_);
     field_gain.set_value(transmitter_model.tx_gain());
     field_amp.set_value(transmitter_model.rf_amp());
     button_transmit.set_style(&style_val);
@@ -407,8 +423,26 @@ JammerView::JammerView(NavigationView& nav)
     button_transmit.on_select = [this](Button&) {
         if (jamming || cooling)
             stop_tx();
-        else
-            start_tx();
+        else {
+            if (options_hop.selected_index_value() * 10 < 50) {
+                nav_.display_modal(
+                    "Warning",
+                    "Hopping interval is\nbelow 50ms.\n\n"
+                    "THIS WILL FREEZE\nTHE HACKRF.\n"
+                    "Press RESET button\nto stop.\n\n"
+                    "Are you sure?",
+                    YESNO,
+                    [this](bool choice) {
+                        if (choice) {
+                            chThdSleepMilliseconds(50);
+                            start_tx();
+                        }
+                    },
+                    TRUE);
+            } else {
+                start_tx();
+            }
+        }
     };
 }
 

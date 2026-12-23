@@ -33,6 +33,16 @@ set(MAKE_SPI_IMAGE ${PROJECT_SOURCE_DIR}/tools/make_spi_image.py)
 set(MAKE_IMAGE_CHUNK ${PROJECT_SOURCE_DIR}/tools/make_image_chunk.py)
 set(LZ4 lz4)
 
+if(VERBOSE_BUILD)
+	set(OBJCOPY_VERBOSE_FLAG -v)
+	set(LZ4_FLAGS -f -9)
+	set(TOOL_VERBOSE_FLAG --verbose)
+else()
+	set(OBJCOPY_VERBOSE_FLAG)
+	set(LZ4_FLAGS -q -f -9)
+	set(TOOL_VERBOSE_FLAG)
+endif()
+
 set(FIRMWARE_NAME portapack-mayhem-firmware)
 set(FIRMWARE_FILENAME ${FIRMWARE_NAME}.bin)
 set(PPFW_FILENAME "portapack-mayhem_OCI.ppfw.tar")
@@ -57,6 +67,8 @@ add_subdirectory(baseband)
 add_subdirectory(standalone)
 add_subdirectory(test)
 
+add_dependencies(application.elf libopencm3_hackrf_usb)
+
 if(BOARD STREQUAL "PRALINE")
 	math(EXPR PRALINE_FINAL_SIZE "4 * 1024 * 1024")
 	set(PRALINE_FPGA_BIN ${CMAKE_CURRENT_SOURCE_DIR}/../hackrf/firmware/fpga/build/praline_fpga.bin)
@@ -65,11 +77,10 @@ if(BOARD STREQUAL "PRALINE")
 	# NOTE: Dependencies break if the .bin files aren't included in DEPENDS. WTF, CMake?
 	add_custom_command(
 		OUTPUT ${FIRMWARE_FILENAME}
-		COMMAND ${MAKE_SPI_IMAGE} ${application_BINARY_DIR}/application.bin ${baseband_BINARY_DIR}/baseband.img ${FIRMWARE_FILENAME} ${FLASH_BYTES_LIMIT_SIZE}
+		COMMAND ${MAKE_SPI_IMAGE} ${TOOL_VERBOSE_FLAG} ${application_BINARY_DIR}/application.bin ${baseband_BINARY_DIR}/baseband.img ${FIRMWARE_FILENAME} ${FLASH_BYTES_LIMIT_SIZE} ${application_BINARY_DIR}/application.elf ${CMAKE_READELF}
 		# PRALINE: Append FPGA bitstream to firmware at offset 0x380000
 		# The base firmware is 3.5MB, FPGA bitstream gets appended at the end of it, final size is 4MB
-		COMMAND ${CMAKE_COMMAND} -E echo "Appending PRALINE FPGA bitstream to firmware..."
-		COMMAND python3 ${APPEND_FPGA_SCRIPT} ${FIRMWARE_FILENAME} ${PRALINE_FPGA_BIN} ${FIRMWARE_FILENAME}.tmp ${PRALINE_FINAL_SIZE}
+		COMMAND python3 ${APPEND_FPGA_SCRIPT} ${TOOL_VERBOSE_FLAG} ${FIRMWARE_FILENAME} ${PRALINE_FPGA_BIN} ${FIRMWARE_FILENAME}.tmp ${PRALINE_FINAL_SIZE}
 		COMMAND ${CMAKE_COMMAND} -E rename ${FIRMWARE_FILENAME}.tmp ${FIRMWARE_FILENAME}
 		DEPENDS baseband application ${MAKE_SPI_IMAGE}
 			${baseband_BINARY_DIR}/baseband.img ${application_BINARY_DIR}/application.bin
@@ -80,7 +91,7 @@ else() # Sadly this part had to be duplicated (or at least I couldn't find a bet
 	# NOTE: Dependencies break if the .bin files aren't included in DEPENDS. WTF, CMake?
 	add_custom_command(
 		OUTPUT ${FIRMWARE_FILENAME}
-		COMMAND ${MAKE_SPI_IMAGE} ${application_BINARY_DIR}/application.bin ${baseband_BINARY_DIR}/baseband.img ${FIRMWARE_FILENAME} ${FLASH_BYTES_LIMIT_SIZE}
+		COMMAND ${MAKE_SPI_IMAGE} ${TOOL_VERBOSE_FLAG} ${application_BINARY_DIR}/application.bin ${baseband_BINARY_DIR}/baseband.img ${FIRMWARE_FILENAME} ${FLASH_BYTES_LIMIT_SIZE} ${application_BINARY_DIR}/application.elf ${CMAKE_READELF}
 		DEPENDS baseband application ${MAKE_SPI_IMAGE}
 			${baseband_BINARY_DIR}/baseband.img ${application_BINARY_DIR}/application.bin
 		VERBATIM
@@ -127,7 +138,7 @@ add_custom_command(
 	COMMAND mkdir -p firmware_tar/APPS
 	COMMAND cp application/*.ppma firmware_tar/APPS
 	COMMAND cp standalone/*/*.ppmp firmware_tar/APPS
-	COMMAND cd firmware_tar && tar -cvaf ../${PPFW_FILENAME} *
+	COMMAND cd firmware_tar && tar -caf ../${PPFW_FILENAME} *
 	DEPENDS firmware ${FIRMWARE_FILENAME} standalone_apps
 	# Dont use VERBATIM here as it prevents usage of globbing (*)
 	# There shouldnt be any funny business in the filenames above :)

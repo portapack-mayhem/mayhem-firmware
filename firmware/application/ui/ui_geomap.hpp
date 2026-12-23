@@ -2,6 +2,9 @@
  * Copyright (C) 2015 Jared Boone, ShareBrained Technology, Inc.
  * Copyright (C) 2017 Furrtek
  * Copyright (C) 2024 Mark Thompson
+ * Copyright (C) 2026 Dmytro Onyshko
+ * Copyright (C) 2026 Khanfar
+ * Copyright (C) 2026 gullradriel, Nilorea Studio Inc.
  *
  * This file is part of PortaPack.
  *
@@ -30,13 +33,16 @@
 #include "bmpfile.hpp"
 #include "mathdef.hpp"
 
+#include <array>
+#include <cstdio>
+#include <inttypes.h>
 #include "portapack.hpp"
 
 namespace ui {
 
 #define MAX_MAP_ZOOM_IN 4000
-#define MAX_MAP_ZOOM_OUT 10
-#define MAP_ZOOM_RESOLUTION_LIMIT 5  // Max zoom-in to show map; rect height & width must divide into this evenly
+#define MAX_MAP_ZOOM_OUT 15
+#define MAP_ZOOM_RESOLUTION_LIMIT 10  // Max zoom-in to show map;
 
 #define INVALID_LAT_LON 200
 #define INVALID_ANGLE 400
@@ -74,17 +80,148 @@ struct GeoMarker {
     }
 };
 
+class BMPFileCache {
+   public:
+    struct Slot {
+        BMPFile bmp{};
+        int32_t x{};
+        int32_t y{};
+        int32_t z{};
+        uint16_t last_used{};
+        bool used{false};
+    };
+
+    BMPFileCache(Slot* slots, size_t count)
+        : slots_(slots), count_(count) {
+    }
+
+    BMPFileCache(const BMPFileCache&) = delete;
+    BMPFileCache& operator=(const BMPFileCache&) = delete;
+
+    // Slots own their BMP files and close them on destruction. This borrowed
+    // view must not access slots that may already have been destroyed.
+
+    BMPFile* get(const int32_t z, const int32_t x, const int32_t y) {
+        // Cache hit.
+        for (size_t i = 0; i < count_; ++i) {
+            auto& slot = slots_[i];
+            if (slot.used && slot.x == x && slot.y == y && slot.z == z) {
+                slot.last_used = next_stamp();
+                return &slot.bmp;
+            }
+        }
+
+        // Select free slot first, otherwise LRU slot.
+        Slot* target = nullptr;
+        uint16_t oldest = 0xFFFFu;
+        for (size_t i = 0; i < count_; ++i) {
+            auto& slot = slots_[i];
+            if (!slot.used) {
+                target = &slot;
+                break;
+            }
+            if (!target || slot.last_used < oldest) {
+                oldest = slot.last_used;
+                target = &slot;
+            }
+        }
+
+        if (!target) {
+            return nullptr;
+        }
+
+        if (target->used) {
+            target->bmp.close();
+            target->used = false;
+        }
+
+        // OSM tile path convention: <base>/<z>/<x>/<y>.bmp
+        char path_buffer[64];
+        snprintf(path_buffer, sizeof(path_buffer), "/OSM/%" PRId32 "/%" PRId32 "/%" PRId32 ".bmp", z, x, y);
+
+        if (!target->bmp.open(path_buffer, true)) {
+            target->bmp.close();
+            return nullptr;
+        }
+
+        target->x = x;
+        target->y = y;
+        target->z = z;
+        target->last_used = next_stamp();
+        target->used = true;
+        return &target->bmp;
+    }
+
+    void clear() {
+        for (size_t i = 0; i < count_; ++i) {
+            auto& slot = slots_[i];
+            if (slot.used) {
+                slot.bmp.close();
+                slot.used = false;
+            }
+        }
+    }
+
+   private:
+    friend class GeoMapBase;
+
+    void bind_storage(Slot* slots, size_t count) {
+        slots_ = slots;
+        count_ = count;
+    }
+
+    uint16_t next_stamp() {
+        if (++stamp_ == 0) {
+            uint16_t v = 1;
+            for (size_t i = 0; i < count_; ++i) {
+                auto& slot = slots_[i];
+                if (slot.used) {
+                    slot.last_used = v++;
+                }
+            }
+            stamp_ = v;
+        }
+        return stamp_;
+    }
+    Slot* slots_;
+    size_t count_;
+    uint16_t stamp_{0};
+};
+
+// A degrees/minutes/seconds sub-field whose encoder turns are handed to the owning
+// GeoPos instead of being applied locally. GeoPos keeps the coordinate as a signed
+// arcsecond value, so panning stays continuous across 0 - including the (-1, 0) band
+// along the equator and the Greenwich meridian that a magnitude field cannot cross on
+// its own (see issue #3317). The field still displays an unsigned magnitude; the sign
+// lives in the hemisphere field next to it.
+class GeoPosField : public NumberField {
+   public:
+    using NumberField::NumberField;
+
+    std::function<void(int32_t)> on_delta{};
+
+    bool on_encoder(const EncoderEvent delta) override {
+        if (on_delta) {
+            on_delta(delta);
+            return true;
+        }
+        return NumberField::on_encoder(delta);
+    }
+};
+
 class GeoPos : public View {
    public:
     enum alt_unit {
         FEET = 0,
-        METERS
+        METERS,
+        COG  // course over ground in degrees (marine targets, issue #2784)
     };
     enum spd_unit {
         NONE = 0,
         MPH,
         KMPH,
         KNOTS,
+        SOG,  // speed over ground in knots (marine targets, issue #2784)
         HIDDEN = 255
     };
 
@@ -108,15 +245,32 @@ class GeoPos : public View {
     void set_report_change(bool v);
 
    private:
+    // Signed arcsecond view of the DMS fields. The encoder handlers work on these so a
+    // turn moves the coordinate along the number line, flipping the hemisphere and
+    // reflecting the magnitude when it crosses 0 (issue #3317).
+    static constexpr int32_t lat_arcsecond_limit = 90 * 3600;
+    static constexpr int32_t lon_arcsecond_limit = 180 * 3600;
+    int32_t lat_arcseconds();
+    int32_t lon_arcseconds();
+    void set_lat_arcseconds(int32_t arcseconds);
+    void set_lon_arcseconds(int32_t arcseconds);
+    void adjust_lat(int32_t arcsecond_delta);
+    void adjust_lon(int32_t arcsecond_delta);
+    void report_position();
+
     bool read_only{false};
     bool report_change{true};
     alt_unit altitude_unit_{};
     spd_unit speed_unit_{};
 
     Labels labels_position{
-        {{1 * 8, UI_POS_Y(0)}, "Alt:", Theme::getInstance()->fg_light->foreground},
         {{1 * 8, 1 * 16}, "Lat:    \xB0  '  \"", Theme::getInstance()->fg_light->foreground},  // 0xB0 is degree ° symbol in our 8x16 font
         {{1 * 8, 2 * 16}, "Lon:    \xB0  '  \"", Theme::getInstance()->fg_light->foreground},
+    };
+    // Kept separate from the Lat/Lon labels so the altitude row's caption can switch
+    // to "CoG:" for marine targets without re-declaring the coordinate labels (#2784).
+    Labels label_alt_position{
+        {{1 * 8, UI_POS_Y(0)}, "Alt:", Theme::getInstance()->fg_light->foreground},
     };
     Labels label_spd_position{
         {{15 * 8, UI_POS_Y(0)}, "Spd:", Theme::getInstance()->fg_light->foreground},
@@ -141,20 +295,29 @@ class GeoPos : public View {
         {25 * 8, UI_POS_Y(0), 5 * 8, 16},
         ""};
 
-    NumberField field_lat_degrees{
+    // Sign is held by the hemisphere field, not by the degrees field: an
+    // int32_t degrees field has no negative zero, so a coordinate in
+    // (-1, 0) could not otherwise be represented (see issue #3234).
+    OptionsField field_lat_hemisphere{
         {5 * 8, 1 * 16},
-        4,
-        {-90, 90},
         1,
-        ' '};
-    NumberField field_lat_minutes{
+        {{"N", 0},
+         {"S", 1}}};
+    GeoPosField field_lat_degrees{
+        {6 * 8, 1 * 16},
+        3,
+        {0, 90},
+        1,
+        ' ',
+        false};
+    GeoPosField field_lat_minutes{
         {10 * 8, 1 * 16},
         2,
         {0, 59},
         1,
         ' ',
         true};
-    NumberField field_lat_seconds{
+    GeoPosField field_lat_seconds{
         {13 * 8, 1 * 16},
         2,
         {0, 59},
@@ -165,20 +328,26 @@ class GeoPos : public View {
         {17 * 8, 1 * 16, 13 * 8, 1 * 16},
         ""};
 
-    NumberField field_lon_degrees{
+    OptionsField field_lon_hemisphere{
         {5 * 8, 2 * 16},
-        4,
-        {-180, 180},
         1,
-        ' '};
-    NumberField field_lon_minutes{
+        {{"E", 0},
+         {"W", 1}}};
+    GeoPosField field_lon_degrees{
+        {6 * 8, 2 * 16},
+        3,
+        {0, 180},
+        1,
+        ' ',
+        false};
+    GeoPosField field_lon_minutes{
         {10 * 8, 2 * 16},
         2,
         {0, 59},
         1,
         ' ',
         true};
-    NumberField field_lon_seconds{
+    GeoPosField field_lon_seconds{
         {13 * 8, 2 * 16},
         2,
         {0, 59},
@@ -201,16 +370,21 @@ enum MapType {
     MAP_TYPE_BIN
 };
 
-class GeoMap : public Widget {
+// Rendering and navigation share one implementation, independent of storage size.
+class GeoMapBase : public Widget {
    public:
+    GeoMapBase(Rect parent_rect, BMPFileCache::Slot* tiles, size_t tile_count, GeoMarker* markers, size_t marker_count);
+
     std::function<void(float, float, bool)> on_move{};
 
-    GeoMap(Rect parent_rect);
+    GeoMapBase(const GeoMapBase&) = delete;
+    GeoMapBase& operator=(const GeoMapBase&) = delete;
 
     void paint(Painter& painter) override;
 
     bool on_touch(const TouchEvent event) override;
     bool on_encoder(const EncoderEvent delta) override;
+    bool on_key(const KeyEvent key) override;  // arrow keys pan the view (when the map has focus)
     bool on_keyboard(const KeyboardEvent event) override;
 
     void update_my_position(float lat, float lon, int32_t altitude);
@@ -237,17 +411,66 @@ class GeoMap : public Widget {
     }
     bool hide_center_marker() { return hide_center_marker_; }
 
-    static const int NumMarkerListElements = 30;
+    /* Pan the view by a screen-pixel delta (drag the map following the finger). */
+    void pan(int dx, int dy);
+
+    /* The followed item's real position. Normally it sits under the centre marker, but
+     * while the user free-pans (manual_panning) the centre marker is replaced by the pan
+     * crosshair, so this is drawn at its geo position instead - otherwise the followed
+     * station/aircraft/sonde would vanish the moment you pan away from centre. */
+    void set_tracked_marker(float lat, float lon, uint16_t angle) {
+        // While free-panning the marker is drawn at its geo position; if it moves or its
+        // label changes (e.g. ADS-B sets the callsign via update_tag() first), the map
+        // under its old pixels must be repainted or it leaves a trail (paint() only clears
+        // the background when redraw_map is set).
+        if (manual_panning_ && has_tracked_marker_ &&
+            (tracked_marker_.lat != lat || tracked_marker_.lon != lon ||
+             tracked_marker_.angle != angle || tracked_marker_.tag != tag_))
+            redraw_map = true;
+        tracked_marker_.lat = lat;
+        tracked_marker_.lon = lon;
+        tracked_marker_.angle = angle;
+        tracked_marker_.tag = tag_;
+        tracked_marker_.color = Color::red();
+        has_tracked_marker_ = true;
+    }
 
     void clear_markers();
     MapMarkerStored store_marker(GeoMarker& marker);
 
+    /* Reads the given .bin map instead of /ADSB/world_map.bin. Call before init(). An
+     * app that picks its own map wants that map, so this also turns the OSM tiles off. */
+    void set_map_file(const std::filesystem::path& path);
+
+    /* Screen position of a coordinate, relative to the widget's top-left corner. May be
+     * outside the widget when the coordinate is off the visible part of the map. */
+    ui::Point geo_to_pixel(float lat, float lon);
+
+    /* Redraws the whole map on the next paint, for callers that draw over it. */
+    void refresh();
+
+    /* Zoom level as used by on_encoder(): 1 is one map pixel per screen pixel, n > 1
+     * magnifies n times and -n shows n map pixels per screen pixel (0 and -1 are not
+     * used). set_zoom() takes any value on that scale. */
+    int16_t zoom() const { return map_zoom; }
+    void set_zoom(int16_t zoom);
+
+    float center_lat() const { return lat_; }
+    float center_lon() const { return lon_; }
+
+   protected:
+    explicit GeoMapBase(Rect parent_rect);
+    // Called once by GeoMap after its embedded arrays have been constructed.
+    void bind_storage(BMPFileCache::Slot* tiles, size_t tile_count, GeoMarker* markers, size_t marker_count);
+
    private:
+    void update_zoom();
+    void read_map_line(int32_t seek_x, int32_t seek_y, ui::Dim width);
     void draw_scale(Painter& painter);
     ui::Point item_rect_pixel(GeoMarker& item);
     GeoPoint lat_lon_to_map_pixel(float lat, float lon);
     void draw_marker_item(Painter& painter, GeoMarker& item, const Color color, const Color fontColor = Color::white(), const Color backColor = Color::black());
-    void draw_marker(Painter& painter, const ui::Point itemPoint, const uint16_t itemAngle, const std::string itemTag, const Color color = Color::red(), const Color fontColor = Color::white(), const Color backColor = Color::black());
+    void draw_marker(Painter& painter, const ui::Point itemPoint, const uint16_t itemAngle, const std::string& itemTag, const Color color = Color::red(), const Color fontColor = Color::white(), const Color backColor = Color::black());
     void draw_markers(Painter& painter);
     void draw_mypos(Painter& painter);
     void draw_bearing(const Point origin, const uint16_t angle, uint32_t size, const Color color);
@@ -264,6 +487,9 @@ class GeoMap : public Widget {
     double lat_to_pixel_y_tile(double lat, int zoom);
     double tile_pixel_x_to_lon(int x, int zoom);
     double tile_pixel_y_to_lat(int y, int zoom);
+
+    std::vector<ui::Color> map_line_buffer{};
+
     uint8_t map_osm_zoom{5};
     uint8_t map_osm_real_zoom{5};
     double viewport_top_left_px = 0;
@@ -273,6 +499,8 @@ class GeoMap : public Widget {
     bool hide_center_marker_{false};
     GeoMapMode mode_{};
     File map_file{};
+    std::filesystem::path map_file_path{};
+    BMPFileCache bmp_cache;
     bool map_opened{};
     bool map_visible{};
     uint16_t map_width{}, map_height{};
@@ -292,15 +520,33 @@ class GeoMap : public Widget {
     uint16_t angle_{};
     std::string tag_{};
 
+    // The followed item, drawn at its geo position while free-panning (see set_tracked_marker).
+    GeoMarker tracked_marker_{};
+    bool has_tracked_marker_{false};
+
     // the portapack's position data ( for example injected from serial )
     GeoMarker my_pos{INVALID_LAT_LON, INVALID_LAT_LON, INVALID_ANGLE, ""};  // lat, lon, angle, tag
     int32_t my_altitude{0};
 
     int markerListLen{0};
-    GeoMarker markerList[NumMarkerListElements];
+    GeoMarker* markerList;
+    size_t marker_capacity_;
     bool redraw_map{true};
     bool use_osm{false};
     bool has_osm{false};
+};
+
+// Existing clients keep embedded storage with their original capacities.
+class GeoMap : public GeoMapBase {
+   public:
+    static constexpr size_t TileCacheSlots = 9;
+    static constexpr int NumMarkerListElements = 30;
+
+    explicit GeoMap(Rect parent_rect);
+
+   private:
+    std::array<BMPFileCache::Slot, TileCacheSlots> tiles_{};
+    std::array<GeoMarker, NumMarkerListElements> markers_{};
 };
 
 class GeoMapView : public View {

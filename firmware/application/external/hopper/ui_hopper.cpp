@@ -2,7 +2,7 @@
  * Copyright (C) 2015 Jared Boone, ShareBrained Technology, Inc.
  * Copyright (C) 2016 Furrtek
  * Copyright (C) 2020 euquiq
- * copyleft 2024 zxkmm AKA zix aka sommermorgentraum
+ * Copyright (C) 2024 zxkmm
  *
  * This file is part of PortaPack.
  *
@@ -251,7 +251,7 @@ HopperView::HopperView(
     NavigationView& nav)
     : nav_{nav} {
     // baseband::run_image(portapack::spi_flash::image_tag_jammer);
-    baseband::run_prepared_image(portapack::memory::map::m4_code.base());
+    baseband::run_image(portapack::spi_flash::image_tag_jammer);
 
     add_children({&menu_freq_list,
                   &button_load_list,
@@ -330,19 +330,22 @@ HopperView::HopperView(
         if (jamming || cooling) {
             stop_tx();
         } else {
-            // if hop speed is 0, alert the user that this will cause a freeze on UI
-            if (options_hop.selected_index_value() == 0) {
+            if (options_hop.selected_index_value() < 50) {
                 nav_.display_modal(
-                    "Warning", "Hopping set to 0ms (fastest).\n\nTHIS WILL FREEZE THE HACKRF,\npress RESET button to stop\n\nAre you sure?", YESNO, [this](bool choice) {
+                    "Warning",
+                    "Hopping interval is\nbelow 50ms.\n\n"
+                    "THIS WILL FREEZE\nTHE HACKRF.\n"
+                    "Press RESET button\nto stop.\n\n"
+                    "Are you sure?",
+                    YESNO,
+                    [this](bool choice) {
                         if (choice) {
-                            // Wait for UI update before the freeze
                             chThdSleepMilliseconds(50);
                             start_tx();
                         }
                     },
                     TRUE);
             } else {
-                // if hop speed is not 0, just start the transmission
                 start_tx();
             }
         }

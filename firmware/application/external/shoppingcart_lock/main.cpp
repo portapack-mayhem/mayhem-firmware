@@ -7,10 +7,14 @@
 #include "shoppingcart_lock.hpp"
 #include "ui_navigation.hpp"
 #include "external_app.hpp"
+#include "portapack.hpp"
 
 namespace ui::external_app::shoppingcart_lock {
 void initialize_app(NavigationView& nav) {
-    baseband::run_prepared_image(portapack::memory::map::m4_code.base());
+#ifdef PRALINE
+    portapack::clock_manager.set_sampling_frequency(1536000, true);
+#endif
+    baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
     nav.push<ShoppingCartLock>();
 }
 }  // namespace ui::external_app::shoppingcart_lock

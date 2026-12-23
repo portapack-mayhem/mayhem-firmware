@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2014 Jared Boone, ShareBrained Technology, Inc.
- * copyleft 2024 zxkmm AKA zix aka sommermorgentraum
+ * Copyright (C) 2024 zxkmm
  *
  * This file is part of PortaPack.
  *

@@ -533,7 +533,7 @@ BLERxView::BLERxView(NavigationView& nav)
         logging = v;
 
         if (logger && logging)
-            logger->append(bletx_dir.string() + "/Packets/BLETx_" + to_string_timestamp(rtc_time::now()) + ".TXT");
+            logger->append(blerx_dir.string() + "/Logs/BLERx_" + to_string_timestamp(rtc_time::now()) + ".TXT");
     };
 
     check_serial_log.on_select = [this](Checkbox&, bool v) {

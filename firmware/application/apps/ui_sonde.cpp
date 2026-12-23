@@ -158,7 +158,9 @@ void SondeView::on_packet(const sonde::Packet& packet) {
 
         text_timestamp.set(to_string_datetime(packet.received_at(), TimeFormat::YMDHMS));
 
-        text_voltage.set(unit_auto_scale(packet.battery_voltage(), 2, 2) + "V");
+        const uint32_t voltage = packet.battery_voltage();
+        if (voltage != sonde::Packet::NO_VALUE)  // not in every frame: keep the last one
+            text_voltage.set(unit_auto_scale(voltage, 2, 2) + "V");
 
         text_frame.set(to_string_dec_uint(packet.frame(), 0));  // euquiq: integrate frame #, temp & humid.
 
@@ -177,7 +179,9 @@ void SondeView::on_packet(const sonde::Packet& packet) {
 
         gps_info = packet.get_GPS_data();
 
-        if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
+        if (!gps_info.is_valid()) {
+            // iMS-100 odd frames and most DFM frames complete no position: leave the speed alone
+        } else if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
             // calculate speeds
             float vspeed = 0;
             time_t currpackettime = rtc_time::rtcToUnixUTC(packet.received_at());

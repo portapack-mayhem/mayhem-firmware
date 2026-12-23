@@ -32,6 +32,18 @@
 
 namespace lcd {
 
+constexpr size_t GAMMA_LEN = 15;
+constexpr uint8_t TUNING_BGR_SWAP = 0x01;
+
+/* Raw ILI9341 panel tuning: E0h/E1h gamma, C5h/C7h VCOM, MADCTL BGR swap. */
+struct panel_tuning_t {
+    uint8_t flags{0};
+    uint8_t vcom2{0};
+    uint8_t vcom1[2]{0, 0};
+    uint8_t gamma_pos[GAMMA_LEN]{};
+    uint8_t gamma_neg[GAMMA_LEN]{};
+};
+
 class ILI9341 {
    public:
     ILI9341()
@@ -47,6 +59,20 @@ class ILI9341 {
 
     void init();
     void shutdown();
+
+    /* Panel tuning (240x320 PortaPack panels only).
+     * default_tuning: built-in TN or IPS gamma/VCOM.
+     * set_override: user tuning loaded from the SD card, nullptr to clear.
+     * active_tuning: the override if set, else the built-in for the current mode.
+     * apply_tuning: live write of gamma/VCOM/BGR, used by the gamma tuner.
+     * apply_panel_config: re-apply inversion and the active tuning. */
+    static const uint8_t gamma_field_mask[GAMMA_LEN];
+    static void default_tuning(const bool ips, panel_tuning_t& t);
+    static void set_override(const panel_tuning_t* t);
+    static bool has_override();
+    static void active_tuning(panel_tuning_t& t);
+    void apply_tuning(const panel_tuning_t& t);
+    void apply_panel_config();
 
     void sleep(bool hw_sleep = true);
     void wake(bool hw_sleep = true);
@@ -150,6 +176,21 @@ class ILI9341 {
      */
     ui::Coord scroll_area_y(const ui::Coord y) const;
 
+    /* Landscape (320x240) on a 240x320 PortaPack panel, by exchanging rows
+     * and columns in MADCTL. Everything drawn afterwards, text included,
+     * comes out upright; ui::screen_width/height are swapped to match.
+     * flip picks which way the device is turned (false: D-pad on the right).
+     * Returns false where the panel is already >= 320 wide (nothing to do). */
+    bool set_landscape(const bool landscape, const bool flip = false);
+    bool is_landscape() const { return landscape_; }
+
+    /* Streaming writes: open a window once, then push any number of runs
+     * into it in row-major order. */
+    void start_pixels(const ui::Rect r);
+    void stream_pixels(const ui::Color* const colors, const size_t count);
+    void stream_pixels_lut(const uint8_t* const index, const ui::Color* const lut, const size_t count);
+    void stream_fill(const ui::Color color, const size_t count);
+
     ui::Dim width() { return ui::screen_width; }
     ui::Dim height() { return ui::screen_height; }
     ui::Rect screen_rect() { return {0, 0, width(), height()}; }
@@ -165,6 +206,7 @@ class ILI9341 {
         ui::Coord current_position;
     };
     scroll_t scroll_state;
+    bool landscape_{false};
 };
 
 } /* namespace lcd */

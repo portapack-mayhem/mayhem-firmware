@@ -50,6 +50,9 @@ void BoundSetting::parse(std::string_view value) {
         case SettingType::I64:
             parse_int(value, as<int64_t>());
             break;
+        case SettingType::U64:
+            parse_int(value, as<uint64_t>());
+            break;
         case SettingType::I32:
             parse_int(value, as<int32_t>());
             break;
@@ -87,6 +90,9 @@ void BoundSetting::write(File& file) const {
         case SettingType::I64:
             file.write(to_string_dec_int(as<int64_t>(), buffer, length), length);
             break;
+        case SettingType::U64:
+            file.write(to_string_dec_uint(as<uint64_t>(), buffer, length), length);
+            break;
         case SettingType::I32:
             file.write(to_string_dec_int(as<int32_t>(), buffer, length), length);
             break;
@@ -97,9 +103,8 @@ void BoundSetting::write(File& file) const {
             file.write(to_string_dec_uint(as<uint8_t>(), buffer, length), length);
             break;
         case SettingType::String: {
-            const auto& str = as<std::string>();
-            file.write(str.data(), str.length());
-            break;
+            file.write_line(as<std::string>());
+            return;
         }
         case SettingType::Bool:
             file.write(as<bool>() ? "1" : "0", 1);
@@ -198,6 +203,7 @@ void copy_to_radio_model(const AppSettings& settings) {
             settings.wfm_config_index,
             settings.wfmam_config_index,
             settings.squelch);
+        receiver_model.set_am_squelch_level(settings.am_squelch);
     }
 
     receiver_model.set_frequency_step(settings.step);
@@ -222,6 +228,7 @@ void copy_from_radio_model(AppSettings& settings) {
         settings.vga = receiver_model.vga();
         settings.rx_amp = receiver_model.rf_amp();
         settings.squelch = receiver_model.squelch_level();
+        settings.am_squelch = receiver_model.am_squelch_level();
 
         settings.modulation = static_cast<uint8_t>(receiver_model.modulation());
         settings.am_config_index = receiver_model.am_configuration();
@@ -283,6 +290,7 @@ SettingsManager::SettingsManager(
         bindings_.emplace_back("wfm_config_index"sv, &settings_.wfm_config_index);
         bindings_.emplace_back("wfmam_config_index"sv, &settings_.wfmam_config_index);
         bindings_.emplace_back("squelch"sv, &settings_.squelch);
+        bindings_.emplace_back("am_squelch"sv, &settings_.am_squelch);
     }
 
     // Common model settings.

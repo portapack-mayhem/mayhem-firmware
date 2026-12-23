@@ -7,7 +7,7 @@ namespace ui::external_app::morse_radio {
 
 MorseRadioView::MorseRadioView(ui::NavigationView& nav)
     : nav_(nav) {
-    baseband::run_prepared_image(portapack::memory::map::m4_code.base());
+    baseband::run_image(portapack::spi_flash::image_tag_morse);
     add_children({&rssi,
                   &field_rf_amp,
                   &field_lna,
@@ -23,6 +23,8 @@ MorseRadioView::MorseRadioView(ui::NavigationView& nav)
                   &console_text,
                   &labels,
                   &chk_log,
+                  &chk_sidetone,
+                  &field_sidetone_freq,
                   &field_squelch});
     field_frequency.set_step(100);
 
@@ -61,8 +63,8 @@ MorseRadioView::MorseRadioView(ui::NavigationView& nav)
             field_squelch.set_style(Theme::getInstance()->fg_dark);
             field_squelch.set_focusable(false);
         }
-        baseband::set_moreserx_config(mode);
         saved_mode = mode;
+        send_morse_config();
 
         audio::output::start();
         receiver_model.set_headphone_volume(receiver_model.headphone_volume());  // WM8731 hack.
@@ -79,6 +81,23 @@ MorseRadioView::MorseRadioView(ui::NavigationView& nav)
         if (logger && save_log)
             logger->init_daily_log(logs_dir);
     };
+
+    chk_sidetone.set_value(sidetone_on);
+    field_sidetone_freq.set_value(sidetone_freq_setting);
+    chk_sidetone.on_select = [this](Checkbox&, bool v) {
+        sidetone_on = v;
+        send_morse_config();
+    };
+    field_sidetone_freq.on_change = [this](int32_t v) {
+        sidetone_freq_setting = (uint32_t)v;
+        send_morse_config();
+    };
+}
+
+// The baseband reconfigures on each config message; the sidetone fields ride along
+// with the current mode so a toggle or tone change takes effect immediately.
+void MorseRadioView::send_morse_config() {
+    baseband::set_moreserx_config(saved_mode, sidetone_on, (uint16_t)sidetone_freq_setting);
 }
 
 void MorseLogger::init_daily_log(const std::filesystem::path& log_dir) {

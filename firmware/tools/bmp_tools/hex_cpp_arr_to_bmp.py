@@ -1,4 +1,4 @@
-# copyleft 2024 zxkmm AKA zix aka sommermorgentraum
+# Copyright (C) 2024 zxkmm
 
 import sys
 import re

@@ -69,6 +69,12 @@ class ClockManager {
     void disable_if_clocks();
 
     void set_sampling_frequency(const uint32_t frequency);
+#ifdef PRALINE
+    // Select digital streaming timing independently of the analog RF direction.
+    // If tx_timing is true, configure digital TX timing
+    // without enabling analog RF transmission.
+    void set_sampling_frequency(const uint32_t frequency, const bool tx_timing);
+#endif
 
     uint32_t get_sampling_frequency() const {
         return _base_band_frequency;
@@ -77,6 +83,29 @@ class ClockManager {
     void set_reference_ppb(const int32_t ppb);
 
 #ifdef PRALINE
+
+    enum class P1_Function {
+        TriggerIn,     // CTRL2: L, CTRL1: L, CTRL0: L
+        AuxClk1,       // CTRL2: L, CTRL1: L, CTRL0: H
+        ClkIn,         // CTRL2: L, CTRL1: H, CTRL0: L
+        TriggerOut,    // CTRL2: L, CTRL1: H, CTRL0: H
+        P22_ClkIn,     // CTRL2: H, CTRL1: L, CTRL0: L
+        P2_5,          // CTRL2: H, CTRL1: L, CTRL0: H
+        NotConnected,  // CTRL2: H, CTRL1: H, CTRL0: L (NC)
+        AuxClk2        // CTRL2: H, CTRL1: H, CTRL0: H
+    };
+
+    // Multiplexer 2 (P2) Functions - Based on P2_Control.csv
+    enum class P2_Function {
+        Clk3,       // CTRL1: L, CTRL0: X (Don't care)
+        TriggerIn,  // CTRL1: H, CTRL0: L
+        TriggerOut  // CTRL1: H, CTRL0: H
+    };
+
+    // Function declarations
+    void set_p1_control(P1_Function func);
+    void set_p2_control(P2_Function func);
+
     uint8_t get_resampling_n() const { return _resampling_n; }
 
     // Si5351 diagnostic methods
@@ -93,7 +122,15 @@ class ClockManager {
 
     void enable_clock_output(bool enable);
 
+    void portapack_tcxo_enable();
+    void portapack_tcxo_disable();
+
    private:
+#ifdef PRALINE
+    // CLKIN: datapath on A, system on B. XTAL: datapath on B, system on A.
+    // Only the datapath PLL may be reset after a rate change.
+    bool _datapath_pll_a{false};
+#endif
     I2C& i2c0;
     si5351::Si5351& clock_generator;
     Reference reference;

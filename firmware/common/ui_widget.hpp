@@ -250,6 +250,7 @@ class Labels : public Widget {
     Labels(std::initializer_list<Label> labels);
 
     void set_labels(std::initializer_list<Label> labels);
+    void change_label(size_t index, std::string label);
 
     void paint(Painter& painter) override;
     void getAccessibilityText(std::string& result) override;
@@ -297,7 +298,6 @@ class BigFrequency : public Widget {
 
    private:
     rf::Frequency _frequency;
-    rf::Frequency _previous_frequency{~0LL};
 
     static constexpr Dim digit_width = 32;
 
@@ -360,8 +360,8 @@ class Console : public Widget {
     Console(Rect parent_rect);
 
     void clear(bool clear_buffer);
-    void write(std::string message);
-    void writeln(std::string message);
+    void write(const std::string& message);
+    void writeln(const std::string& message);
 
     void paint(Painter&) override;
 
@@ -401,7 +401,7 @@ class Checkbox : public Widget {
     Checkbox& operator=(const Checkbox&) = delete;
     Checkbox& operator=(Checkbox&&) = delete;
 
-    void set_text(const std::string value);
+    void set_text(const std::string& value);
     bool set_value(const bool value);
     bool value() const;
 
@@ -439,7 +439,7 @@ class Button : public Widget {
         : Button{{}, {}} {
     }
 
-    void set_text(const std::string value);
+    void set_text(const std::string& value);
     std::string text() const;
 
     void paint(Painter& painter) override;
@@ -477,7 +477,7 @@ class ButtonWithEncoder : public Widget {
 
     std::function<void()> on_change{};
 
-    void set_text(const std::string value);
+    void set_text(const std::string& value);
     int32_t get_encoder_delta();
     void set_encoder_delta(const int32_t delta);
     std::string text() const;
@@ -516,7 +516,7 @@ class NewButton : public Widget {
     }
 
     void set_bitmap(const Bitmap* bitmap);
-    void set_text(const std::string value);
+    void set_text(const std::string& value);
     void set_color(Color value);
     void set_bg_color(Color value);
     void set_vertical_center(bool value);
@@ -808,7 +808,7 @@ class BatteryTextField : public Widget {
     BatteryTextField(Rect parent_rect, uint8_t percent);
     void paint(Painter& painter) override;
 
-    void set_battery(uint8_t valid_mask, uint8_t percentage, bool charge);
+    void set_battery(uint8_t valid_mask, uint8_t percentage, bool charge, bool batt_changed);
     void set_text(std::string_view value);
 
     bool on_key(KeyEvent key) override;
@@ -821,6 +821,7 @@ class BatteryTextField : public Widget {
     uint8_t percent_{102};
     uint8_t valid_{0};
     bool charge_{false};
+    bool batt_changed_{false};
 
     Style style{
         .font = font::fixed_5x8,
@@ -835,7 +836,7 @@ class BatteryIcon : public Widget {
 
     BatteryIcon(Rect parent_rect, uint8_t percent);
     void paint(Painter& painter) override;
-    void set_battery(uint8_t valid_mask, uint8_t percentage, bool charge);
+    void set_battery(uint8_t valid_mask, uint8_t percentage, bool charge, bool batt_changed);
 
     bool on_key(KeyEvent key) override;
     bool on_touch(TouchEvent event) override;
@@ -847,6 +848,7 @@ class BatteryIcon : public Widget {
     uint8_t percent_{102};
     uint8_t valid_{0};
     bool charge_{false};
+    bool batt_changed_{false};
 };
 
 class NumberField : public Widget {
@@ -871,7 +873,7 @@ class NumberField : public Widget {
     NumberField(NumberField&&) = delete;
 
     int32_t value() const;
-    void set_value(int32_t new_value, bool trigger_change = true);
+    void set_value(int32_t new_value, bool trigger_change = true, bool snap_to_step = true);
     void set_range(const int32_t min, const int32_t max);
     void set_step(const int32_t new_step);
 

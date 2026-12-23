@@ -6,8 +6,53 @@
 
 #include "i2cdevmanager.hpp"
 #include "i2cdev_ppmod.hpp"
+#include "core_control.hpp"
 
 namespace ui {
+
+namespace {
+std::string bundled_app_name;
+size_t bundled_offset = 0;
+
+inline std::filesystem::path external_app_path(const std::string& app_name) {
+    return apps_dir / std::filesystem::path{app_name + ".ppma"};
+}
+
+// Copies the baseband bundled after the app code into m4_code; the file position must be at m4_app_offset.
+bool copy_bundled_baseband(File& app, size_t m4_app_offset, uint32_t& checksum) {
+    for (size_t file_read_index = m4_app_offset;;) {
+        size_t bytes_to_read = std::filesystem::max_file_block_size;
+
+        // not aligned
+        if ((file_read_index % std::filesystem::max_file_block_size) != 0)
+            bytes_to_read = std::filesystem::max_file_block_size - (file_read_index % std::filesystem::max_file_block_size);
+
+        auto target_memory = reinterpret_cast<void*>(portapack::memory::map::m4_code.base() + file_read_index - m4_app_offset);
+
+        auto readResult = app.read(target_memory, bytes_to_read);
+        if (!readResult)
+            return false;
+
+        checksum += simple_checksum((uint32_t)target_memory, readResult.value());
+
+        if (readResult.value() != bytes_to_read)
+            break;
+        file_read_index += readResult.value();
+    }
+    return true;
+}
+
+// Re-copies the bundled baseband after another image overwrote it in m4_code.
+bool reload_bundled_baseband() {
+    File app;
+    if (app.open(external_app_path(bundled_app_name)))
+        return false;
+    if (!app.seek(bundled_offset))
+        return false;
+    uint32_t unused_checksum = 0;
+    return copy_bundled_baseband(app, bundled_offset, unused_checksum);
+}
+}  // namespace
 
 /* static */ std::vector<DynamicBitmap<16, 16>> ExternalItemsMenuLoader::bitmaps;
 
@@ -208,8 +253,11 @@ namespace ui {
             gridItem.bitmap = dyn_bmp.bitmap();
             bitmaps.push_back(std::move(dyn_bmp));
 
-            gridItem.on_select = [&nav, app_location, filePath]() {
-                if (!run_external_app(nav, filePath)) {
+            const auto filename = entry.path().stem();
+            std::string app_name = filename.string();
+
+            gridItem.on_select = [&nav, app_name]() {
+                if (!run_external_app(nav, app_name)) {
                     nav.display_modal("Error", "The .ppma file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
                 }
             };
@@ -273,11 +321,18 @@ namespace ui {
     return external_apps;
 }
 
-/* static */ bool ExternalItemsMenuLoader::run_external_app(ui::NavigationView& nav, std::filesystem::path filePath) {
+/* static */ bool ExternalItemsMenuLoader::run_external_app(ui::NavigationView& nav, const std::string& app_name) {
+    if (app_name.empty())
+        return false;
+    for (const unsigned char c : app_name) {
+        if (c == 0 || c == '/' || c == '\\')
+            return false;
+    }
+
     File app;
     uint32_t checksum{0};
 
-    auto openError = app.open(filePath);
+    auto openError = app.open(external_app_path(app_name));
     if (openError)
         return false;
 
@@ -310,27 +365,8 @@ namespace ui {
         }
 
         // copy baseband image
-        for (size_t file_read_index = application_information.m4_app_offset;; file_read_index += readResult.value()) {
-            size_t bytes_to_read = std::filesystem::max_file_block_size;
-
-            // not aligned
-            if ((file_read_index % std::filesystem::max_file_block_size) != 0)
-                bytes_to_read = std::filesystem::max_file_block_size - (file_read_index % std::filesystem::max_file_block_size);
-
-            if (bytes_to_read == 0)
-                break;
-
-            auto target_memory = reinterpret_cast<void*>(portapack::memory::map::m4_code.base() + file_read_index - application_information.m4_app_offset);
-
-            readResult = app.read(target_memory, bytes_to_read);
-            if (!readResult)
-                return false;
-
-            checksum += simple_checksum((uint32_t)target_memory, readResult.value());
-
-            if (readResult.value() != bytes_to_read)
-                break;
-        }
+        if (!copy_bundled_baseband(app, application_information.m4_app_offset, checksum))
+            return false;
     } else {
         // copy application image
         for (size_t file_read_index = 0; file_read_index < 80 * std::filesystem::max_file_block_size; file_read_index += std::filesystem::max_file_block_size) {
@@ -349,6 +385,15 @@ namespace ui {
 
     if (checksum != EXT_APP_EXPECTED_CHECKSUM)
         return false;
+
+    if (application_information.m4_app_offset != 0) {
+        bundled_app_name = std::string{app_name};
+        bundled_offset = application_information.m4_app_offset;
+        m4_set_bundled_reloader(reload_bundled_baseband);
+    } else {
+        m4_set_bundled_reloader(nullptr);
+        bundled_app_name = std::string{};
+    }
 
     application_information.externalAppEntry(nav);
     return true;

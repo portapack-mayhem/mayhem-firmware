@@ -28,6 +28,7 @@
 #define __MAX2831_H__
 
 #include "max283x.hpp"
+#include "rx_afe_policy.hpp"
 #include "gpio.hpp"
 #include "spi_arbiter.hpp"
 
@@ -151,6 +152,7 @@ constexpr uint16_t REG8_RSSI_MUX_MASK = 0x0300; /* D9:D8 */
 constexpr uint16_t REG8_RSSI_MUX_RSSI = (0 << REG8_RSSI_MUX_SHIFT);
 constexpr uint16_t REG8_RSSI_MUX_TEMP = (1 << REG8_RSSI_MUX_SHIFT);
 constexpr uint16_t REG8_RSSI_MUX_TX_POWER = (2 << REG8_RSSI_MUX_SHIFT);
+constexpr uint16_t REG8_RSSI_EN = (1 << 10);
 
 constexpr uint16_t REG8_RXVGA_GAIN_SPI_EN_SHIFT = 12;
 constexpr uint16_t REG8_RXVGA_GAIN_SPI_EN = (1 << REG8_RXVGA_GAIN_SPI_EN_SHIFT);
@@ -199,6 +201,7 @@ class MAX2831 : public MAX283x {
     void set_lna_gain(const int_fast8_t db) override;
     void set_vga_gain(const int_fast8_t db) override;
     void set_lpf_rf_bandwidth_rx(const uint32_t bandwidth_minimum) override;
+    void set_lpf_rf_bandwidth_rx(uint32_t bandwidth_minimum, rx_afe::NarrowbandPolicy policy);
     void set_lpf_rf_bandwidth_tx(const uint32_t bandwidth_minimum) override;
 
     bool set_frequency(const rf::Frequency lo_frequency) override;
@@ -212,6 +215,8 @@ class MAX2831 : public MAX283x {
 
     reg_t read(const address_t reg_num) override;
     void write(const address_t reg_num, const reg_t value) override;
+
+    void set_rssi_mux(const uint8_t mode);
 
    private:
     spi::arbiter::Target& _target;

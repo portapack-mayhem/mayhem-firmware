@@ -45,8 +45,8 @@ SdOverUsbView::SdOverUsbView(NavigationView& nav)
         sdcDisconnect(&SDCD1);
         sdcStop(&SDCD1);
 
-        portapack::shutdown(true);
-        baseband::run_prepared_image(portapack::memory::map::m4_code.base());
+        portapack::shutdown(true, false);
+        baseband::run_image(portapack::spi_flash::image_tag_usb_sd, false);
         m0_halt();
         /* will not return*/
     };

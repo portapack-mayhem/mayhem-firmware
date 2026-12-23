@@ -25,11 +25,17 @@
 #include "portapack_io.hpp"
 #include "portapack.hpp"
 
+#include "lpc43xx.inc"
+
 #include "hackrf_hal.hpp"
 using namespace hackrf::one;
 
 #include "lpc43xx_cpp.hpp"
 using namespace lpc43xx;
+
+#ifdef PRALINE
+#include "gpio.hpp"
+#endif
 
 #ifdef PRALINE
 extern "C" {
@@ -56,6 +62,11 @@ static_assert(si5351_inputs.f_clkin_out() == si5351_clkin_f, "CLKIN output frequ
 
 constexpr si5351::PLLInputSource::Type si5351c_pll_input_sources{
     si5351::PLLInputSource::PLLA_Source_XTAL | si5351::PLLInputSource::PLLB_Source_CLKIN | si5351::PLLInputSource::CLKIN_Div1};
+
+#ifdef PRALINE
+constexpr si5351::PLLInputSource::Type si5351c_pll_input_sources_both_clkin{
+    si5351::PLLInputSource::PLLA_Source_CLKIN | si5351::PLLInputSource::PLLB_Source_CLKIN | si5351::PLLInputSource::CLKIN_Div1};
+#endif
 
 constexpr si5351::PLLInputSource::Type si5351a_pll_input_sources{
     si5351::PLLInputSource::PLLA_Source_XTAL | si5351::PLLInputSource::PLLB_Source_XTAL | si5351::PLLInputSource::CLKIN_Div1};
@@ -325,6 +336,12 @@ static constexpr ClockControl::MultiSynthSource get_si5351a_reference_clock_gene
                ? ClockControl::MultiSynthSource::PLLA
                : ClockControl::MultiSynthSource::PLLB;
 }
+
+static constexpr ClockControl::MultiSynthSource get_si5351c_reference_clock_generator_pll(const ClockManager::ReferenceSource reference_source) {
+    return (reference_source == ClockManager::ReferenceSource::Xtal)
+               ? ClockControl::MultiSynthSource::PLLA
+               : ClockControl::MultiSynthSource::PLLB;
+}
 #else
 static constexpr ClockControl::MultiSynthSource get_si5351c_reference_clock_generator_pll(const ClockManager::ReferenceSource reference_source) {
     return (reference_source == ClockManager::ReferenceSource::Xtal)
@@ -406,64 +423,145 @@ std::string ClockManager::get_freq() {
            to_string_dec_uint((reference.frequency % 1000000) / 100, 4, '0') + " MHz";
 }
 
-static void portapack_tcxo_enable() {
+void ClockManager::portapack_tcxo_enable() {
+#ifdef PRALINE
+    gpio_control::clkin_ctrl.setActive();
+    set_p1_control(P1_Function::P22_ClkIn);
+#endif
     portapack::io.reference_oscillator(true);
 
     /* Delay >10ms at 96MHz clock speed for reference oscillator to start. */
     /* Delay an additional 1ms (arbitrary) for the clock generator to detect a signal. */
-    volatile uint32_t delay = 240000 + 24000;
+    volatile uint32_t delay = 2400000 + 24000;
     while (delay--);
 }
 
-static void portapack_tcxo_disable() {
+void ClockManager::portapack_tcxo_disable() {
+#ifdef PRALINE
+    gpio_control::clkin_ctrl.setInactive();
+#endif
     portapack::io.reference_oscillator(false);
 }
 
-#include "hackrf_gpio.hpp"
-using namespace hackrf::one;
-
-void ClockManager::init_clock_generator() {
 #ifdef PRALINE
-    // PRALINE: Configure clock input mux GPIO
-    // GPIO0_15 (clkin_ctrl) selects GP_CLKIN source:
-    //   0 = P1 connector (external)
-    //   1 = P22 (internal Si5351 CLK2)
-    constexpr GPIO gpio_clkin_ctrl = gpio[GPIO0_15];
-    gpio_clkin_ctrl.output();
-    gpio_clkin_ctrl.write(1);  // CLKIN_SIGNAL_P22 = 1 = internal Si5351 CLK2
+// Mayhem has no SCT transport client. Refuse to disturb CLK1 if a counter
+// inherited from another image is running; never halt or reconfigure SCT here.
+static bool xtal_sct_quiescent() {
+    if (!LPC_CCU1->CLK_M4_SCT_STAT.RUN)
+        return true;
+    const auto sct = reinterpret_cast<volatile const uint32_t*>(LPC_SCT_BASE);
+    const uint32_t config = sct[0];  // CONFIG.UNIFY, bit 0
+    const uint32_t ctrl = sct[1];    // CTRL.HALT_L/H, bits 2/18
+    return (ctrl & (1U << 2)) && ((config & 1U) || (ctrl & (1U << 18)));
+}
 
-    // Also enable MCU clock gate (GPIO0_8)
-    gpio_r9_mcu_clk_en.output();
-    gpio_r9_mcu_clk_en.write(1);
-#else
-    // HackRF One r9: GPIO0_8 (mcu_clk_en) gates Si5351 CLK2/CLK7 to GP_CLKIN
-    if (hackrf_r9) {
-        gpio_r9_mcu_clk_en.output();
-        gpio_r9_mcu_clk_en.write(1);
+static bool xtal_pll_b_locked(si5351::Si5351& generator) {
+    for (unsigned attempt = 0; attempt < 100; ++attempt) {
+        uint8_t status = 0;
+        if (!generator.read_register_checked(0, status))
+            return false;
+        // SYS_INIT, LOL_B, LOS_XTAL; absent CLKIN is expected in XTAL mode.
+        if (!(status & 0xc8))
+            return true;
+        chThdSleepMilliseconds(1);
     }
+    return false;
+}
+
+static bool xtal_clock_routing_verified(si5351::Si5351& generator) {
+    uint8_t value = 0;
+    if (!generator.read_register_checked(15, value) || (value & 0x0c))
+        return false;
+    for (unsigned output = 0; output < 8; ++output) {
+        if (!generator.read_register_checked(16 + output, value) ||
+            (value & 0x20) != (output < 2 ? 0x20 : 0))
+            return false;
+    }
+    const auto pll_b = si5351_pll_a_afe_800m.reg(1);
+    for (size_t i = 1; i < pll_b.size(); ++i) {
+        if (!generator.read_register_checked(pll_b[0] + i - 1, value) || value != pll_b[i])
+            return false;
+    }
+    return true;
+}
+
+[[noreturn]] static void xtal_clock_failure(const char* reason) {
+    chDbgPanic(reason);
+    while (true)
+        chThdSleepMilliseconds(1000);
+}
 #endif
 
+void ClockManager::init_clock_generator() {
     clock_generator.reset();
     clock_generator.set_crystal_internal_load_capacitance(CrystalInternalLoadCapacitance::XTAL_CL_8pF);
     clock_generator.enable_fanout();
 
 #ifdef PRALINE
-    /* PRALINE has Si5351A (NOT Si5351C like HackRF One OG).
-     * Must use Si5351A configuration: PLLA only, no CLKIN support.
-     *
-     * IMPORTANT: Follow HackRF reference sequence:
-     * 1. Set PLL input sources
-     * 2. Configure PLL and multisynths
-     * 3. Set clock control registers (AFTER multisynths!)
-     * 4. Reset PLLs
-     * 5. Enable outputs
+    constexpr size_t clock_generator_output_pro_mcu_clkin = 2;
+    auto si5351_clock_control_common = si5351a_clock_control_common;
+
+    /*
+     * Match the HackRF One init flow:
+     * 1. PLLA starts on the local 25MHz crystal (moved to CLKIN below when the
+     *    reference is CLKIN, then it drives only CLK0/CLK1).
+     * 2. PLLB starts on CLKIN; for XTAL operation it is moved to XTAL below.
+     * 3. CLK2 temporarily drives GP_CLKIN directly from CLKIN so we can
+     *    detect whether P22 is carrying a valid 10MHz reference.
+     * 4. Once the source is chosen, CLK2..CLK7 use the system PLL and only
+     *    CLK0/CLK1 use the other PLL, fed from the same selected reference.
      */
-    clock_generator.set_pll_input_sources(si5351a_pll_input_sources);
+    clock_generator.set_pll_input_sources(si5351c_pll_input_sources);
 
-    /* Skip MCU CLKIN setup and reference detection for PRALINE - not applicable */
-    reference = Reference{ReferenceSource::Xtal, 0};  // PLLA
+    clock_generator.set_clock_control(
+        clock_generator_output_pro_mcu_clkin,
+        si5351_clock_control_common[clock_generator_output_pro_mcu_clkin]
+            .clk_src(ClockControl::ClockSource::CLKIN)
+            .clk_pdn(ClockControl::ClockPowerDown::Power_On));
+    clock_generator.enable_output(clock_generator_output_pro_mcu_clkin);
 
-    /* Clock control will be set AFTER multisynth configuration - see below */
+    chThdSleepMilliseconds(20);
+    reference = choose_reference();
+    clock_generator.disable_output(clock_generator_output_pro_mcu_clkin);
+
+    const auto ref_pll =
+        get_si5351c_reference_clock_generator_pll(reference.source);
+
+    /* The DAC/ADC clock (CLK0) and the FPGA clock (CLK1) have to keep a fixed phase to each
+     * other: the FPGA hands I and Q over on opposite edges, and in TX CLK0 comes out of a /2
+     * output divider while CLK1 does not. Reprogramming the multisynths at a rate change
+     * leaves that relation to chance unless the PLL driving them is reset afterwards, which is
+     * what the reference firmware does (clock_gen.c: "Reset PLL to synchronize output clock
+     * phase"). Here the MCU clock (CLK2) shares the reference PLL, so that PLL must not be
+     * reset at run time. When the reference is CLKIN (PLL B), PLL A, which nothing else uses
+     * then, is fed from the same CLKIN with the same settings as PLL B and given to CLK0 and
+     * CLK1 alone, so it can be reset on every rate change while the sample clocks stay on the
+     * selected reference. With XTAL, A remains the system PLL and B supplies only CLK0/CLK1
+     * from the same XTAL, allowing B-only synchronization. Without this about half of all
+     * transmissions went out with I and Q swapped: a mirrored spectrum, invisible to AM/FM,
+     * fatal to LoRa. */
+    _datapath_pll_a = (ref_pll == ClockControl::MultiSynthSource::PLLB);
+    const auto datapath_pll = _datapath_pll_a ? ClockControl::MultiSynthSource::PLLA : ClockControl::MultiSynthSource::PLLB;
+    if (_datapath_pll_a) {
+        clock_generator.set_pll_input_sources(si5351c_pll_input_sources_both_clkin);
+    } else {
+        // Keep the system/CLK2 on A; only CLK0/CLK1 use the XTAL-fed B.
+        if (!xtal_sct_quiescent())
+            xtal_clock_failure("XTAL SCT active at boot");
+        clock_generator.set_pll_input_sources(si5351a_pll_input_sources);
+    }
+
+    const ClockControls si5351_clock_control = ClockControls{{
+        si5351_clock_control_common[0].ms_src(datapath_pll),
+        si5351_clock_control_common[1].ms_src(datapath_pll),
+        si5351_clock_control_common[2].ms_src(ref_pll),
+        si5351_clock_control_common[3].ms_src(ref_pll),
+        si5351_clock_control_common[4].ms_src(ref_pll),
+        si5351_clock_control_common[5].ms_src(ref_pll),
+        si5351_clock_control_common[6].ms_src(ref_pll),
+        si5351_clock_control_common[7].ms_src(ref_pll),
+    }};
+    clock_generator.set_clock_control_single_byte(si5351_clock_control);
 #else
     clock_generator.set_pll_input_sources(hackrf_r9
                                               ? si5351a_pll_input_sources
@@ -508,86 +606,53 @@ void ClockManager::init_clock_generator() {
 #endif
 
 #ifdef PRALINE
-
-    /* * Praline HackRF Pro Clock Assignments (800 MHz VCO Configuration)
-     * VCO Frequency: 800,000,000 Hz (Master Reference)
-     * * CLK0: AFE_CLK (MAX5864 Codec & FPGA ADC Interface)
-     *  - Note: Defines hardware sample rate. Essential for WFM purity.
-     * * CLK1: SCT_CLK (iCE40 FPGA System/Timing Clock)
-     *  - Note: Timing for SGPIO data bus; scales to 2x SR in wideband modes.
-     * * CLK2: MCU_CLKIN (LPC43xx MCU External Clock Input)
-     *  - Note: Synchronizes MCU processing to the RF clock tree.
-     * * CLK3: SG_CLK (Switching Regulator/Internal Logic Sync) SMA Port 1
-     *  - Note: Used for internal FPGA logic/gateware synchronization.
-     * * CLK4: P_CLK (MAX2831 Peripheral/Expansion Clock)
-     *  - Note: Routed to expansion headers for external hardware sync.
-     * * CLK5: AUX_CLK (RFFC5371 Auxiliary reference for secondary logic)
-     *  - Note: Provides additional timing flexibility for the iCE40 FPGA.
-     * * CLK6: SG_CLK (Switching Regulator/Internal Logic Sync) SMA Port 2
-     *  - Note: Used for internal FPGA logic/gateware synchronization.
-     * * CLK7: Unused / Power-Down
-     *  - State: Disabled (si5351a_ms6_7_off_reg)
-     *  - Note: Kept OFF to reduce EMI/RFI near the RF front-end.
-     * * CLKOUT: Optional external clock output on the header.
-     */
-
-    /* Write PLL A (800 MHz based on 25 MHz xtal for RF) and
-     * PLL B (800 MHZ based on 25 MHz xtalfor Digital)
-     * Use single-byte writes to debug I2C issues
-     */
-    {
-        // Write PLLA (Registers 26-33)
-        /* Write PLL A configuration (Base 26) */
-        const auto& pll_a = si5351_pll_a_800_reg;
-        for (size_t i = 1; i < pll_a.size(); i++) {
-            clock_generator.write_register(pll_a[0] + i - 1, pll_a[i]);
-        }
-
-        // Write PLLB (Registers 34-41)
-        /* Write PLL B configuration (Base 34) */
-        const auto& pll_b = si5351_pll_b_800_reg;
+    if (_datapath_pll_a) {
+        // Preserve Villu's CLKIN programming sequence unchanged.
+        clock_generator.write_pll_single_byte(0, si5351_pll_clkin_10m);
+        const auto& pll_b = si5351c_pll_b_clkin_reg;
         for (size_t i = 1; i < pll_b.size(); i++) {
             clock_generator.write_register(pll_b[0] + i - 1, pll_b[i]);
         }
+    } else if (!clock_generator.write_pll_checked(0, si5351_pll_a_afe_800m) ||
+               !clock_generator.write_pll_checked(1, si5351_pll_a_afe_800m)) {
+        xtal_clock_failure("XTAL PLL init write/readback failed");
     }
+    // CLK0: DAFE_CLK initial 4 MHz
+    clock_generator.write_ms_single_byte(
+        0,
+        si5351_ms_afe_4m);
 
-    /* Write multisynth configurations using single-byte writes */
-    // These cover all active channels on the Praline board
-    clock_generator.write_ms_single_byte(0, si5351_ms_afe_4m);   // CLK0: PLL A AFE Codec (4 MHz)
-    clock_generator.write_ms_single_byte(1, si5351_ms_10m);      // CLK1: PLL B SGPIO/FPGA Timing (10 MHz)
-    clock_generator.write_ms_single_byte(2, si5351_ms_afe_40m);  // CLK2: PLL A Audio and MCU Input (40 MHz)
-    clock_generator.write_ms_single_byte(3, si5351_ms_0_4m);     // CLK3: PLL B SMA Port 1 Logic Sync (4 MHz or 10 MHz)
-    clock_generator.write_ms_single_byte(4, si5351_ms_afe_40m);  // CLK4: PLL A MAX2831 Second IF (40 MHz)
-    clock_generator.write_ms_single_byte(5, si5351_ms_afe_40m);  // CLK5: PLL A RFFC5071First IF (40 MHz)
-    clock_generator.write_ms_single_byte(6, si5351_ms_0_4m);     // CLK6: PLL B SMA Port 2 Logic Sync (4 MHz or 10 MHz)
-    clock_generator.write_ms_single_byte(7, si5351_ms_0_4m);     // CLK7: PLL B Unused (4 MHz)
+    // CLK1: DSCT_CLK initial 10 MHz
+    clock_generator.write_ms_single_byte(
+        1,
+        si5351_ms_10m);
 
-    /* NOW set clock control registers (AFTER multisynths per HackRF reference) */
-    const auto ref_pll_a = ClockControl::MultiSynthSource::PLLA;
-    const auto ref_pll_b = ClockControl::MultiSynthSource::PLLB;
-    const ClockControls si5351_clock_control = ClockControls{{
-        si5351a_clock_control_common[0].ms_src(ref_pll_a),
-        si5351a_clock_control_common[1].ms_src(ref_pll_b),
-        si5351a_clock_control_common[2].ms_src(ref_pll_a),
-        si5351a_clock_control_common[3].ms_src(ref_pll_b),
-        si5351a_clock_control_common[4].ms_src(ref_pll_a),
-        si5351a_clock_control_common[5].ms_src(ref_pll_a),
-        si5351a_clock_control_common[6].ms_src(ref_pll_b),
-        si5351a_clock_control_common[7].ms_src(ref_pll_b),
-    }};
-    // clock_generator.set_clock_control(si5351_clock_control);
-    //  Use single-byte writes instead of multi-byte
-    clock_generator.set_clock_control_single_byte(si5351_clock_control);
+    // CLK2: MCU_CLK 40 MHz
+    clock_generator.write_ms_single_byte(
+        2,
+        si5351_ms_afe_40m);
 
-    // Don't write CLKS 3, 6, and 7 multisynth
-    // Ensure CLK3 clock control has Power_Off
-    // Verify output is disabled
-    clock_generator.disable_output(3);
-    clock_generator.disable_clock(3);
-    clock_generator.disable_output(6);
-    clock_generator.disable_clock(6);
-    clock_generator.disable_output(7);
-    clock_generator.disable_clock(7);
+    // CLK3: P2 clock mux, disabled below
+    clock_generator.write_ms_single_byte(
+        3,
+        si5351_ms_10m);
+
+    // CLK4: DXCVR_CLK 40 MHz
+    clock_generator.write_ms_single_byte(
+        4,
+        si5351_ms_afe_40m);
+
+    // CLK5: DMIX_CLK 40 MHz
+    clock_generator.write_ms_single_byte(
+        5,
+        si5351_ms_afe_40m);
+
+    {
+        const auto& ms6_7 = si5351a_ms6_7_off_reg;
+        for (size_t i = 1; i < ms6_7.size(); i++) {
+            clock_generator.write_register(ms6_7[0] + i - 1, ms6_7[i]);
+        }
+    }
 #else
     if (hackrf_r9) {
         const PLLReg pll_reg = (reference.source == ReferenceSource::Xtal)
@@ -615,15 +680,19 @@ void ClockManager::init_clock_generator() {
 
     // Wait for PLL(s) to lock.
 #ifdef PRALINE
-    // PRALINE: Wait for 0x60 (0x20 | 0x40), PLLA and PLLB to lock (0x20 = LOL_A bit, 0x40 = LOL_B bit)
-    uint8_t device_status_mask = 0x60;
+    // With a CLKIN reference both PLLs are in use: PLL B for the system, PLL A for CLK0/CLK1.
+    uint8_t device_status_mask =
+        (ref_pll == ClockControl::MultiSynthSource::PLLB) ? 0x60 : 0x20;
     uint32_t pll_timeout = 100000;
     while ((clock_generator.device_status() & device_status_mask) != 0 && pll_timeout > 0) {
         pll_timeout--;
     }
-    // Store PLL lock status for debugging
-    static volatile uint32_t pll_lock_timeout = pll_timeout;
-    (void)pll_lock_timeout;
+
+    if (!_datapath_pll_a && (!xtal_clock_routing_verified(clock_generator) ||
+                             !xtal_pll_b_locked(clock_generator)))
+        xtal_clock_failure("XTAL PLL B init failed");
+
+    clock_generator.enable_output(clock_generator_output_pro_mcu_clkin);
 
 #else
     // Wait for PLL(s) to lock - with timeout to prevent hang
@@ -682,37 +751,37 @@ ClockManager::ReferenceSource ClockManager::detect_reference_source() {
 }
 
 ClockManager::Reference ClockManager::choose_reference() {
-#ifdef PRALINE
-    const auto detected_reference = detect_reference_source();
-
-    if ((detected_reference == ReferenceSource::External) ||
-        (detected_reference == ReferenceSource::PortaPack)) {
-        const auto frequency = measure_gp_clkin_frequency();
-        if ((frequency >= 9850000) && (frequency <= 10150000)) {
-            return {detected_reference, 10000000};
-        }
-    }
-#else
+#ifndef PRALINE
     if (hackrf_r9) {
-        gpio_r9_clkin_en.write(1);
-        volatile uint32_t delay = 240000 + 24000;
+        gpio_control::r9_clkin_en.setActive();
+        // Allow extra time for slower TCXOs on clone boards to stabilize before measurement
+        volatile uint32_t delay = 240000 + 240000;
         while (delay--);
-    }
-    const auto detected_reference = detect_reference_source();
-
-    if ((detected_reference == ReferenceSource::External) ||
-        (detected_reference == ReferenceSource::PortaPack)) {
-        const auto frequency = measure_gp_clkin_frequency();
-        if ((frequency >= 9850000) && (frequency <= 10150000)) {
-            return {detected_reference, 10000000};
-        }
-    }
-
-    if (hackrf_r9) {
-        gpio_r9_clkin_en.write(0);
     }
 #endif
 
+    // Determine reference source (respects user config and Si5351 loss-of-signal)
+    const auto detected_reference = detect_reference_source();
+
+    // If an external or PortaPack source is detected, verify its actual frequency
+    if ((detected_reference == ReferenceSource::External) ||
+        (detected_reference == ReferenceSource::PortaPack)) {
+        const auto frequency = measure_gp_clkin_frequency();
+
+        // Check if the measured frequency is within the valid 10 MHz range
+        if ((frequency >= 9850000) && (frequency <= 10150000)) {
+            return {detected_reference, 10000000};
+        }
+    }
+
+#ifndef PRALINE
+    if (hackrf_r9) {
+        // Disable r9 clock input if the 10 MHz validation failed
+        gpio_control::r9_clkin_en.setInactive();
+    }
+#endif
+
+    // Fallback: Disable PortaPack TCXO and default to the HackRF 25 MHz crystal
     portapack_tcxo_disable();
     return {ReferenceSource::Xtal, 25000000};
 }
@@ -723,13 +792,13 @@ void ClockManager::shutdown() {
 
 void ClockManager::enable_codec_clocks() {
 #ifdef PRALINE
-    /* PRALINE: CLK0 (AFE_CLK) for codec/FPGA, CLK1 (SCT_CLK) for FPGA timing.
-     * Reference hackrf_core.c shows PRALINE needs both CLK0 and CLK1. */
+    /* PRALINE: only gate the clocks owned by the RF datapath here.
+     * CLK2 is MCU_CLKIN and must stay independent of runtime RX/TX clock
+     * management or the SGPIO/GPIO subsystem can glitch mid-stream. */
     clock_generator.enable_clock(clock_generator_output_og_codec); /* CLK0 MAX5864*/
     clock_generator.enable_clock(clock_generator_output_og_cpld);  /* CLK1 iCE40 FPGA*/
-    clock_generator.enable_clock(clock_generator_output_og_sgpio); /* CLK2 LPC43xx*/
     clock_generator.enable_output_mask(
-        (1U << clock_generator_output_og_codec) | (1U << clock_generator_output_og_cpld) | (1U << clock_generator_output_og_sgpio));
+        (1U << clock_generator_output_og_codec) | (1U << clock_generator_output_og_cpld));
 #else
     if (hackrf_r9) {
         clock_generator.enable_clock(clock_generator_output_r9_sgpio);
@@ -757,12 +826,11 @@ void ClockManager::disable_codec_clocks() {
      * CLKx_DISABLE_STATE.
      */
 #ifdef PRALINE
-    /* PRALINE: CLK0 (AFE_CLK), CLK1 (SCT_CLK), and CLK2 MCU used for codec/FPGA */
+    /* PRALINE: leave CLK2/MCU_CLKIN alone; only disable datapath-owned clocks. */
     clock_generator.disable_output_mask(
-        (1U << clock_generator_output_og_codec) | (1U << clock_generator_output_og_cpld) | (1U << clock_generator_output_og_sgpio));
+        (1U << clock_generator_output_og_codec) | (1U << clock_generator_output_og_cpld));
     clock_generator.disable_clock(clock_generator_output_og_codec);
     clock_generator.disable_clock(clock_generator_output_og_cpld);
-    clock_generator.disable_clock(clock_generator_output_og_sgpio);
 #else
     if (hackrf_r9) {
         clock_generator.disable_output_mask(1U << clock_generator_output_r9_sgpio);
@@ -816,12 +884,24 @@ void ClockManager::disable_if_clocks() {
 #endif
 }
 
-void ClockManager::set_sampling_frequency(const uint32_t frequency) {
 #ifdef PRALINE
+void ClockManager::set_sampling_frequency(const uint32_t frequency) {
+    set_sampling_frequency(frequency, radio::debug::get_cached_direction() == rf::Direction::Transmit);
+}
+
+void ClockManager::set_sampling_frequency(const uint32_t frequency, const bool tx_timing) {
+#else
+void ClockManager::set_sampling_frequency(const uint32_t frequency) {
+#endif
+#ifdef PRALINE
+    if (!_datapath_pll_a && !xtal_sct_quiescent()) {
+        radio::disable();
+        xtal_clock_failure("XTAL SCT active at rate change");
+    }
     /*
      * PRALINE sample rate strategy:
      * 1. Maximize AFE rate to push Nyquist above MAX2831's 11.6 MHz LPF minimum
-     * 2. Use FPGA decimation to achieve desired output rate
+     * 2. Use FPGA decimation/interpolation to achieve desired output rate
      * 3. Ensure AFE rate is achievable by Si5351 (clean division from 800 MHz VCO)
      */
 
@@ -842,50 +922,132 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
         n++;
     }
 
-    _resampling_n = n;
-
-    // === Stop FPGA processing and flush filters ===
-    fpga_debug_register_write(1, 0x00);  // Disable FPGA filters (resets CIC accumulators)
-
-    // Verify we're in RX mode before writing RX registers
-    if (fpga_get_mode() != FPGA_MODE_RX) {
-        // Either set mode or return error
-        fpga_set_mode(FPGA_MODE_RX);
+    /* The TX gateware only implements interpolation factors x1..x16
+     * (tx_intrp 0..4). The rate search above can select n == 5 (x32) for very
+     * low TX sample rates. If we kept afe_rate/CLK0/CLK1 at the x32 rate while
+     * the FPGA only interpolated by x16, the TX datapath would be clocked at
+     * twice the gateware's output rate, doubling the waveform speed. Cap the
+     * AFE rate and _resampling_n to the x16 limit in TX so the clocks and the
+     * interpolation setting stay aligned. */
+    if (tx_timing) {
+        constexpr uint8_t MAX_TX_N = 4;  // x16, matches max tx_intrp
+        if (n > MAX_TX_N) {
+            n = MAX_TX_N;
+            afe_rate = frequency << n;
+        }
     }
 
-    // Set FPGA RX decimation register
-    fpga_debug_register_write(FPGA_REG_DECIM, n);
-
-    /* RX Mode: Register 3 is FPGA_REG_RX_DIGITAL_GAIN.
-     * We shift up by (3 * n) to compensate for CIC bit-growth.
-     * Relationship: ds = (Stages * n) - Offset
-     * For a 3-stage filter, every increment of n grows the signal by 3 bits.
-     * We subtract a baseline offset to keep the signal within 8-bit bounds.
-     * Add a baseline shift to ensure the signal isn't too quiet
-     */
-    uint8_t ds = (3 * n);
-    ds += 2;
-    fpga_debug_register_write(FPGA_REG_RX_DIGITAL_GAIN, ds);
+    _resampling_n = n;
 
     radio::invalidate_spi_config();
 
-    // Configure Si5351 clocks
-    // CLK0: AFE_CLK (with r_div=1 for ÷2)
-    // CLK1: SCT_CLK (with r_div=0 for ÷1, runs at 2× AFE for FPGA timing)
     // Configure Si5351 clocks using the correct AFE VCO
+    // CLK0 always drives the AFE/MAX5864 clock.
     clock_generator.set_ms_frequency(0, afe_rate * 2, si5351_vco_afe_f, 1);
-    clock_generator.set_ms_frequency(1, afe_rate * 2, si5351_vco_afe_f, 0);
 
-    // === Reset PLL A for phase alignment ===
-    clock_generator.write_register(si5351::Register::PLLReset, 0x20);
+    /* Do not reset PLLA here. On PRALINE, CLK2/MCU_CLKIN is sourced from PLLA,
+     * so a runtime PLLA reset can glitch the LPC43xx peripheral clock tree and
+     * break SGPIO-driven RX apps such as ADSB/APRS. Updating the multisynths is
+     * sufficient for sample-rate changes. */
 
-    // Brief delay for PLL lock and clock stability ===
-    // ~1ms at 96MHz = ~96000 cycles, use 10ms for safety
-    volatile uint32_t delay = 240000;  // ~2.5ms
-    while (delay--);
+    if (tx_timing) {
+        /*
+         * TX path:
+         * Baseband generators such as AFSK still synthesize samples at their
+         * legacy logical sample rates (for APRS this is 1.536MHz). On PRALINE,
+         * the FPGA must interpolate those samples up to the active AFE rate.
+         *
+         * The TX datapath is clocked from CLK1/fpgaclk. Therefore CLK1 must
+         * equal the desired complex sample rate at the DAC side. Driving CLK1
+         * at 2x the intended TX sample rate causes the entire APRS waveform to
+         * run twice as fast, which matches the "energy present, undecodable"
+         * symptom seen on HackRF One receivers.
+         *
+         * Gateware mapping from standard.py:
+         *   tx_intrp = 0 -> x1
+         *   tx_intrp = 1 -> x2
+         *   tx_intrp = 2 -> x4
+         *   tx_intrp = 3 -> x8
+         *   tx_intrp = 4 -> x16
+         */
+        if (fpga_get_mode() != FPGA_MODE_TX) {
+            fpga_set_mode(FPGA_MODE_TX);
+        }
 
-    // Re-enable FPGA processing with clean state ===
-    fpga_debug_register_write(1, 0x01);
+        // TX gateware consumes complex samples at the rate presented on CLK1.
+        clock_generator.set_ms_frequency(1, afe_rate, si5351_vco_afe_f, 0);
+
+        uint8_t tx_interp = 0;
+        uint32_t tx_rate = frequency;
+        while ((tx_rate < afe_rate) && (tx_interp < 4)) {
+            tx_rate <<= 1;
+            tx_interp++;
+        }
+        fpga_tx_set_interpolation(tx_interp);
+        fpga_tx_set_nco_enable(false);
+        fpga_tx_set_phase_step(0);
+    }
+    // for RX mode
+    else {
+        // RX path keeps CLK1 at 2x AFE for receive timing / SGPIO alignment.
+        clock_generator.set_ms_frequency(1, afe_rate * 2, si5351_vco_afe_f, 0);
+
+        // === Stop FPGA processing and flush filters ===
+        fpga_debug_register_write(1, 0x00);  // Disable FPGA filters (resets CIC accumulators)
+
+        if (fpga_get_mode() != FPGA_MODE_RX) {
+            fpga_set_mode(FPGA_MODE_RX);
+        }
+
+        // Set FPGA RX decimation register
+        fpga_debug_register_write(FPGA_REG_DECIM, n);
+
+        /* No RX digital-gain register is written here.
+         *
+         * Register 0x03 used to be programmed with (3 * n + 2) as a "CIC
+         * bit-growth" renormalisation. The gateware has no such register: the
+         * RX decimator is a chain of unity-gain half-band FIRs selected by
+         * rx_decim (fpga/top/standard.py), and 0x03 is rx_pstep, whose top two
+         * bits are the quarter-rate shift. Writing a gain here silently
+         * cancelled the shift that set_tuning_frequency() had programmed, which
+         * left the analogue passband offset with no matching rotation.
+         *
+         * The shift depends on the AFE rate we just chose, so re-apply it after
+         * the rate change. ReceiverModel::update_sampling_rate() calls
+         * update_tuning_frequency() straight after this, which does exactly
+         * that; the write below only keeps the register consistent in between.
+         */
+        fpga_debug_register_write(
+            FPGA_REG_RX_PSTEP,
+            (radio::debug::get_cached_quarter_shift() & 0b11) << FPGA_RX_QUARTER_SHIFT_SHIFT);
+
+        // Re-enable FPGA processing with clean state ===
+        fpga_debug_register_write(1, 0x01);
+    }
+
+    if (_datapath_pll_a) {
+        // Restart CLK0 and CLK1 in step (see init_clock_generator), wait for the lock.
+        clock_generator.reset_pll_a();
+        uint32_t pll_timeout = 100000;
+        while ((clock_generator.device_status() & 0x20) && pll_timeout) --pll_timeout;
+        if (!tx_timing) {
+            fpga_debug_register_write(1, 0x00);  // flush the decimators across the clock restart
+            fpga_debug_register_write(1, 0x01);
+        }
+    } else {
+        // CLK2..CLK7 remain on A; reset only the XTAL datapath PLL B.
+        const bool reset_ok = clock_generator.reset_pll_b();
+        if (!reset_ok || !xtal_pll_b_locked(clock_generator)) {
+            radio::disable();
+            // Best effort only: report the original fault even if gating fails.
+            clock_generator.disable_output_mask_checked(0x03);
+            xtal_clock_failure(reset_ok ? "XTAL PLL B lock failed" : "XTAL PLL B reset failed");
+        }
+        if (!tx_timing) {
+            fpga_debug_register_write(1, 0x00);
+            fpga_debug_register_write(1, 0x01);
+        }
+    }
 
 #else
     /* Codec clock is at sampling frequency, CPLD and SGPIO clocks are at
@@ -903,14 +1065,19 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
 }
 
 void ClockManager::set_reference_ppb(const int32_t ppb) {
-    /* NOTE: This adjustment only affects PLLA when it is derived from the 25MHz crystal.
-     * It is assumed an external clock coming in to CLKIN/PLLB is sufficiently accurate as to not need adjustment.
-     * TODO: Revisit the above policy. It may be good to allow adjustment of the external reference too.
+    /* XTAL correction updates PLL A and, on Pro, the XTAL datapath PLL B.
+     * The existing CLKIN correction policy is preserved by the returns below.
      */
 #ifdef PRALINE
     // On Praline, only apply if we aren't locked to a superior external 10MHz source
     // (Assuming you have a way to detect the 10MHz presence on Praline)
     if (reference.source == ReferenceSource::External) {
+        return;
+    }
+    // PLL A runs from CLKIN then (see init_clock_generator), not from the crystal this
+    // correction is computed for. Nothing used PLL A with a CLKIN reference before, so
+    // skipping keeps the correction exactly as ineffective as it always was there.
+    if (_datapath_pll_a) {
         return;
     }
     constexpr uint32_t pll_multiplier = si5351_pll_a_afe_800m.a;
@@ -935,7 +1102,20 @@ void ClockManager::set_reference_ppb(const int32_t ppb) {
     };
 
 #ifdef PRALINE
-    clock_generator.write_pll_single_byte(0, pll);
+    if (!xtal_sct_quiescent())
+        xtal_clock_failure("XTAL SCT active at correction");
+    // The CLKIN policy returned above. Both PLLs use XTAL here: preserve
+    // the existing system correction and apply the same correction to B.
+    // No PLL reset here; the normal rate path synchronizes B before use.
+    if (!clock_generator.write_pll_checked(0, pll) ||
+        !clock_generator.write_pll_checked(1, pll)) {
+        clock_generator.disable_output_mask_checked(0x03);
+        xtal_clock_failure("XTAL PLL correction write/readback failed");
+    }
+    if (!xtal_pll_b_locked(clock_generator)) {
+        clock_generator.disable_output_mask_checked(0x03);
+        xtal_clock_failure("XTAL PLL B correction failed");
+    }
 #else
     const auto pll_a_reg = pll.reg(0);
     clock_generator.write(pll_a_reg);
@@ -1151,8 +1331,7 @@ void ClockManager::enable_clock_output(bool enable) {
     }
 #else
     if (hackrf_r9) {
-        gpio_r9_clkout_en.output();
-        gpio_r9_clkout_en.write(enable);
+        gpio_control::r9_clkout_en.setState(enable);
 
         // NOTE: RETURNING HERE IF HACKRF_R9 TO PREVENT CLK2 FROM BEING DISABLED OR FREQ MODIFIED SINCE CLK2 ON R9 IS
         // USED FOR BOTH CLKOUT AND FOR THE MCU_CLOCK (== GP_CLKIN) WHICH OTHER LP43XX CLOCKS CURRENTLY RELY ON.
@@ -1180,3 +1359,74 @@ void ClockManager::enable_clock_output(bool enable) {
     }
 #endif
 }
+
+#ifdef PRALINE
+
+void ClockManager::set_p1_control(P1_Function func) {
+    // Truth table based on P1_Control.csv (L=setInactive, H=setActive)
+    switch (func) {
+        case P1_Function::TriggerIn:
+            gpio_control::p1_ctrl2.setInactive();
+            gpio_control::p1_ctrl1.setInactive();
+            gpio_control::p1_ctrl0.setInactive();
+            break;
+        case P1_Function::AuxClk1:
+            gpio_control::p1_ctrl2.setInactive();
+            gpio_control::p1_ctrl1.setInactive();
+            gpio_control::p1_ctrl0.setActive();
+            break;
+        case P1_Function::ClkIn:
+            gpio_control::p1_ctrl2.setInactive();
+            gpio_control::p1_ctrl1.setActive();
+            gpio_control::p1_ctrl0.setInactive();
+            break;
+        case P1_Function::TriggerOut:
+            gpio_control::p1_ctrl2.setInactive();
+            gpio_control::p1_ctrl1.setActive();
+            gpio_control::p1_ctrl0.setActive();
+            break;
+        case P1_Function::P22_ClkIn:
+            gpio_control::p1_ctrl2.setActive();
+            gpio_control::p1_ctrl1.setInactive();
+            gpio_control::p1_ctrl0.setInactive();
+            break;
+        case P1_Function::P2_5:
+            gpio_control::p1_ctrl2.setActive();
+            gpio_control::p1_ctrl1.setInactive();
+            gpio_control::p1_ctrl0.setActive();
+            break;
+        case P1_Function::NotConnected:
+            gpio_control::p1_ctrl2.setActive();
+            gpio_control::p1_ctrl1.setActive();
+            gpio_control::p1_ctrl0.setInactive();
+            break;
+        case P1_Function::AuxClk2:
+            gpio_control::p1_ctrl2.setActive();
+            gpio_control::p1_ctrl1.setActive();
+            gpio_control::p1_ctrl0.setActive();
+            break;
+    }
+}
+
+void ClockManager::set_p2_control(P2_Function func) {
+    // Ensure all P2 control pins are configured as outputs
+
+    // Truth table based on P2_Control.csv (L=setInactive, H=setActive)
+    switch (func) {
+        case P2_Function::Clk3:
+            // CTRL0 is 'X' (don't care) according to CSV, we default it to Low (setInactive)
+            gpio_control::p2_ctrl1.setInactive();
+            gpio_control::p2_ctrl0.setInactive();
+            break;
+        case P2_Function::TriggerIn:
+            gpio_control::p2_ctrl1.setActive();
+            gpio_control::p2_ctrl0.setInactive();
+            break;
+        case P2_Function::TriggerOut:
+            gpio_control::p2_ctrl1.setActive();
+            gpio_control::p2_ctrl0.setActive();
+            break;
+    }
+}
+
+#endif

@@ -48,12 +48,15 @@ get_filename_component(CMAKE_INSTALL_PREFIX
 set(CMAKE_INSTALL_PREFIX  ${CMAKE_INSTALL_PREFIX} CACHE FILEPATH
     "Install path prefix, prepended onto install directories.")
 
-message(STATUS "Cross-compiling with the gcc-arm-embedded toolchain")
-message(STATUS "Toolchain prefix: ${CMAKE_INSTALL_PREFIX}")
+if(VERBOSE_BUILD)
+	message(STATUS "Cross-compiling with the gcc-arm-embedded toolchain")
+	message(STATUS "Toolchain prefix: ${CMAKE_INSTALL_PREFIX}")
+endif()
 
 set(CMAKE_ASM_COMPILER ${CMAKE_C_COMPILER})
 #set(CMAKE_LD ${CMAKE_INSTALL_PREFIX}/bin/ld CACHE INTERNAL "ld tool")
 set(CMAKE_OBJCOPY ${CMAKE_INSTALL_PREFIX}/bin/objcopy CACHE INTERNAL "objcopy tool")
+set(CMAKE_READELF ${CMAKE_INSTALL_PREFIX}/bin/readelf CACHE INTERNAL "readelf tool")
 
 set(CMAKE_FIND_ROOT_PATH ${CMAKE_INSTALL_PREFIX})
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

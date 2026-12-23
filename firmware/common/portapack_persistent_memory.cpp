@@ -109,7 +109,7 @@ struct ui_config_t {
     bool hide_clock : 1;
     bool clock_show_date : 1;
     bool clkout_enabled : 1;
-    bool apply_fake_brightness : 1;  // Fake brightness level, which eventually could be something along the lines of apply_pwm_brightness
+    bool UNUSED_8 : 1;  // Deprecated: was apply_fake_brightness
     bool stealth_mode : 1;
     bool config_login : 1;
     bool config_splash : 1;
@@ -130,7 +130,7 @@ struct ui_config2_t {
     bool hide_sd_card : 1;
 
     bool hide_mute : 1;
-    bool hide_fake_brightness : 1;
+    bool UNUSED_9 : 1;  // Deprecated: was hide_fake_brightness
     bool hide_numeric_battery : 1;
     bool hide_battery_icon : 1;
     bool override_batt_calc : 1;
@@ -156,8 +156,7 @@ struct misc_config_t {
     bool tx_amp_disabled : 1;
 
     uint8_t tx_gain_max_db;
-    uint8_t PLACEHOLDER_1;
-    uint8_t PLACEHOLDER_2;
+    uint16_t batt_cap_mah;
 };
 static_assert(sizeof(misc_config_t) == sizeof(uint32_t));
 
@@ -211,10 +210,10 @@ struct data_t {
     bool updown_converter;
     bool updown_frequency_rx_correction;
     bool updown_frequency_tx_correction;
-    bool lcd_normally_black : 1;
+    bool lcd_ips : 1;                 // was lcd_normally_black
     bool encoder_dial_direction : 1;  // false = normal, true = reverse
-    bool UNUSED_6 : 1;
-    bool UNUSED_7 : 1;
+    bool battery_replaceable : 1;
+    bool chord_gestures : 1;  // Left+Up = Back, Left+Down = Home; off by default
 
     // up/down converter offset
     int64_t converter_frequency_offset;
@@ -226,8 +225,7 @@ struct data_t {
     // Rotary encoder dial sensitivity (encoder.cpp/hpp)
     uint16_t encoder_dial_sensitivity : 4;
 
-    // fake brightness level (not switch, switch is in another place)
-    uint16_t fake_brightness_level : 4;
+    uint16_t UNUSED_5 : 4;  // Deprecated: was fake_brightness_level
 
     // Encoder rotation rate multiplier for larger increments when rotated rapidly
     uint16_t encoder_rate_multiplier : 4;
@@ -289,10 +287,10 @@ struct data_t {
           updown_converter(false),
           updown_frequency_rx_correction(false),
           updown_frequency_tx_correction(false),
-          lcd_normally_black(false),
+          lcd_ips(false),
           encoder_dial_direction(false),
-          UNUSED_6(false),
-          UNUSED_7(false),
+          battery_replaceable(false),
+          chord_gestures(false),
 
           converter_frequency_offset(0),
 
@@ -300,7 +298,7 @@ struct data_t {
           frequency_tx_correction(0),
 
           encoder_dial_sensitivity(DIAL_SENSITIVITY_NORMAL),
-          fake_brightness_level(BRIGHTNESS_50),
+          UNUSED_5(0),
           encoder_rate_multiplier(1),
           UNUSED(0),
 
@@ -445,6 +443,10 @@ void defaults() {
     set_config_tx_disabled(false);
     set_config_tx_amp_disabled(false);
     set_config_tx_gain_max_db(47);
+
+    set_battery_cap_mah(0);
+    set_battery_replaceable(false);
+    set_chord_gestures(false);
 }
 
 void init() {
@@ -474,7 +476,6 @@ void init() {
     set_config_mode_storage_direct(config_mode_backup);
 
     // Firmware upgrade handling - adjust newly defined fields where 0 is an invalid default
-    if (fake_brightness_level() == 0) set_fake_brightness_level(BRIGHTNESS_50);
     if (menu_color().v == 0) set_menu_color(Color::grey());
 }
 
@@ -669,10 +670,6 @@ bool stealth_mode() {
     return data->ui_config.stealth_mode;
 }
 
-bool apply_fake_brightness() {
-    return data->ui_config.apply_fake_brightness;
-}
-
 bool config_login() {
     return data->ui_config.config_login;
 }
@@ -790,10 +787,6 @@ void set_config_cpld(uint8_t i) {
 void set_config_backlight_timer(const backlight_config_t& new_value) {
     data->ui_config.backlight_timeout = static_cast<uint8_t>(new_value.timeout_enum());
     data->ui_config.enable_backlight_timeout = static_cast<uint8_t>(new_value.timeout_enabled());
-}
-
-void set_apply_fake_brightness(const bool v) {
-    data->ui_config.apply_fake_brightness = v;
 }
 
 uint32_t pocsag_last_address() {
@@ -985,9 +978,6 @@ bool ui_hide_clock() {
 bool ui_hide_sd_card() {
     return data->ui_config2.hide_sd_card;
 }
-bool ui_hide_fake_brightness() {
-    return data->ui_config2.hide_fake_brightness;
-}
 bool ui_hide_numeric_battery() {
     return data->ui_config2.hide_numeric_battery;
 }
@@ -1041,9 +1031,6 @@ void set_ui_hide_clock(bool v) {
 }
 void set_ui_hide_sd_card(bool v) {
     data->ui_config2.hide_sd_card = v;
-}
-void set_ui_hide_fake_brightness(bool v) {
-    data->ui_config2.hide_fake_brightness = v;
 }
 void set_ui_hide_numeric_battery(bool v) {
     data->ui_config2.hide_numeric_battery = v;
@@ -1118,12 +1105,12 @@ void set_config_freq_rx_correction(uint32_t v) {
     data->frequency_rx_correction = v;
 }
 
-// IPS vs TFT
-bool config_lcd_normally_black() {
-    return data->lcd_normally_black;
+// IPS vs TN
+bool config_lcd_ips() {
+    return data->lcd_ips;
 }
-void set_lcd_normally_black(bool v) {
-    data->lcd_normally_black = v;
+void set_config_lcd_ips(bool v) {
+    data->lcd_ips = v;
 }
 
 // Rotary encoder dial settings
@@ -1181,25 +1168,6 @@ void set_config_dst(dst_config_t v) {
     rtc_time::dst_init();
 }
 
-// Fake brightness level (switch is in another place)
-uint8_t fake_brightness_level() {
-    return data->fake_brightness_level;
-}
-void set_fake_brightness_level(uint8_t v) {
-    data->fake_brightness_level = v;
-}
-
-// Cycle through 4 brightness options: disabled -> enabled/50% -> enabled/25% -> enabled/12.5% -> disabled
-void toggle_fake_brightness_level() {
-    bool fbe = apply_fake_brightness();
-    if ((!fbe) || (data->fake_brightness_level >= BRIGHTNESS_12p5)) {
-        set_apply_fake_brightness(!fbe);
-        data->fake_brightness_level = BRIGHTNESS_50;
-    } else {
-        data->fake_brightness_level++;
-    }
-}
-
 // Menu Color Scheme
 Color menu_color() {
     return data->menu_color;
@@ -1241,6 +1209,47 @@ int load_persistent_settings_from_file() {
 
     infile.read(reinterpret_cast<char*>(&cached_backup_ram), sizeof(backup_ram_t));
     return true;
+}
+
+bool battery_cap_valid() {
+    return (data->misc_config.batt_cap_mah >= BATT_18650_MIN_MAH && data->misc_config.batt_cap_mah <= BATT_18650_MAX_MAH);
+}
+
+void set_battery_cap_mah(uint16_t mah) {
+    if ((mah < BATT_18650_MIN_MAH || mah > BATT_18650_MAX_MAH) && mah != 0) {
+        // Invalid value, ignore it.
+        return;
+    }
+    if (data->misc_config.batt_cap_mah != mah) {
+        data->misc_config.batt_cap_mah = mah;
+    }
+}
+
+void set_battery_replaceable(bool v) {
+    data->battery_replaceable = v;
+}
+
+bool battery_replaceable() {
+    return data->battery_replaceable;
+}
+
+void set_chord_gestures(bool v) {
+    data->chord_gestures = v;
+}
+bool chord_gestures() {
+    return data->chord_gestures;
+}
+
+uint32_t battery_cap_mah() {
+    if (battery_cap_valid()) {
+        return data->misc_config.batt_cap_mah;
+    }
+    // we don't know, need to assume.
+    if (portapack::device_type == portapack::DEV_PORTARF) return 3000;
+#ifdef PRALINE
+    return 2000;  // with h4 + pro and h4pro + pro it is ~safe
+#endif
+    return 2500;  // h4 + one
 }
 
 // Pmem size helper

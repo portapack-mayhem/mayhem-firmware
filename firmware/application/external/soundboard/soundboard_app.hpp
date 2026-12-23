@@ -71,7 +71,8 @@ class SoundBoardView : public View {
     uint32_t page = 1;
     uint32_t c_page = 1;
     uint32_t tone_key_index = 1;
-    uint8_t bits_per_sample = 1;
+    uint8_t bits_per_sample = 8;
+    uint8_t channels = 1;
 
     std::vector<std::filesystem::path> file_list{};
 

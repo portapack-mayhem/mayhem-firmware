@@ -3,7 +3,7 @@
 #
 # Copyright (C) 2015 Jared Boone, ShareBrained Technology, Inc.
 # Copyright (C) 2024 Mark Thompson
-# copyleft 2025 zxkmm AKA zix aka sommermorgentraum
+# Copyright (C) 2025 zxkmm
 #
 # This file is part of PortaPack.
 #
@@ -25,9 +25,11 @@
 
 import sys
 import os
-from external_app_info import maximum_application_size
 from external_app_info import external_apps_address_start
-from external_app_info import external_apps_address_end
+from external_app_info import read_external_apps_address_end
+from elf_info import external_app_section_prefix
+from elf_info import read_loaded_sections
+from elf_info import read_relocations
 import subprocess
 
 import re
@@ -36,7 +38,7 @@ from pathlib import Path
 usage_message = """
 PortaPack SPI flash image generator
 
-Usage: <command> <application_path> <baseband_path> <output_path> <spi_size>
+Usage: <command> [-v|--verbose] <application_path> <baseband_path> <output_path> <spi_size> <application_elf> <cmake readelf path>
        Where paths refer to the .bin files for each component project.
        spi_size is the total size of the target flash (e.g. 1048576).
 """
@@ -55,6 +57,7 @@ def write_image(data, path):
     f.close()
 
 ########external app linker script address check########
+build_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'build')
 
 def parse_memory_regions(ld_file_path):
     regions = []
@@ -85,7 +88,7 @@ def parse_memory_regions(ld_file_path):
         
     return sorted(regions, key=lambda x: x['address'])
 
-def validate_memory_regions(regions):
+def validate_memory_regions(regions, verbose=False):
     if not regions:
         return False
     
@@ -94,8 +97,9 @@ def validate_memory_regions(regions):
     expected_size = 32 * 1024  # 32k
     issues_found = False
     
-    print("\n")
-    print(f"checking {len(regions)} external apps address memory regions")
+    if verbose:
+        print("\n")
+        print(f"checking {len(regions)} external apps address memory regions")
     
     if regions[0]['address'] != expected_base:
         print(f"WARNING: external app first region should start at {hex(expected_base)}, but starts at {hex(regions[0]['address'])}")
@@ -167,30 +171,44 @@ def get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(path):
 
 #^^^^^^^^gcc version check from elf file^^^^^^^^
 
-if len(sys.argv) != 5:
+args = sys.argv[1:]
+verbose = False
+if args and args[0] in ("-v", "--verbose"):
+    verbose = True
+    args = args[1:]
+
+if len(args) != 6:
     print(usage_message)
     sys.exit(-1)
 
-application_image = read_image(sys.argv[1])
-baseband_image = read_image(sys.argv[2])
-output_path = sys.argv[3]
-spi_size = int(sys.argv[4], 0)
+application_image = read_image(args[0])
+baseband_image = read_image(args[1])
+output_path = args[2]
+spi_size = int(args[3], 0)
+application_elf = args[4]
+cmake_readelf = args[5]
 
-print("\ncheck gcc versions from all elf target\n")
-application_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(sys.argv[1])
-baseband_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(sys.argv[2])
+# End of the external app regions of the tier being built, read from the
+# external.ld that the build copied next to application.elf.
+application_binary_dir = os.path.dirname(os.path.abspath(application_elf))
+external_apps_address_end = read_external_apps_address_end(application_binary_dir)
 
-for itap in application_gcc_versions:
-    print(itap)
+if verbose:
+    print("\ncheck gcc versions from all elf target\n")
+    application_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(args[0])
+    baseband_gcc_versions = get_gcc_version_from_elf_files_in_giving_path_or_filename_s_path(args[1])
 
-for itbb in baseband_gcc_versions:
-    print(itbb)
+    for itap in application_gcc_versions:
+        print(itap)
 
-print("\n")
+    for itbb in baseband_gcc_versions:
+        print(itbb)
+
+    print("\n")
 
 ########external app linker script address check worker########
 
-ld_file_path = Path("..") / ".." / "firmware" / "application" / "external" / "external.ld"
+ld_file_path = Path(application_binary_dir) / "external" / "external.ld"
 
 try:
     regions = parse_memory_regions(ld_file_path)
@@ -198,8 +216,9 @@ try:
     if not regions:
         print("some issue causing that we can't see external app's linker script's address list, pass")
     
-    if validate_memory_regions(regions):
-        print("external app addr seems correct, pass")
+    if validate_memory_regions(regions, verbose=verbose):
+        if verbose:
+            print("external app addr seems correct, pass")
     else:
         print("\nWARNING: It seems you are having incorrect external app addresses.")
     
@@ -244,15 +263,40 @@ pad_size = spi_size - 4 - len(spi_image)
 for i in range(pad_size):
     spi_image += spi_image_default_byte
 
-# quick "add up the words" checksum, and check for possible references to code in external apps
+def report_external_app_references(readelf, elf_path):
+    """Report internal firmware references to external app addresses.
+
+    An external app is linked at 0xADxxxxxx, the unused range picked in
+    "external.ld", and only exists there at link time. It is copied into
+    m4_code to run, and only while that one app is open, so a reference held by
+    the internal firmware is dangling.
+
+    The relocation entries say which words are addresses. Scanning the image
+    for the byte pattern cannot tell a pointer from a pair of Thumb
+    instructions holding the same value, and most of the SPI image is LZ4
+    compressed baseband data where any match is noise.
+    """
+    found = False
+    loaded = read_loaded_sections(readelf, elf_path)
+    for section, entries in read_relocations(readelf, elf_path).items():
+        if section not in loaded:
+            continue  # debug info, not part of the flashed image
+        if section.startswith(external_app_section_prefix):
+            continue  # removed from application.bin, and handled by the packer
+        for relocation in entries:
+            if external_apps_address_start <= relocation.symbol_value < external_apps_address_end:
+                print("WARNING: {} references external app address {} ({})".format(
+                    section, hex(relocation.symbol_value), relocation.symbol_name))
+                found = True
+    return found
+
+
+report_external_app_references(cmake_readelf, application_elf)
+
+# quick "add up the words" checksum
 checksum = 0
 for i in range(0, len(spi_image), 4):
-    snippet = spi_image[i:i + 4]
-    val = int.from_bytes(snippet, byteorder='little')
-    checksum += val
-    if (val >= external_apps_address_start) and (val < external_apps_address_end) and (
-            (val & 0xFFFF) < maximum_application_size):
-        print("WARNING: Possible external code address", hex(val), "at offset", hex(i), "in", sys.argv[3])
+    checksum += int.from_bytes(spi_image[i:i + 4], byteorder='little')
 
 final_checksum = 0
 checksum = (final_checksum - checksum) & 0xFFFFFFFF
@@ -268,7 +312,6 @@ print("Space remaining in flash ROM:", pad_size, "bytes (", percent_remaining, "
 #^^^^^^^^check if the fw size ok and check external addr leak^^^^^^^^
 
 # copy the fast flash script
-build_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'build')
 flash_py_path = os.path.join(build_dir, 'flash.py')
 
 if not os.path.exists(flash_py_path):
@@ -281,7 +324,8 @@ if not os.path.exists(flash_py_path):
         
     # cp
     import shutil
-    print(f"\ncopy {source_file} to {flash_py_path}\n")
+    if verbose:
+        print(f"\ncopy {source_file} to {flash_py_path}\n")
     shutil.copy2(source_file, flash_py_path)
 
 
