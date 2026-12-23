@@ -516,6 +516,10 @@ set(EXTCPPSRC
 	#tempest_rx
 	external/tempest_rx/main.cpp
 	external/tempest_rx/ui_tempest_rx.cpp
+
+	#gps_tx
+	external/gps_tx/main.cpp
+	external/gps_tx/ui_gps_tx.cpp
 )
 
 set(EXTAPPLIST
@@ -640,6 +644,7 @@ set(EXTAPPLIST
 	antplus_tx
 	tv_tx
 	tempest_rx
+	gps_tx
 )
 
 
@@ -649,7 +654,7 @@ if(NOT BOARD STREQUAL "PRALINE")
 endif()
 
 # External apps are linked into application.elf and sorted into their own regions by
-# section name (see external_tier*.ld). GCC's interprocedural passes can give an app
+# section name (see external.ld). GCC's interprocedural passes can give an app
 # private clones of library functions (.constprop, .isra, .part) whose section names do
 # not carry the app's namespace, so they would be linked into the main firmware instead
 # of the app. Disabling these passes for the app sources keeps that code in the apps.
@@ -689,6 +694,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/tv_tx/ui_tv_tx.cpp
 		external/tempest_rx/main.cpp
 		external/tempest_rx/ui_tempest_rx.cpp
+		external/gps_tx/main.cpp
+		external/gps_tx/ui_gps_tx.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()

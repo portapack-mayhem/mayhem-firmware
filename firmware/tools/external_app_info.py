@@ -22,8 +22,8 @@
 #
 
 # External app address ranges must match those in linker file "external.ld".
-# The start is fixed. The end (exclusive) depends on the tier's linker script
-# (external_tier{0,1,2}.ld), which the build copies to
+# The start is fixed. The end (exclusive) depends on the tier's linker script,
+# which the build generates directly at
 # <build>/firmware/application/external/external.ld, so it is read from there
 # with read_external_apps_address_end() instead of being kept here by hand.
 #

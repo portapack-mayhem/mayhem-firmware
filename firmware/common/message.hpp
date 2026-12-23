@@ -226,6 +226,9 @@ class Message {
         TvTxLine = 160,
         TempestConfigure = 161,
         TempestSliceReq = 162,
+        GpsTxConfigure = 163,
+        GpsTxSvData = 164,
+        GpsTxStatus = 165,
         MAX
     };
 
@@ -3059,5 +3062,42 @@ struct TempestSliceReqMessage : public Message {
         : Message(Message::ID::TempestSliceReq) {}
 
     uint8_t slice_idx{0u};
+};
+
+struct GpsTxSvPayload {
+    int32_t m0_sc;
+    int32_t omega0_sc;
+    int32_t i0_sc;
+    uint32_t sf_words[5][10];
+    uint8_t prn;
+    uint8_t pad[3];
+};
+
+struct GpsTxConfigureMessage : public Message {
+    constexpr GpsTxConfigureMessage()
+        : Message(Message::ID::GpsTxConfigure) {}
+
+    int64_t user_x_mm{0};
+    int64_t user_y_mm{0};
+    int64_t user_z_mm{0};
+    uint8_t num_svs{5u};
+    bool tx_enable{false};
+};
+
+struct GpsTxSvDataMessage : public Message {
+    constexpr GpsTxSvDataMessage()
+        : Message(Message::ID::GpsTxSvData) {}
+
+    uint8_t sv_idx{0u};
+};
+
+struct GpsTxStatusMessage : public Message {
+    constexpr GpsTxStatusMessage()
+        : Message(Message::ID::GpsTxStatus) {}
+
+    uint32_t tow_s{0u};
+    int16_t doppler_hz[5]{};
+    uint8_t active_svs{0u};
+    uint8_t sf_num{1u};
 };
 #endif /*__MESSAGE_H__*/

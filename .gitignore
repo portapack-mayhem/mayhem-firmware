@@ -9,6 +9,7 @@
 /firmware/application/portapack_cpld_data.cpp
 /firmware/application/hackrf_cpld_data.cpp
 /firmware/application/hackrf_cpld_data.hpp
+/firmware/application/external/external_tier*.ld
 /sdcard/ADSB/world_map.bin
 /sdcard/FREQMAN/BHT*
 /sdcard/FREQMAN/R.TXT
