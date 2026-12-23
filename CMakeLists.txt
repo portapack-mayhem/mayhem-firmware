@@ -67,13 +67,10 @@ endif()
 
 if(FLASH_MB_LIMIT_SIZE LESS_EQUAL 1)
     set(FLASH_TIER 0) # <= 1MB: All external
-	set(EXT_LD_FILE "firmware/application/external/external_tier0.ld")
 elseif(FLASH_MB_LIMIT_SIZE LESS_EQUAL 2)
     set(FLASH_TIER 1) # <= 2MB: Some internal
-	set(EXT_LD_FILE "firmware/application/external/external_tier1.ld")
 else()
     set(FLASH_TIER 2) # > 2MB: Most internal
-	set(EXT_LD_FILE "firmware/application/external/external_tier2.ld")
 endif()
 
 message("Tier ${FLASH_TIER} ext apps used")
@@ -81,15 +78,17 @@ message("Tier ${FLASH_TIER} ext apps used")
 # Pass FLASH_TIER to the C++ preprocessor
 add_compile_definitions(FLASH_TIER=${FLASH_TIER})
 
-# Regenerate external_tier{0,1,2}.ld from the apps' tier.txt markers and verify
-# ui_navigation.cpp; abort configuration on any error. This has to run before
-# the selected .ld file is copied below.
+# Generate external.ld directly in the build directory from the apps' tier.txt
+# markers and verify ui_navigation.cpp and external.cmake; abort on any error.
 find_program(PYTHON_EXECUTABLE NAMES python3 python REQUIRED)
+set(EXT_LD_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/firmware/application/external/external.ld")
 if(VERBOSE_BUILD)
-    message(STATUS "Running external app tier check/update (tools/update_external_tier_ld.py)")
+    message(STATUS "Generating external.ld for tier ${FLASH_TIER} (tools/update_external_tier_ld.py)")
 endif()
 execute_process(
     COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/update_external_tier_ld.py
+        --tier ${FLASH_TIER}
+        --output ${EXT_LD_OUTPUT}
     RESULT_VARIABLE EXT_TIER_RESULT
     OUTPUT_VARIABLE EXT_TIER_OUTPUT
     ERROR_VARIABLE EXT_TIER_ERROR
@@ -98,20 +97,15 @@ if(NOT EXT_TIER_RESULT EQUAL 0)
     message(FATAL_ERROR "External app tier check failed:\n${EXT_TIER_OUTPUT}${EXT_TIER_ERROR}")
 endif()
 if(VERBOSE_BUILD)
-    message(STATUS "External app tier check passed, tier .ld files are up to date")
+    message(STATUS "External app tier check passed, generated ${EXT_LD_OUTPUT}")
 endif()
-# Re-run CMake (and so the script) when markers or the navigation file change
+# Re-run CMake (and so the script) when markers, external.cmake, or navigation change
 file(GLOB EXT_TIER_MARKERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/firmware/application/external/*/tier.txt)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${EXT_TIER_MARKERS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/application/external/external.cmake
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/application/ui_navigation.cpp
-)
-
-# Copy the selected file to the build directory as the generic "external.ld"
-configure_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/${EXT_LD_FILE}
-    ${CMAKE_CURRENT_BINARY_DIR}/firmware/application/external/external.ld
-    COPYONLY
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/update_external_tier_ld.py
 )
 
 

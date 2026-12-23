@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate external_tier{0,1,2}.ld from the per-app "tier.txt" markers.
+"""Generate the external app linker script from the per-app "tier.txt" markers.
 
 Each folder in firmware/application/external/ is an external app. An optional
 "tier.txt" in the folder holds a single integer (default 0 when missing): the
@@ -9,28 +9,26 @@ first build tier in which the app is compiled INTO the firmware (internal).
    2  internal in tier 2 only
   -1  disabled: left out of every .ld file and not checked against
       ui_navigation.cpp or external.cmake
-The tier 0 build (<= 1 MB) is always all-external, so external_tier0.ld
-contains every enabled app; external_tierT.ld contains the apps with value 0
-or > T.
+The tier 0 build (<= 1 MB) is always all-external, so tier 0 contains every
+enabled app; tier T contains the apps with value 0 or > T.
 
 The app's section name (app_<name>) is read from the
 ".external_app.app_<name>.application_information" attribute in its sources
 (it can differ from the folder name, e.g. foxhunt -> foxhunt_rx).
 
-Only the three .ld files are modified. Region layout matches the existing files:
-32k regions, contiguous, 0x10000 step starting at 0xADB10000. The MEMORY
-comment header is preserved. App order follows the existing MEMORY order (tier0 first); new
-apps are appended alphabetically.
+Region layout: 32k regions, contiguous, 0x10000 step starting at 0xADB10000,
+sorted alphabetically by section name.
 
 It also verifies firmware/application/ui_navigation.cpp: an app with value N >= 1
 must be #included from "external/<dir>/" inside a "#if FLASH_TIER >= N" block,
 and an app with value 0 must not be included at all. Finally every enabled app
 must be in external.cmake: its main.cpp in EXTCPPSRC and its section name in
 EXTAPPLIST (commented-out entries don't count). Any mismatch is reported and
-the script exits with status 1 (the .ld files are still written unless --check
-is given).
+the script exits with status 1.
 
-Usage: tools/update_external_tier_ld.py [--check]
+Usage:
+  tools/update_external_tier_ld.py [--check]
+  tools/update_external_tier_ld.py --tier {0,1,2} --output <path/to/external.ld> [--check]
 """
 import argparse
 import re
@@ -44,12 +42,33 @@ STEP = 0x10000
 LEN_K = 32
 
 SECTION_RE = re.compile(r'section\(\s*"\.external_app\.app_(\w+)\.application_information"')
-LD_REGION_RE = re.compile(r'ram_external_app_(\w+)\s*\(rwx\)')
-LD_SECTION_RE = re.compile(r'\.external_app_(\w+)\s*:[^{]*\{([^}]*)\}\s*>\s*ram_external_app_(\w+)')
 
+LD_HEADER = """/*
+    Copyright (C) 2023 Bernd Herzog
+    Copyright (C) 2024 Mark Thompson
 
-def ld_path(tier):
-    return EXT_DIR / f"external_tier{tier}.ld"
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+MEMORY
+{
+    /*
+     * External apps: regions can't overlap so addresses are corrected after build.
+     * Picking uncommon address values for search & replace in binaries (no false positives) - 0xADB00000-0xADEF0000 seems to be good.
+     * Also need to consider processor memory map - reading 0xADxxxxxx generates a fault which may be better than unexpected behavior.
+     * External app address ranges below must match those in python file "external_app_info.py".
+     */
+"""
 
 
 def read_tier(app_dir):
@@ -84,43 +103,16 @@ def scan_apps():
     return apps
 
 
-def parse_existing(apps):
-    """Return (order, uses_path_filter) from the current .ld files."""
-    order, wildcard = [], set()
-    for tier in TIERS:
-        p = ld_path(tier)
-        if not p.exists():
-            continue
-        text = p.read_text()
-        for name in LD_REGION_RE.findall(text):
-            if name not in order:
-                order.append(name)
-        for name, body, _ in LD_SECTION_RE.findall(text):
-            if f"*/external/" not in body:
-                wildcard.add(name)
-    order = [n for n in order if n in apps and apps[n]["tier"] >= 0]
-    order += sorted(n for n in apps if n not in order and apps[n]["tier"] >= 0)
-    return order, wildcard
-
-
-def header_of(tier):
-    text = ld_path(tier).read_text()
-    m = re.search(r'^MEMORY\s*\{\n(.*?)(?=^\s*ram_external_app_|^\})', text, re.S | re.M)
-    if not m:
-        sys.exit(f"{ld_path(tier)}: cannot find MEMORY header")
-    return text[:m.start()] + "MEMORY\n{\n" + m.group(1)
-
-
-def generate(tier, order, apps, wildcard):
+def generate(tier, order, apps):
     sel = [n for n in order if apps[n]["tier"] == 0 or apps[n]["tier"] > tier]
-    out = [header_of(tier)]
+    out = [LD_HEADER]
     width = max((len(n) for n in sel), default=0)
     for i, n in enumerate(sel):
         out.append(f"    ram_external_app_{n:<{width}} (rwx) : org = 0x{BASE + i * STEP:08X}, len = {LEN_K}k\n")
     out.append("}\n\nSECTIONS\n{\n")
     blocks = []
     for n in sel:
-        pat = f"*(*ui*external_app*{n}*);" if n in wildcard else f"*/external/{apps[n]['dir']}/*(*ui*external_app*{n}*);"
+        pat = f"*/external/{apps[n]['dir']}/*(*ui*external_app*{n}*);"
         blocks.append(
             f"    .external_app_{n} : ALIGN(4) SUBALIGN(4)\n    {{\n"
             f"        KEEP(*(.external_app.app_{n}.application_information));\n"
@@ -191,22 +183,32 @@ def check_external_cmake(apps):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true", help="don't write, exit 1 if files are out of date")
+    ap.add_argument("--tier", type=int, choices=TIERS, help="generate linker script for a single flash tier")
+    ap.add_argument("--output", type=Path, help="output path for the generated linker script (requires --tier)")
+    ap.add_argument("--check", action="store_true", help="don't write, exit 1 if checks fail or output is out of date")
     args = ap.parse_args()
 
+    if args.output is not None and args.tier is None:
+        ap.error("--output requires --tier")
+
     apps = scan_apps()
-    order, wildcard = parse_existing(apps)
-    end = BASE + len(order) * STEP
+    order = sorted(n for n in apps if apps[n]["tier"] >= 0)
     stale = False
-    for tier in TIERS:
-        text, count = generate(tier, order, apps, wildcard)
-        p = ld_path(tier)
-        if p.read_text() != text:
-            stale = True
-            if not args.check:
-                p.write_text(text)
-        print(f"tier {tier}: {count} apps, last region ends at 0x{BASE + count * STEP - STEP + LEN_K * 1024:08X}")
+
+    tiers_to_report = (args.tier,) if args.tier is not None else TIERS
+    for tier in tiers_to_report:
+        text, count = generate(tier, order, apps)
+        if args.output is not None:
+            current = args.output.read_text() if args.output.exists() else None
+            if current != text:
+                stale = True
+                if not args.check:
+                    args.output.parent.mkdir(parents=True, exist_ok=True)
+                    args.output.write_text(text)
+        last_end = BASE + count * STEP - STEP + LEN_K * 1024 if count > 0 else BASE
+        print(f"tier {tier}: {count} apps, last region ends at 0x{last_end:08X}")
     print(f"total apps: {len(order)} enabled, {len(apps) - len(order)} disabled")
+
     errors = check_navigation(apps) + check_external_cmake(apps)
     for e in errors:
         print("ERROR:", e, file=sys.stderr)

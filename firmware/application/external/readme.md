@@ -4,13 +4,13 @@ External apps are built into the same ELF as the firmware, but linked into their
 
 ## Flash tiers (builds)
 
-The root `CMakeLists.txt` picks the build's `FLASH_TIER` from the flash size and uses the matching linker script:
+The root `CMakeLists.txt` picks the build's `FLASH_TIER` from the flash size and generates the matching `external.ld` in the build directory:
 
-| `FLASH_TIER` | Flash | Typical device | Linker script | Internal apps (`tier.txt` value) |
-|---|---|---|---|---|
-| 0 | <= 1 MB | everything external | `external_tier0.ld` | none |
-| 1 | <= 2 MB | PortaRF | `external_tier1.ld` | 1 |
-| 2 | > 2 MB | HackRF Pro | `external_tier2.ld` | 1 and 2 |
+| `FLASH_TIER` | Flash | Typical device | Internal apps (`tier.txt` value) |
+|---|---|---|---|
+| 0 | <= 1 MB | everything external | none |
+| 1 | <= 2 MB | PortaRF | 1 |
+| 2 | > 2 MB | HackRF Pro | 1 and 2 |
 
 ## Marking an app: `tier.txt`
 
@@ -23,29 +23,29 @@ Every app folder has a `tier.txt` containing a single number: **the first build 
 | `1` | internal in PortaRF (2 MB) and HackRF Pro | 0 | 1, 2 | the most important / most interesting apps |
 | `2` | internal in HackRF Pro only | 0, 1 | 2 | other useful apps |
 
-A bigger number means "stays external longer" (except `0`, which is external everywhere). `external_tierT.ld` lists the apps whose `tier.txt` is `0` or greater than `T`.
+A bigger number means "stays external longer" (except `0`, which is external everywhere). For a given build tier `T`, the generated `external.ld` lists the apps whose `tier.txt` is `0` or greater than `T`.
 
 ## Adding a new external app
 
 1. Create `external/<app>/` with a `main.cpp` and your sources. `main.cpp` defines `initialize_app` and the `application_information` struct in the section `.external_app.app_<name>.application_information`. `<name>` is the app's *section name*: usually the folder name, but not always (folder `foxhunt` -> `foxhunt_rx`). It must be unique, and there must be exactly one such section in the folder.
 2. Add the sources to `EXTCPPSRC` in `external.cmake` (`main.cpp` is required, and every other file that needs to be compiled too) and the section name to `EXTAPPLIST` in the same file.
 3. Create `external/<app>/tier.txt` (see above).
-4. Run `python3 tools/update_external_tier_ld.py` (see below). Never edit the `external_tier*.ld` files by hand.
+4. Optionally run `python3 tools/update_external_tier_ld.py` (see below) to verify `ui_navigation.cpp` and `external.cmake`. The build generates `external.ld` automatically in the build directory; no `.ld` file needs to be committed.
 5. If `tier.txt` is `1` or `2`, add the header include and the menu entry to `ui_navigation.cpp` (see below). Otherwise skip this step.
 6. Handle the baseband image (see below).
 
 ## `tools/update_external_tier_ld.py`
 
-Regenerates `external_tier0.ld`, `external_tier1.ld` and `external_tier2.ld` from the `tier.txt` files and verifies that the rest of the tree is consistent. It only ever writes those three files.
+Generates `<build>/firmware/application/external/external.ld` from the `tier.txt` files and verifies that the rest of the tree is consistent.
 
-- Regions are 32k, contiguous, in 0x10000 steps from `0xADB10000`. Apps keep their current order in the files and new apps are appended alphabetically. Addresses shift when an app is added or removed; this is expected, because the exporter patches the addresses after the build.
+- Regions are 32k, contiguous, in 0x10000 steps from `0xADB10000`, sorted alphabetically. Addresses shift when an app is added or removed; this is expected, because the exporter patches the addresses after the build.
 - Checks (any failure exits with status 1 and prints `ERROR: ...`):
   - **`ui_navigation.cpp`**: an app with `tier.txt` = `N` (>= 1) must be `#include`d from `external/<dir>/...` under `#if FLASH_TIER >= N`. An app with `0` must not be included at all.
   - **`external.cmake`**: the app's `main.cpp` must be in `EXTCPPSRC` and its section name in `EXTAPPLIST` (commented-out entries don't count).
-  - Apps with `-1` are left out of the `.ld` files and skip both checks.
-- `--check` writes nothing and exits with 1 if the `.ld` files are out of date.
+  - Apps with `-1` are left out of the generated `.ld` file and skip both checks.
+- `--check` writes nothing and exits with 1 if checks fail (or if `--output` is out of date).
 
-The script runs automatically on every CMake configure, **before** the selected `.ld` file is copied to the build directory as `external.ld`, and a failure aborts the build. The `tier.txt` files and `ui_navigation.cpp` are configure dependencies, so editing them re-runs it. Commit the regenerated `.ld` files together with your change. Changing an app's sources or section name does not retrigger CMake by itself, so re-run CMake (or the script) manually in that case.
+The script runs automatically on every CMake configure and writes `external.ld` directly to the build directory; a failure aborts the build. The `tier.txt` files, `external.cmake`, `ui_navigation.cpp`, and the script itself are configure dependencies, so editing them re-runs it. Changing an app's sources or section name does not retrigger CMake by itself, so re-run CMake manually in that case.
 
 ## `ui_navigation.cpp` (include and menu entry)
 
