@@ -662,6 +662,22 @@ static void cmd_accessibility_readcurr(BaseSequentialStream* chp, int argc, char
     chprintf(chp, "\r\nok\r\n");
 }
 
+// The app is started on the event loop's thread, as a tap on its tile would. Started
+// from here it was built (and the app it replaced destroyed) on the shell's 3 kB stack
+// while the event loop went on painting: views with a big constructor overflowed that
+// stack into the heap block below it, and the device hung or restarted.
+struct AppStartRequest {
+    ui::NavigationView* nav;
+    const char* name;
+    bool ok;
+};
+
+static void appstart_in_event_loop(void* arg) {
+    auto& req = *static_cast<AppStartRequest*>(arg);
+    req.ok = req.nav->StartAppByName(req.name) ||
+             ui::ExternalItemsMenuLoader::run_external_app(*req.nav, req.name);
+}
+
 static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -675,16 +691,9 @@ static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    if (nav->StartAppByName(argv[0])) {
-        chprintf(chp, "ok\r\n");
-        return;
-    }
-    bool ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, argv[0]);
-    if (!ret) {
-        chprintf(chp, "error\r\n");
-        return;
-    }
-    chprintf(chp, "ok\r\n");
+    AppStartRequest req{nav, argv[0], false};
+    evtd->run_in_event_loop(appstart_in_event_loop, &req);
+    chprintf(chp, req.ok ? "ok\r\n" : "error\r\n");
 }
 
 static void printAppInfo(BaseSequentialStream* chp, ui::AppInfoConsole& element) {

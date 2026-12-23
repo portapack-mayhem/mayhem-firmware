@@ -453,6 +453,11 @@ void EventDispatcher::handle_shell() {
         on_keyboard_event(*injected_keyboard_event);
         injected_keyboard_event = nullptr;
     }
+
+    if (injected_call != nullptr) {
+        injected_call(injected_call_arg);
+        injected_call = nullptr;
+    }
 }
 
 ui::Widget* EventDispatcher::touch_widget(ui::Widget* const w, ui::TouchEvent event) {
@@ -485,6 +490,14 @@ void EventDispatcher::emulateTouch(ui::TouchEvent event) {
         chThdSleepMilliseconds(5);
     }
     injected_touch_event = nullptr;  // to clean event_mo.cpp, compile warning error : "storing the address of local variable 'event' in 'this_4(D)->injected_touch_event' [-Wdangling-pointer=]"
+}
+
+void EventDispatcher::run_in_event_loop(void (*fn)(void*), void* arg) {
+    injected_call_arg = arg;
+    injected_call = fn;
+    while (injected_call != nullptr) {
+        chThdSleepMilliseconds(5);
+    }
 }
 
 void EventDispatcher::emulateKeyboard(ui::KeyboardEvent event) {
