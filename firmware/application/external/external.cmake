@@ -520,6 +520,12 @@ set(EXTCPPSRC
 	#gps_tx
 	external/gps_tx/main.cpp
 	external/gps_tx/ui_gps_tx.cpp
+	
+	#lrpt_rx
+	external/lrpt_rx/main.cpp
+	external/lrpt_rx/ui_lrpt_rx.cpp
+	external/lrpt_rx/lrpt_decoder.cpp
+	external/lrpt_rx/lrpt_deinterleaver.cpp
 )
 
 set(EXTAPPLIST
@@ -628,6 +634,7 @@ set(EXTAPPLIST
   	rds_rx
 	wmbus_rx
 	vdl2_rx
+	lrpt_rx
 	subghz_chat
 	fileshare
 	horus_rx

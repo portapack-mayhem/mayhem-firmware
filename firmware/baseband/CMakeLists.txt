@@ -968,6 +968,14 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PCHT subghz_chat)
 
+### Meteor LRPT Rx
+
+set(MODE_CPPSRC
+	proc_lrpt_rx.cpp
+	lrpt_demod.cpp
+)
+DeclareTargets(PLRP lrpt_rx)
+
 ### GSM RX
 
 if(NOT BOARD STREQUAL "PRALINE")

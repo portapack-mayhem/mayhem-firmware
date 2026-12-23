@@ -155,6 +155,7 @@ constexpr image_tag_t image_tag_antplus_tx{'P', 'A', 'N', 'X'};
 constexpr image_tag_t image_tag_tv_tx{'P', 'T', 'V', 'X'};
 constexpr image_tag_t image_tag_tempest_rx{'P', 'T', 'M', 'P'};
 constexpr image_tag_t image_tag_gps_tx{'P', 'G', 'T', 'X'};
+constexpr image_tag_t image_tag_lrpt_rx{'P', 'L', 'R', 'P'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
 
