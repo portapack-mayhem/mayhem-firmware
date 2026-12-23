@@ -289,7 +289,10 @@ void shutdown() {
 }
 
 void set_rate(const Rate rate) {
-    clock_manager.set_base_audio_clock_divider(toUType(rate));
+    const auto hw_rate = (rate == Rate::Hz_12000 && audio_codec && !audio_codec->supports_12khz())
+                             ? Rate::Hz_24000
+                             : rate;
+    clock_manager.set_base_audio_clock_divider(toUType(hw_rate));
 }
 
 bool speaker_disable_supported() {

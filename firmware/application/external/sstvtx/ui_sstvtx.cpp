@@ -209,7 +209,8 @@ void SSTVTXView::start_tx() {
     baseband::set_sstv_data(
         tx_sstv_mode->vis_code,
         tx_sstv_mode->samples_per_pixel,
-        effective_modulation());
+        effective_modulation(),
+        transmitter_model.channel_bandwidth());
 
     // Todo: Find a better way to prevent user from changing bitmap during tx
     options_bitmaps.set_focusable(false);

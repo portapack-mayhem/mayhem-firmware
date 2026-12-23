@@ -250,6 +250,7 @@ class Labels : public Widget {
     Labels(std::initializer_list<Label> labels);
 
     void set_labels(std::initializer_list<Label> labels);
+    void change_label(size_t index, std::string label);
 
     void paint(Painter& painter) override;
     void getAccessibilityText(std::string& result) override;
@@ -872,7 +873,7 @@ class NumberField : public Widget {
     NumberField(NumberField&&) = delete;
 
     int32_t value() const;
-    void set_value(int32_t new_value, bool trigger_change = true);
+    void set_value(int32_t new_value, bool trigger_change = true, bool snap_to_step = true);
     void set_range(const int32_t min, const int32_t max);
     void set_step(const int32_t new_step);
 

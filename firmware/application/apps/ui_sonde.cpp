@@ -154,18 +154,6 @@ void SondeView::on_packet(const sonde::Packet& packet) {
         text_signature.set(packet.type_string());
 
         sonde_id = packet.serial_number();  // used also as tag on the geomap
-        if (packet.type() == sonde::Packet::Type::Meteoradiy_MRZ) {
-            for (size_t i = 0; i < 2; i++) {
-                const uint32_t part = packet.serial_part(i);
-                if (part == sonde::Packet::NO_VALUE)
-                    continue;
-                if (serial_parts_[i] && part != serial_parts_[i])
-                    serial_parts_[1 - i] = 0;  // another sonde: drop the other half
-                serial_parts_[i] = part;
-            }
-            if (serial_parts_[0] && serial_parts_[1])
-                sonde_id += "-" + to_string_dec_uint(serial_parts_[0]) + "-" + to_string_dec_uint(serial_parts_[1]);
-        }
         text_serial.set(sonde_id);
 
         text_timestamp.set(to_string_datetime(packet.received_at(), TimeFormat::YMDHMS));
@@ -191,7 +179,9 @@ void SondeView::on_packet(const sonde::Packet& packet) {
 
         gps_info = packet.get_GPS_data();
 
-        if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
+        if (!gps_info.is_valid()) {
+            // iMS-100 odd frames and most DFM frames complete no position: leave the speed alone
+        } else if (last_timestamp_update_ != 0 && last_altitude_ != 0) {
             // calculate speeds
             float vspeed = 0;
             time_t currpackettime = rtc_time::rtcToUnixUTC(packet.received_at());

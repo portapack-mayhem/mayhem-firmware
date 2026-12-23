@@ -9,6 +9,12 @@ mbt_log() {
     printf "mbt: %s\n" "$*"
 }
 
+mbt_verbose_log() {
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        mbt_log "$*"
+    fi
+}
+
 mbt_error() {
     printf "mbt: error: %s\n" "$*" >&2
 }
@@ -36,7 +42,28 @@ mbt_default_jobs() {
     printf "%s" "$jobs"
 }
 
+# Inside the environment of ./shell.nix: dependencies and the toolchain come from nix.
+mbt_in_nix_shell() {
+    [[ -n "${MAYHEM_NIX_SHELL:-}" ]]
+}
+
+# On NixOS, re-run inside ./shell.nix. Nothing can be installed with a package
+# manager there, and the generic-Linux toolchain in ./armbin can't run.
+# MBT_NO_NIX=1 opts out (e.g. when using your own environment).
+mbt_maybe_enter_nix_shell() {
+    if [[ ! -e /etc/NIXOS ]] || mbt_in_nix_shell || [[ -n "${MBT_NO_NIX:-}" ]]; then
+        return 0
+    fi
+    mbt_command_exists nix-shell || mbt_die "NixOS detected but nix-shell is not in PATH."
+    mbt_log "NixOS detected; re-running inside nix-shell ($SCRIPT_PATH/shell.nix). Set MBT_NO_NIX=1 to skip."
+    exec nix-shell "$SCRIPT_PATH/shell.nix" --run "$(printf '%q ' "$SCRIPT_PATH/mbt" "$@")"
+}
+
 mbt_detect_distro() {
+    if mbt_in_nix_shell; then
+        printf "nix"
+        return 0
+    fi
     if mbt_command_exists apt-get; then
         printf "debian"
         return 0
@@ -66,6 +93,9 @@ mbt_install_deps() {
     distro="$(mbt_detect_distro)"
 
     case "$distro" in
+    nix)
+        mbt_log "dependencies are provided by shell.nix; nothing to install."
+        ;;
     debian)
         mbt_log "detected Debian-like environment; installing required packages."
         mbt_run_privileged apt-get update
@@ -89,11 +119,19 @@ mbt_install_deps() {
 mbt_sync_submodules() {
     local jobs
     jobs="$(mbt_default_jobs)"
-    mbt_log "syncing submodules."
-    git -C "$SCRIPT_PATH" submodule update --init --recursive --jobs "$((jobs * 2))"
+    mbt_verbose_log "syncing submodules."
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        git -C "$SCRIPT_PATH" submodule update --init --recursive --jobs "$((jobs * 2))"
+    else
+        git -C "$SCRIPT_PATH" submodule update --init --recursive --quiet --jobs "$((jobs * 2))"
+    fi
 }
 
 mbt_enable_toolchain_env() {
+    if mbt_in_nix_shell; then
+        mbt_log "using toolchain from shell.nix: $(command -v arm-none-eabi-gcc)"
+        return 0
+    fi
     export MBT_ROOT="$SCRIPT_PATH"
     export MBT_TOOLCHAIN_DIR="${MBT_TOOLCHAIN_DIR:-$SCRIPT_PATH/armbin}"
     export MBT_TOOLCHAIN_URL="${MBT_TOOLCHAIN_URL:-$DEFAULT_TOOLCHAIN_URL}"
@@ -117,7 +155,7 @@ mbt_enable_toolchain_env() {
 mbt_use_existing_toolchain_env() {
     local repo_toolchain_bin="$SCRIPT_PATH/armbin/bin"
 
-    if [[ ! -d "$repo_toolchain_bin" ]]; then
+    if mbt_in_nix_shell || [[ ! -d "$repo_toolchain_bin" ]]; then
         return 0
     fi
 
@@ -129,6 +167,8 @@ mbt_use_existing_toolchain_env() {
 
     export PATH="$repo_toolchain_bin:$PATH"
 }
+
+MBT_ALL_DEVICES=(hackrf-one hackrf-pro portarf)
 
 mbt_normalize_device() {
     local raw
@@ -144,6 +184,9 @@ mbt_normalize_device() {
     3|portarf|porta-rf|porta_rf)
         printf "portarf"
         ;;
+    4|all)
+        printf "all"
+        ;;
     *)
         return 1
         ;;
@@ -151,7 +194,8 @@ mbt_normalize_device() {
 }
 
 mbt_prompt_device() {
-    local choice normalized
+    local allow_all="${1:-1}"
+    local choice normalized max_choice=3
 
     cat >&2 <<'EOF'
 Select device type:
@@ -159,15 +203,19 @@ Select device type:
   2) HackRF Pro (PRALINE)
   3) PortaRF
 EOF
+    if [[ "$allow_all" -eq 1 ]]; then
+        printf "  4) All devices\n" >&2
+        max_choice=4
+    fi
 
     while true; do
-        printf "Device [1-3]: " >&2
+        printf "Device [1-%d]: " "$max_choice" >&2
         if ! IFS= read -r choice; then
             return 1
         fi
 
         normalized="$(mbt_normalize_device "$choice" 2>/dev/null || true)"
-        if [[ -n "$normalized" ]]; then
+        if [[ -n "$normalized" ]] && [[ "$allow_all" -eq 1 || "$normalized" != "all" ]]; then
             printf "%s" "$normalized"
             return 0
         fi
@@ -188,7 +236,8 @@ Usage:
   ./mbt benchmark [options]      Benchmark clean-build time across generators and ccache modes
 
 Build options:
-  -d, --device <name>            Device: hackrf-one | hackrf-pro | portarf
+  -d, --device <name>            Device: hackrf-one | hackrf-pro | portarf | all
+                                 ('all' builds every device and collects renamed .ppfw.tar files in <build-dir>-all)
   --ccache / --no-ccache         Toggle USE_CCACHE (default: on)
   --with-deps / --no-deps        Install Linux dependencies before build
   --with-submodule-sync          Update git submodules before build (default)
@@ -203,6 +252,7 @@ Build options:
   --clean                        Remove build directory, run libopencm3 clean, and exit
   --cmake-arg <arg>              Extra CMake configure arg (repeatable)
   --build-arg <arg>              Extra cmake --build arg (repeatable)
+  -v, --verbose                  Enable verbose configure and build output
   -y, --non-interactive          Fail instead of prompting when required input is missing
   -h, --help                     Show this help
 
@@ -223,6 +273,7 @@ Examples:
   ./mbt build --device hackrf-one
   ./mbt build --device hackrf-pro --no-submodule-sync
   ./mbt build --device portarf --no-toolchain --no-deps
+  ./mbt build --device all
   ./mbt build --device hackrf-one --cmake-arg=-DVERSION_STRING=my-build
   ./mbt benchmark --device hackrf-one --no-deps --no-submodule-sync
   ./mbt benchmark --device hackrf-one --bench-generators ninja --bench-ccache off,cold,warm
@@ -254,7 +305,7 @@ mbt_doctor() {
     done
 
     toolchain_cc="$SCRIPT_PATH/armbin/bin/arm-none-eabi-gcc"
-    if [[ -x "$toolchain_cc" ]]; then
+    if [[ -x "$toolchain_cc" ]] && ! mbt_in_nix_shell; then
         toolchain_version="$("$toolchain_cc" -dumpfullversion 2>/dev/null || "$toolchain_cc" -dumpversion 2>/dev/null || true)"
         printf "  [ok] arm-none-eabi-gcc %s (%s)\n" "$toolchain_version" "$toolchain_cc"
         if [[ "$toolchain_version" != "9.2.1" ]]; then
@@ -340,8 +391,12 @@ mbt_clean_libopencm3() {
     if [[ "$quiet" -eq 1 ]]; then
         make -C "$libopencm3_dir" clean >/dev/null 2>&1
     else
-        mbt_log "cleaning libopencm3: $libopencm3_dir"
-        make -C "$libopencm3_dir" clean
+        mbt_verbose_log "cleaning libopencm3: $libopencm3_dir"
+        if [[ -n "${MBT_VERBOSE:-}" ]]; then
+            make -C "$libopencm3_dir" clean
+        else
+            make -C "$libopencm3_dir" clean >/dev/null
+        fi
     fi
 }
 
@@ -464,16 +519,25 @@ mbt_build() {
         fi
     fi
 
+    local verbose_cmake="OFF"
+    if [[ -n "${MBT_VERBOSE:-}" ]]; then
+        verbose_cmake="ON"
+    fi
+
     cmake_args=(
         -S "$SCRIPT_PATH"
         -B "$build_dir"
         -G "$generator"
         "-DUSE_CCACHE=$use_ccache"
+        "-DVERBOSE_BUILD=$verbose_cmake"
     )
+    if [[ "$verbose_cmake" == "OFF" ]]; then
+        cmake_args+=(--log-level=WARNING)
+    fi
     cmake_args+=("${device_args[@]}")
     cmake_args+=("${cmake_extra_args[@]}")
 
-    mbt_log "configuring build for $device in $build_dir"
+    mbt_verbose_log "configuring build for $device in $build_dir"
     if ! cmake "${cmake_args[@]}"; then
         mbt_report_build_error
         return 1
@@ -486,16 +550,47 @@ mbt_build() {
     fi
     build_args+=("${build_extra_args[@]}")
 
-    mbt_log "building..."
+    mbt_verbose_log "building..."
     if ! cmake "${build_args[@]}"; then
         mbt_report_build_error
         return 1
     fi
     mbt_log "build complete. Outputs are in $build_dir."
-    mbt_log "The bare binary (for the hackrf_spiflash host tool), excluding external apps, is located at $build_dir/firmware/portapack-mayhem-firmware.bin"
-    mbt_log "The full tar.gz package (for MayhemHub and the Flash Utility OTA app), including external apps and the firmware file, is located at $build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
-    mbt_log "If you have the dev's SD card switcher hardware, the fast flash script is at $build_dir/flash.py"
+    mbt_verbose_log "The bare binary (for the hackrf_spiflash host tool), excluding external apps, is located at $build_dir/firmware/portapack-mayhem-firmware.bin"
+    mbt_verbose_log "The full tar.gz package (for MayhemHub and the Flash Utility OTA app), including external apps and the firmware file, is located at $build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
+    mbt_verbose_log "If you have the dev's SD card switcher hardware, the fast flash script is at $build_dir/flash.py"
     # have to hard code the name here cuz it's too expensive to read cmake for just a file name.
+}
+
+mbt_build_all() {
+    local build_dir="${1%/}"
+    local generator="$2"
+    local use_ccache="$3"
+    local jobs="$4"
+    local target="$5"
+    local cmake_extra_name="$6"
+    local build_extra_name="$7"
+    local out_dir="${build_dir}-all"
+    local dev src_tar dst_tar
+
+    mkdir -p "$out_dir"
+
+    for dev in "${MBT_ALL_DEVICES[@]}"; do
+        mbt_log "building device: $dev"
+        mbt_build "$build_dir" "$generator" "$use_ccache" "$dev" "$jobs" "$target" 0 \
+            "$cmake_extra_name" "$build_extra_name"
+
+        src_tar="$build_dir/firmware/portapack-mayhem_OCI.ppfw.tar"
+        dst_tar="$out_dir/portapack-mayhem_${dev}_OCI.ppfw.tar"
+        if [[ -f "$src_tar" ]]; then
+            cp "$src_tar" "$dst_tar"
+            mbt_log "saved $dst_tar"
+        elif [[ -z "$target" ]]; then
+            mbt_die "expected firmware package not found: $src_tar"
+        fi
+    done
+
+    mbt_log "all device builds complete. Firmware packages are in $out_dir."
 }
 
 # Compute elapsed wall-clock seconds (with 2 decimals) between two `date +%s.%N` stamps.
@@ -860,11 +955,18 @@ main() {
     local target=""
     local clean_build=0
     local non_interactive=0
+    local verbose=0
     local benchmark_generators=""
     local benchmark_ccache=""
     local benchmark_tbw=""
     local -a cmake_extra_args=()
     local -a build_extra_args=()
+
+    mbt_maybe_enter_nix_shell "$@"
+
+    if [[ -n "${MBT_VERBOSE:-}" && "${MBT_VERBOSE}" != "0" ]]; then
+        verbose=1
+    fi
 
     FORCE_TOOLCHAIN=0
     jobs="$(mbt_default_jobs)"
@@ -873,6 +975,18 @@ main() {
         quickstart=1
         with_deps=1
     fi
+
+    while [[ "$#" -gt 0 ]]; do
+        case "$1" in
+        -v|--verbose)
+            verbose=1
+            shift
+            ;;
+        *)
+            break
+            ;;
+        esac
+    done
 
     if [[ "$#" -gt 0 ]]; then
         case "$1" in
@@ -1001,6 +1115,10 @@ main() {
             build_extra_args+=("${1#*=}")
             shift
             ;;
+        -v|--verbose)
+            verbose=1
+            shift
+            ;;
         -y|--non-interactive)
             non_interactive=1
             shift
@@ -1015,6 +1133,12 @@ main() {
         esac
     done
 
+    if [[ "$verbose" -eq 1 ]]; then
+        export MBT_VERBOSE=1
+    else
+        export MBT_VERBOSE=""
+    fi
+
     if ! mbt_validate_jobs "$jobs"; then
         mbt_die "invalid jobs value: $jobs"
     fi
@@ -1027,7 +1151,7 @@ main() {
     toolchain)
         NO_TOOLCHAIN_DOWNLOAD=0
         mbt_enable_toolchain_env
-        mbt_log "toolchain ready: $SCRIPT_PATH/armbin"
+        mbt_log "toolchain ready: $(dirname "$(command -v arm-none-eabi-gcc)")"
         exit 0
         ;;
     doctor)
@@ -1077,7 +1201,9 @@ main() {
     fi
 
     if [[ -n "$device" ]]; then
-        device="$(mbt_normalize_device "$device" 2>/dev/null || true)"
+        local raw_device="$device"
+        device="$(mbt_normalize_device "$raw_device" 2>/dev/null || true)"
+        [[ -n "$device" ]] || mbt_die "unsupported device: $raw_device (use hackrf-one, hackrf-pro, portarf, or all)"
     fi
 
     if [[ -z "$device" ]]; then
@@ -1087,7 +1213,9 @@ main() {
         if [[ ! -t 0 ]]; then
             mbt_die "missing --device and no interactive terminal available"
         fi
-        device="$(mbt_prompt_device)" || mbt_die "failed to read device selection"
+        local allow_all=1
+        [[ "$command" == "benchmark" ]] && allow_all=0
+        device="$(mbt_prompt_device "$allow_all")" || mbt_die "failed to read device selection"
     fi
 
     if [[ "$quickstart" -eq 1 ]]; then
@@ -1095,13 +1223,21 @@ main() {
     fi
 
     if [[ "$command" == "benchmark" ]]; then
+        if [[ "$device" == "all" ]]; then
+            mbt_die "benchmark does not support --device all; choose a single device."
+        fi
         mbt_benchmark "$build_dir" "$device" "$jobs" "$target" \
             "$benchmark_generators" "$benchmark_ccache" "$benchmark_tbw" cmake_extra_args
         exit $?
     fi
 
-    mbt_build "$build_dir" "$generator" "$use_ccache" "$device" "$jobs" "$target" "$clean_build" \
-        cmake_extra_args[@] build_extra_args[@]
+    if [[ "$device" == "all" ]]; then
+        mbt_build_all "$build_dir" "$generator" "$use_ccache" "$jobs" "$target" \
+            cmake_extra_args build_extra_args
+    else
+        mbt_build "$build_dir" "$generator" "$use_ccache" "$device" "$jobs" "$target" "$clean_build" \
+            cmake_extra_args build_extra_args
+    fi
 }
 
 main "$@"

@@ -44,6 +44,13 @@
 #include "dsp_iir.hpp"
 #include "fifo.hpp"
 #include "spec_an_shared.hpp"
+#include "gsm_defs.hpp"
+#include "lte_defs.hpp"
+#include "iridium_defs.hpp"
+#include "nr_defs.hpp"
+#include "umts_defs.hpp"
+#include "wifi_defs.hpp"
+#include "antplus_defs.hpp"
 
 #include "utility.hpp"
 
@@ -182,9 +189,49 @@ class Message {
         WMBusPacketMessageID = 123,
         VDL2Frame = 124,
         SubGhzChatPacket = 125,
-        LrptRxStatus = 126,
-        LrptRxFrame = 127,
-        LrptRxBlock = 128,
+        HorusPacket = 126,
+        HorusRxStatus = 127,
+        WSPRPacket = 128,
+        WSPRRxStatus = 129,
+        WFMStereoStatus = 130,
+        WFMRdsReset = 131,
+        WSPRRestart = 132,
+        DabConfigure = 133,
+        DabFib = 134,
+        DabPad = 135,
+        DabStatus = 136,
+        GsmRxConfigure = 137,
+        GsmCell = 138,
+        GsmNeighbor = 139,
+        GsmTelemetry = 140,
+        LteRxConfigure = 141,
+        LteCell = 142,
+        LteTelemetry = 143,
+        IridiumRxConfigure = 144,
+        IridiumIra = 145,
+        IridiumTelemetry = 146,
+        NrRxConfigure = 147,
+        NrCell = 148,
+        NrTelemetry = 149,
+        UmtsRxConfigure = 150,
+        UmtsCell = 151,
+        UmtsTelemetry = 152,
+        WifiRxConfigure = 153,
+        WifiBeacon = 154,
+        AntPlusRxConfigure = 155,
+        AntPlusPacket = 156,
+        WifiTxConfigure = 157,
+        AntPlusTxConfigure = 158,
+        TvTxConfigure = 159,
+        TvTxLine = 160,
+        TempestConfigure = 161,
+        TempestSliceReq = 162,
+        GpsTxConfigure = 163,
+        GpsTxSvData = 164,
+        GpsTxStatus = 165,
+        LrptRxStatus = 166,
+        LrptRxFrame = 167,
+        LrptRxBlock = 168,
         MAX
     };
 
@@ -496,6 +543,125 @@ class FT8RxStatusMessage : public Message {
     uint8_t decode_count;
 };
 
+/* A Horus Binary frame that passed its CRC. The payload is passed on raw (CRC
+ * included); the Horus RX app decodes the v1/v2 struct or the v3 ASN.1 content. */
+class HorusPacketMessage : public Message {
+   public:
+    static constexpr size_t max_size = 128;
+
+    constexpr HorusPacketMessage()
+        : Message{ID::HorusPacket} {
+    }
+
+    uint8_t data[max_size]{};
+    uint8_t size{0};
+    uint8_t version{0};         // 1, 2 or 3
+    uint8_t bits_corrected{0};  // Golay-corrected bit errors
+    int16_t snr_x10{0};         // per-symbol SNR, dB * 10
+    int16_t freq_hz{0};         // centre of the four tones, relative to the tuned frequency
+};
+
+/* Horus RX link state, sent twice a second. */
+class HorusRxStatusMessage : public Message {
+   public:
+    constexpr HorusRxStatusMessage()
+        : Message{ID::HorusRxStatus} {
+    }
+
+    int16_t tone_hz[4]{};     // estimated tones relative to the tuned frequency
+    int16_t snr_x10{0};       // per-symbol SNR, dB * 10
+    int16_t signal_x10{0};    // tone power over the spectrum noise floor, dB * 10
+    bool tones_valid{false};  // four tones have been found at least once
+};
+
+class WSPRPacketMessage : public Message {
+   public:
+    constexpr WSPRPacketMessage(
+        const char* message_callsign,
+        const char* message_grid,
+        int8_t message_dbm,
+        int8_t message_snr_db,
+        uint32_t message_start_br = 0,
+        uint32_t message_session_id = 0,
+        bool message_early_report = false)
+        : Message{ID::WSPRPacket},
+          callsign{},
+          grid{},
+          dbm{message_dbm},
+          snr_db{message_snr_db},
+          start_br{message_start_br},
+          early_report{message_early_report},
+          session_id{message_session_id} {
+        size_t i = 0;
+        for (; i < sizeof(callsign) - 1 && message_callsign[i] != '\0'; i++)
+            callsign[i] = message_callsign[i];
+        callsign[i] = '\0';
+        for (i = 0; i < sizeof(grid) - 1 && message_grid[i] != '\0'; i++)
+            grid[i] = message_grid[i];
+        grid[i] = '\0';
+    }
+
+    char callsign[13];
+    char grid[5];
+    int8_t dbm;  // Declared transmit power, dBm.
+    int8_t snr_db;
+    uint32_t start_br;  // Absolute transmission-start block-row.
+    bool early_report;
+    /* Capture-session generation the packet was decoded in. start_br restarts
+     * at 0 in every session, so (session_id, start_br) is the physical TX
+     * identity; the session alone is not a station identity. */
+    uint32_t session_id;
+};
+
+class WSPRRxStatusMessage : public Message {
+   public:
+    /* FILLING: the ring does not yet hold WSPR_RX_BLOCK_ROWS rows.
+     * DECODING: a scan/decode pass is running (NOT a statement that FEC
+     * succeeded). RECEIVING: the ring is full and the decode thread is idle.
+     * No LOCKED/HEARD/SEARCHING wording: those mixed capture state with a
+     * decoder verdict. */
+    enum class SyncState : uint8_t {
+        Filling = 0,
+        Decoding = 1,
+        Receiving = 2,
+    };
+
+    constexpr WSPRRxStatusMessage(
+        SyncState sync_state,
+        uint16_t message_ring_rows,
+        uint32_t message_session_id = 0,
+        uint16_t message_restart_ack = 0xFFFF)
+        : Message{ID::WSPRRxStatus},
+          state{sync_state},
+          ring_rows{message_ring_rows},
+          session_id{message_session_id},
+          restart_ack{message_restart_ack} {
+    }
+
+    SyncState state;
+    uint16_t ring_rows;  // absolute stream position % 352 (0..351)
+    /* Capture-session generation this status belongs to (0 = first session of
+     * the process launch). The producer increments it after an in-place reset. */
+    uint32_t session_id;
+    /* Request id the reset that produced session_id acknowledged; 0xFFFF when
+     * no restart has been acknowledged in this process. Repeated on ordinary
+     * statuses so a queue drop of the first ACK cannot wedge the UI. */
+    uint16_t restart_ack;
+};
+
+class WSPRRestartMessage : public Message {
+   public:
+    constexpr WSPRRestartMessage(uint16_t message_request_id = 0)
+        : Message{ID::WSPRRestart},
+          request_id{message_request_id} {
+    }
+
+    /* Monotonic M0 request id. The M4 echoes the id it actually serviced in
+     * WSPRRxStatusMessage::restart_ack; a status arriving for any other
+     * reason is NOT proof that a particular restart completed. */
+    uint16_t request_id;
+};
+
 class TPMSPacketMessage : public Message {
    public:
     constexpr TPMSPacketMessage(
@@ -749,14 +915,16 @@ class WFMConfigureMessage : public Message {
         const fir_taps_real<64> audio_filter,
         const size_t deviation,
         const iir_biquad_config_t audio_hpf_config,
-        const iir_biquad_config_t audio_deemph_config)
+        const iir_biquad_config_t audio_deemph_config,
+        const bool stereo = false)
         : Message{ID::WFMConfigure},
           decim_0_filter(decim_0_filter),
           decim_1_filter(decim_1_filter),
           audio_filter(audio_filter),
           deviation{deviation},
           audio_hpf_config(audio_hpf_config),
-          audio_deemph_config(audio_deemph_config) {
+          audio_deemph_config(audio_deemph_config),
+          stereo{stereo} {
     }
 
     const fir_taps_real<24> decim_0_filter;
@@ -765,6 +933,32 @@ class WFMConfigureMessage : public Message {
     const size_t deviation;
     const iir_biquad_config_t audio_hpf_config;
     const iir_biquad_config_t audio_deemph_config;
+    const bool stereo;
+};
+
+class WFMStereoStatusMessage : public Message {
+   public:
+    constexpr WFMStereoStatusMessage(
+        const bool locked,
+        const uint8_t blend_pct)
+        : Message{ID::WFMStereoStatus},
+          locked{locked},
+          blend_pct{blend_pct} {
+    }
+
+    const bool locked;
+    const uint8_t blend_pct;
+};
+
+class WFMRdsResetMessage : public Message {
+   public:
+    constexpr WFMRdsResetMessage(
+        const uint32_t generation)
+        : Message{ID::WFMRdsReset},
+          generation{generation} {
+    }
+
+    const uint32_t generation;
 };
 
 class WFMAMConfigureMessage : public Message {
@@ -1177,13 +1371,15 @@ class AudioTXConfigMessage : public Message {
         const bool am_enabled,
         const bool dsb_enabled,
         const bool usb_enabled,
-        const bool lsb_enabled)
+        const bool lsb_enabled,
+        const uint8_t channels = 1)
         : Message{ID::AudioTXConfig},
           divider(divider),
           deviation_hz(deviation_hz),
           audio_gain(audio_gain),
           audio_shift_bits_s16(audio_shift_bits_s16),
           bits_per_sample(bits_per_sample),
+          channels(channels),
           tone_key_delta(tone_key_delta),
           tone_key_mix_weight(tone_key_mix_weight),
           am_enabled(am_enabled),
@@ -1197,6 +1393,7 @@ class AudioTXConfigMessage : public Message {
     const float audio_gain;
     const uint8_t audio_shift_bits_s16;
     const uint8_t bits_per_sample;
+    const uint8_t channels;
     const uint32_t tone_key_delta;
     const float tone_key_mix_weight;
     const bool am_enabled;
@@ -1308,16 +1505,19 @@ class SSTVConfigureMessage : public Message {
     constexpr SSTVConfigureMessage(
         const uint8_t vis_code,
         const uint32_t pixel_duration,
-        const uint8_t modulation)
+        const uint8_t modulation,
+        const uint32_t deviation_hz = 5000)
         : Message{ID::SSTVConfigure},
           vis_code(vis_code),
           pixel_duration(pixel_duration),
-          modulation(modulation) {
+          modulation(modulation),
+          deviation_hz(deviation_hz) {
     }
 
     const uint8_t vis_code;
     const uint32_t pixel_duration;
     const uint8_t modulation;  // sstv::sstv_modulation
+    const uint32_t deviation_hz;
 };
 
 class SSTVRXConfigureMessage : public Message {
@@ -1897,10 +2097,16 @@ class MorseRXfreqMessage : public Message {
 
 class MorseRXConfigureMessage : public Message {
    public:
-    constexpr MorseRXConfigureMessage(uint8_t mode)
+    constexpr MorseRXConfigureMessage(uint8_t mode, bool sidetone_enabled = false, uint16_t sidetone_freq = 800)
         : Message{ID::MorseRXConfig},
-          mode{mode} {}
+          mode{mode},
+          sidetone_enabled{sidetone_enabled},
+          sidetone_freq{sidetone_freq} {}
     uint8_t mode = 0;
+    // Replace the demodulated audio with a clean keyed tone so CW is audible by
+    // ear (sidetone/BFO), gated on the decoder's on/off state.
+    bool sidetone_enabled = false;
+    uint16_t sidetone_freq = 800;
 };
 
 class TXDisabledMessage : public Message {
@@ -2345,5 +2551,599 @@ struct WMBusPacketMessage : public Message {
 
     uint16_t length = 0;
     uint8_t data[500] = {0};
+};
+
+/* DAB/DAB+ receiver messages. The M4 runs demodulation, FEC and the codec; the
+ * M0 runs FIG parsing, the service database and the UI. Only control, FIB and
+ * PAD bytes and status cross; PCM stays on the M4. Over the 2 KB queue, FIBs
+ * are 12 x 32 bytes per 96 ms frame (~4 kB/s) and PAD a few kB/s. */
+
+/* size_cu 0 means FIC only: acquire and decode the ensemble, no audio. */
+struct DabConfigureMessage : public Message {
+    constexpr DabConfigureMessage(
+        uint16_t start_cu,
+        uint16_t size_cu,
+        uint8_t protection_level,
+        bool protection_option_b,
+        bool is_dab_plus,
+        uint32_t carrier_hz,
+        bool restart = false)
+        : Message(Message::ID::DabConfigure),
+          start_cu(start_cu),
+          size_cu(size_cu),
+          protection_level(protection_level),
+          protection_option_b(protection_option_b),
+          is_dab_plus(is_dab_plus),
+          restart(restart),
+          carrier_hz(carrier_hz) {
+    }
+
+    uint16_t start_cu;
+    uint16_t size_cu;
+    uint8_t protection_level;
+    bool protection_option_b;
+    bool is_dab_plus;
+    /* Re-acquire from a null hunt: the block was retuned or the lock is lost. */
+    bool restart;
+    /* Block centre, 0 if unknown. One crystal clocks tuner and sampler, so the
+     * measured carrier offset as a fraction of this is the sample clock's. */
+    uint32_t carrier_hz;
+};
+
+/* A FIB that passed its CRC. */
+struct DabFibMessage : public Message {
+    constexpr DabFibMessage(const uint8_t* bytes)
+        : Message(Message::ID::DabFib),
+          payload{} {
+        for (size_t i = 0; i < 32; i++)
+            payload[i] = bytes[i];
+    }
+
+    std::array<uint8_t, 32> payload;
+};
+
+/* Lifted out before decoding, so DLS and slideshow survive when the codec
+ * tier cannot play the audio. */
+struct DabPadMessage : public Message {
+    static constexpr size_t max_payload = 128;
+
+    constexpr DabPadMessage(const uint8_t* bytes, uint8_t length)
+        : Message(Message::ID::DabPad),
+          length(length),
+          payload{} {
+        for (size_t i = 0; i < length && i < max_payload; i++)
+            payload[i] = bytes[i];
+    }
+
+    uint8_t length;
+    std::array<uint8_t, max_payload> payload;
+};
+
+/* Once per 96 ms frame, and once a frame's worth of samples while hunting. */
+struct DabStatusMessage : public Message {
+    enum class Sync : uint8_t {
+        Searching = 0,
+        Locked = 2,
+    };
+
+    constexpr DabStatusMessage(
+        Sync sync,
+        uint8_t fib_errors,
+        uint16_t constellation_r4,
+        uint16_t null_dip_ratio,
+        uint16_t msc_state,
+        uint8_t units_decoded,
+        uint8_t audio_dry)
+        : Message(Message::ID::DabStatus),
+          sync(sync),
+          fib_errors(fib_errors),
+          constellation_r4(constellation_r4),
+          null_dip_ratio(null_dip_ratio),
+          msc_state(msc_state),
+          units_decoded(units_decoded),
+          audio_dry(audio_dry) {}
+
+    Sync sync;
+    uint8_t fib_errors;         // failed FIBs out of the 12 in this frame
+    uint16_t constellation_r4;  // FIC DQPSK tightness, thousandths: noise ~20, good 600+
+    uint16_t null_dip_ratio;    // reference power over null power, (S+N)/N
+    /* Bit 0 a subchannel runs, bit 1 DAB+, bit 2 its audio is a format the
+     * decoder cannot play, bits 4-10 its size in CU, bits 11-15 its start /
+     * 32: a change means a new station. */
+    uint16_t msc_state;
+    uint8_t units_decoded;  // audio units decoded since the last report
+    uint8_t audio_dry;      // audio DMA transfers concealed since the last report
+};
+
+struct GsmRxConfigureMessage : public Message {
+    constexpr GsmRxConfigureMessage(
+        uint32_t carrier_hz = 935000000u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::GsmRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct GsmCellMessage : public Message {
+    constexpr GsmCellMessage(
+        const gsm::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::GsmCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    gsm::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct GsmNeighborMessage : public Message {
+    constexpr GsmNeighborMessage(
+        const gsm::NeighborList& neighbors = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::GsmNeighbor),
+          neighbors(neighbors),
+          tune_gen(tune_gen) {}
+
+    gsm::NeighborList neighbors;
+    uint16_t tune_gen;
+};
+
+struct GsmTelemetryMessage : public Message {
+    constexpr GsmTelemetryMessage(
+        gsm::SyncState sync_state = gsm::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint8_t bsic = 0,
+        uint32_t frame_number = 0,
+        uint16_t corr_quality = 0,
+        uint16_t tune_gen = 0,
+        bool signal_present = false)
+        : Message(Message::ID::GsmTelemetry),
+          frame_number(frame_number),
+          cfo_hz(cfo_hz),
+          corr_quality(corr_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          snr_db(snr_db),
+          bsic(bsic),
+          signal_present(signal_present) {}
+
+    uint32_t frame_number;
+    int16_t cfo_hz;
+    uint16_t corr_quality;
+    uint16_t tune_gen;
+    gsm::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t snr_db;
+    uint8_t bsic;
+    bool signal_present;
+};
+
+struct LteRxConfigureMessage : public Message {
+    constexpr LteRxConfigureMessage(
+        uint32_t carrier_hz = 791000000u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::LteRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct LteCellMessage : public Message {
+    constexpr LteCellMessage(
+        const lte::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::LteCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    lte::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct LteTelemetryMessage : public Message {
+    constexpr LteTelemetryMessage(
+        lte::SyncState sync_state = lte::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rsrp_dbm = -140,
+        int8_t rsrq_db = -20,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t pci = 0u,
+        uint16_t sfn = 0u,
+        uint16_t pss_quality = 0u,
+        uint16_t tune_gen = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::LteTelemetry),
+          cfo_hz(cfo_hz),
+          rsrp_dbm(rsrp_dbm),
+          pci(pci),
+          sfn(sfn),
+          pss_quality(pss_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          rsrq_db(rsrq_db),
+          snr_db(snr_db),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rsrp_dbm;
+    uint16_t pci;
+    uint16_t sfn;
+    uint16_t pss_quality;
+    uint16_t tune_gen;
+    lte::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t rsrq_db;
+    int8_t snr_db;
+    bool signal_present;
+};
+
+struct IridiumRxConfigureMessage : public Message {
+    constexpr IridiumRxConfigureMessage(
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::IridiumRxConfigure),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct IridiumIraMessage : public Message {
+    constexpr IridiumIraMessage(
+        const iridium::IraPacket& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::IridiumIra),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    iridium::IraPacket pkt;
+    uint16_t tune_gen;
+};
+
+struct IridiumTelemetryMessage : public Message {
+    constexpr IridiumTelemetryMessage(
+        int32_t last_doppler_hz = 0,
+        uint16_t bursts_seen = 0u,
+        uint16_t ira_decoded = 0u,
+        uint16_t tune_gen = 0u,
+        int8_t rssi_dbm = -120,
+        int8_t peak_rssi_dbm = -120)
+        : Message(Message::ID::IridiumTelemetry),
+          last_doppler_hz(last_doppler_hz),
+          bursts_seen(bursts_seen),
+          ira_decoded(ira_decoded),
+          tune_gen(tune_gen),
+          rssi_dbm(rssi_dbm),
+          peak_rssi_dbm(peak_rssi_dbm) {}
+
+    int32_t last_doppler_hz;
+    uint16_t bursts_seen;
+    uint16_t ira_decoded;
+    uint16_t tune_gen;
+    int8_t rssi_dbm;
+    int8_t peak_rssi_dbm;
+};
+
+struct NrRxConfigureMessage : public Message {
+    constexpr NrRxConfigureMessage(
+        uint32_t carrier_hz = 3501120000u,
+        uint8_t scs_khz = 30u,
+        int8_t squelch_dbm = -108,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::NrRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          scs_khz(scs_khz),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    uint8_t scs_khz;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct NrCellMessage : public Message {
+    constexpr NrCellMessage(
+        const nr::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::NrCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    nr::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct NrTelemetryMessage : public Message {
+    constexpr NrTelemetryMessage(
+        nr::SyncState sync_state = nr::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rsrp_dbm = -140,
+        int8_t rsrq_db = -20,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t pci = 0u,
+        uint16_t sfn = 0u,
+        uint16_t pss_quality = 0u,
+        uint16_t tune_gen = 0u,
+        uint8_t ssb_index = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::NrTelemetry),
+          cfo_hz(cfo_hz),
+          rsrp_dbm(rsrp_dbm),
+          pci(pci),
+          sfn(sfn),
+          pss_quality(pss_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          rsrq_db(rsrq_db),
+          snr_db(snr_db),
+          ssb_index(ssb_index),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rsrp_dbm;
+    uint16_t pci;
+    uint16_t sfn;
+    uint16_t pss_quality;
+    uint16_t tune_gen;
+    nr::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t rsrq_db;
+    int8_t snr_db;
+    uint8_t ssb_index;
+    bool signal_present;
+};
+
+struct UmtsRxConfigureMessage : public Message {
+    constexpr UmtsRxConfigureMessage(
+        uint32_t carrier_hz = 2112400000u,
+        int8_t squelch_dbm = -112,
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::UmtsRxConfigure),
+          carrier_hz(carrier_hz),
+          tune_gen(tune_gen),
+          squelch_dbm(squelch_dbm),
+          reset_sync(reset_sync) {}
+
+    uint32_t carrier_hz;
+    uint16_t tune_gen;
+    int8_t squelch_dbm;
+    bool reset_sync;
+};
+
+struct UmtsCellMessage : public Message {
+    constexpr UmtsCellMessage(
+        const umts::CellInfo& info = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::UmtsCell),
+          info(info),
+          tune_gen(tune_gen) {}
+
+    umts::CellInfo info;
+    uint16_t tune_gen;
+};
+
+struct UmtsTelemetryMessage : public Message {
+    constexpr UmtsTelemetryMessage(
+        umts::SyncState sync_state = umts::SyncState::Searching,
+        int8_t rssi_dbm = -120,
+        int16_t rscp_dbm = -140,
+        int8_t ecio_db = -24,
+        int8_t snr_db = 0,
+        int16_t cfo_hz = 0,
+        uint16_t psc = 0u,
+        uint16_t sfn = 0u,
+        uint16_t psch_quality = 0u,
+        uint16_t tune_gen = 0u,
+        bool signal_present = false)
+        : Message(Message::ID::UmtsTelemetry),
+          cfo_hz(cfo_hz),
+          rscp_dbm(rscp_dbm),
+          psc(psc),
+          sfn(sfn),
+          psch_quality(psch_quality),
+          tune_gen(tune_gen),
+          sync_state(sync_state),
+          rssi_dbm(rssi_dbm),
+          ecio_db(ecio_db),
+          snr_db(snr_db),
+          signal_present(signal_present) {}
+
+    int16_t cfo_hz;
+    int16_t rscp_dbm;
+    uint16_t psc;
+    uint16_t sfn;
+    uint16_t psch_quality;
+    uint16_t tune_gen;
+    umts::SyncState sync_state;
+    int8_t rssi_dbm;
+    int8_t ecio_db;
+    int8_t snr_db;
+    bool signal_present;
+};
+
+struct WifiRxConfigureMessage : public Message {
+    constexpr WifiRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        uint8_t rx_channel = 1u,
+        bool reset_sync = true)
+        : Message(Message::ID::WifiRxConfigure),
+          tune_gen(tune_gen),
+          rx_channel(rx_channel),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    uint8_t rx_channel;
+    bool reset_sync;
+};
+
+struct WifiBeaconMessage : public Message {
+    constexpr WifiBeaconMessage(
+        const wifi::BeaconPacket& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::WifiBeacon),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    wifi::BeaconPacket pkt;
+    uint16_t tune_gen;
+};
+
+struct AntPlusRxConfigureMessage : public Message {
+    constexpr AntPlusRxConfigureMessage(
+        uint16_t tune_gen = 0u,
+        bool reset_sync = true)
+        : Message(Message::ID::AntPlusRxConfigure),
+          tune_gen(tune_gen),
+          reset_sync(reset_sync) {}
+
+    uint16_t tune_gen;
+    bool reset_sync;
+};
+
+struct AntPlusPacketMessage : public Message {
+    constexpr AntPlusPacketMessage(
+        const antplus::Packet& pkt = {},
+        uint16_t tune_gen = 0u)
+        : Message(Message::ID::AntPlusPacket),
+          pkt(pkt),
+          tune_gen(tune_gen) {}
+
+    antplus::Packet pkt;
+    uint16_t tune_gen;
+};
+
+struct WifiTxConfigureMessage : public Message {
+    constexpr WifiTxConfigureMessage()
+        : Message(Message::ID::WifiTxConfigure) {}
+
+    char ssid[33]{};
+    uint8_t bssid[6]{};
+    uint8_t ssid_len{0u};
+    uint8_t channel{1u};
+    wifi::Security security{wifi::Security::Wpa2Psk};
+    bool tx_enable{false};
+};
+
+struct AntPlusTxConfigureMessage : public Message {
+    constexpr AntPlusTxConfigureMessage()
+        : Message(Message::ID::AntPlusTxConfigure) {}
+
+    uint16_t device_id{12345u};
+    uint16_t mfr_id{1u};
+    uint16_t val1{72u};
+    uint16_t val2{85u};
+    int16_t temp_x10{220};
+    uint8_t device_type{antplus::kDevHrm};
+    uint8_t battery_pct{85u};
+    bool tx_enable{false};
+};
+
+struct TvTxConfigureMessage : public Message {
+    constexpr TvTxConfigureMessage()
+        : Message(Message::ID::TvTxConfigure) {}
+
+    uint8_t standard{0u};
+    uint8_t color_mode{1u};
+    uint8_t test_bars{1u};
+    bool tx_enable{false};
+};
+
+struct TvTxLineMessage : public Message {
+    constexpr TvTxLineMessage()
+        : Message(Message::ID::TvTxLine) {}
+
+    uint8_t row{0u};
+    uint8_t has_uv{0u};
+};
+
+struct TempestConfigureMessage : public Message {
+    constexpr TempestConfigureMessage()
+        : Message(Message::ID::TempestConfigure) {}
+
+    uint32_t x_step{0u};
+    uint32_t y_line_step{0u};
+    uint8_t avg_shift{2u};
+    uint8_t x_shift{0u};
+    uint8_t y_shift{0u};
+    bool invert{false};
+    bool clear_fb{false};
+    bool reset_scan{false};
+};
+
+struct TempestSliceReqMessage : public Message {
+    constexpr TempestSliceReqMessage()
+        : Message(Message::ID::TempestSliceReq) {}
+
+    uint8_t slice_idx{0u};
+};
+
+struct GpsTxSvPayload {
+    int32_t m0_sc;
+    int32_t omega0_sc;
+    int32_t i0_sc;
+    uint32_t sf_words[5][10];
+    uint8_t prn;
+    uint8_t pad[3];
+};
+
+struct GpsTxConfigureMessage : public Message {
+    constexpr GpsTxConfigureMessage()
+        : Message(Message::ID::GpsTxConfigure) {}
+
+    int64_t user_x_mm{0};
+    int64_t user_y_mm{0};
+    int64_t user_z_mm{0};
+    uint8_t num_svs{5u};
+    bool tx_enable{false};
+};
+
+struct GpsTxSvDataMessage : public Message {
+    constexpr GpsTxSvDataMessage()
+        : Message(Message::ID::GpsTxSvData) {}
+
+    uint8_t sv_idx{0u};
+};
+
+struct GpsTxStatusMessage : public Message {
+    constexpr GpsTxStatusMessage()
+        : Message(Message::ID::GpsTxStatus) {}
+
+    uint32_t tow_s{0u};
+    int16_t doppler_hz[5]{};
+    uint8_t active_svs{0u};
+    uint8_t sf_num{1u};
 };
 #endif /*__MESSAGE_H__*/

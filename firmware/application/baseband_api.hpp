@@ -60,7 +60,7 @@ struct WFMConfig {
     const fir_taps_real<24> decim_0;  // To handle all 3 WFM filters , 200k, 180k and 80K-
     const fir_taps_real<16> decim_1;
 
-    void apply() const;
+    void apply(bool stereo = false) const;
 };
 
 struct WFMAMConfig {
@@ -74,10 +74,10 @@ struct WFMAMConfig {
 void set_tone(const uint32_t index, const uint32_t delta, const uint32_t duration);
 void set_tones_config(const uint32_t bw, const uint32_t pre_silence, const uint16_t tone_count, const bool dual_tone, const bool audio_out);
 void kill_tone();
-void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation = 0);
+void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation = 0, const uint32_t deviation_hz = 5000);
 void set_sstvrx_data(const uint8_t code, const uint8_t modulation = 0);
 void set_sstvrx_phase_slant(const int16_t phase, const int16_t slant);
-void set_audiotx_config(const uint32_t divider, const float deviation_hz, const float audio_gain, uint8_t audio_shift_bits_s16, uint8_t bits_per_sample, const uint32_t tone_key_delta, const bool am_enabled, const bool dsb_enabled, const bool usb_enabled, const bool lsb_enabled);
+void set_audiotx_config(const uint32_t divider, const float deviation_hz, const float audio_gain, uint8_t audio_shift_bits_s16, uint8_t bits_per_sample, const uint32_t tone_key_delta, const bool am_enabled, const bool dsb_enabled, const bool usb_enabled, const bool lsb_enabled, uint8_t channels = 1);
 void set_fifo_data(const int8_t* data);
 void set_pitch_rssi(int32_t avg, bool enabled);
 void set_afsk_data(const uint32_t afsk_samples_per_bit, const uint32_t afsk_phase_inc_mark, const uint32_t afsk_phase_inc_space, const uint8_t afsk_repeat, const uint32_t afsk_bw, const uint8_t symbol_count);
@@ -102,6 +102,7 @@ void set_spectrum(
     const size_t sampling_rate,
     const size_t trigger);
 void set_audio_ddc_frequency(int32_t frequency);
+void reset_wfm_rds(uint32_t generation);
 void set_time_sink(
     const size_t sampling_rate,
     const size_t trigger);
@@ -109,7 +110,7 @@ void set_siggen_tone(const uint32_t tone);
 void set_siggen_config(const uint32_t bw, const uint32_t shape, const uint32_t duration);
 void set_spectrum_painter_config(const uint16_t width, const uint16_t height, bool update, int32_t bw);
 void set_subghzd_config(uint8_t modulation, uint32_t sampling_rate);
-void set_moreserx_config(uint8_t mode);
+void set_moreserx_config(uint8_t mode, bool sidetone_enabled = false, uint16_t sidetone_freq = 800);
 void set_tonedetect_config(uint8_t squelch, uint32_t ctcss_freq_x10 = 0);
 void set_morsetx_config(uint8_t mode, uint32_t tone, float fm_delta);
 void set_morsetx_key(bool key_down);
@@ -128,6 +129,10 @@ void set_hunter_config(uint32_t threshold, uint32_t hangtime_ms, bool start);
 void set_wmbus_config(uint8_t mode = 0);
 
 void request_roger_beep();
+/* Ask the WSPR baseband to start a new capture session. request_id is echoed
+ * in WSPRRxStatusMessage::restart_ack once the producer has actually reset at
+ * a buffer boundary; a status arriving for another reason does not confirm it. */
+void request_wspr_restart(uint16_t request_id);
 void request_rssi_beep();
 void request_beep_stop();
 void request_audio_beep(uint32_t freq, uint32_t sample_rate, uint32_t duration_ms);

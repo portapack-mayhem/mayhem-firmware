@@ -69,6 +69,7 @@
 #include "external/adsbrx/ui_adsb_rx.hpp"
 #include "external/aprs_rx/ui_aprs_rx.hpp"
 #include "external/ais_rx/ais_app.hpp"
+#include "external/odid_rx/odid_app.hpp"
 #include "external/flippertx/ui_flippertx.hpp"
 #endif
 
@@ -116,6 +117,7 @@ const NavigationView::AppList NavigationView::appList = {
     {"adsbrx", "ADS-B", RX, Color::green(), &bitmap_icon_adsb, new ViewFactory<ui::external_app::adsbrx::ADSBRxView>()},
     {"aprsrx", "APRS", RX, Color::green(), &bitmap_icon_aprs, new ViewFactory<ui::external_app::aprs_rx::APRSRXView>()},
     {"aisrx", "AIS", RX, Color::green(), &bitmap_icon_ais, new ViewFactory<ui::external_app::ais_rx::AISAppView>()},
+    {"odidrx", "Drone RID", RX, Color::yellow(), &bitmap_icon_drone, new ViewFactory<ui::external_app::odid_rx::ODIDAppView>()},
 #endif
 #if FLASH_TIER >= 2
     {"analogtv", "Analog TV", RX, Color::yellow(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::analogtv::AnalogTvView>()},
@@ -257,15 +259,12 @@ void NavigationView::launch_search_entry(ViewFactoryBase* factory, std::string c
 
     // External/standalone: AppInfoConsole doesn't record which kind it is, so
     // try both extensions the way handle_autostart() does.
-    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-
-    std::string appwithpath = "/" + apps_dir.string() + "/" + call_name + ".ppma";
-    std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
-    if (ExternalItemsMenuLoader::run_external_app(*this, pth))
+    if (ExternalItemsMenuLoader::run_external_app(*this, call_name))
         return;
 
-    appwithpath = "/" + apps_dir.string() + "/" + call_name + ".ppmp";
-    pth = conv.from_bytes(appwithpath.c_str());
+    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
+    std::string appwithpath = "/" + apps_dir.string() + "/" + call_name + ".ppmp";
+    std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
     if (ExternalItemsMenuLoader::run_standalone_app(*this, pth))
         return;
 
@@ -499,9 +498,21 @@ void SystemStatusView::refresh() {
 
     status_icons.update_layout();
 
-    // Clock status
-    bool external_clk = portapack::clock_manager.get_reference().source == ClockManager::ReferenceSource::External;
-    button_clock_status.set_bitmap(external_clk ? &bitmap_icon_clk_ext : &bitmap_icon_clk_int);
+    // Clock status: distinct icon per reference source (issue #3260):
+    // external SMA/TCXO input, PortaPack onboard TCXO, or HackRF onboard crystal.
+    const Bitmap* clk_bitmap;
+    switch (portapack::clock_manager.get_reference().source) {
+        case ClockManager::ReferenceSource::External:
+            clk_bitmap = &bitmap_icon_clk_ext;
+            break;
+        case ClockManager::ReferenceSource::PortaPack:
+            clk_bitmap = &bitmap_icon_clk_pp;
+            break;
+        default:  // Xtal: HackRF onboard crystal
+            clk_bitmap = &bitmap_icon_clk_int;
+            break;
+    }
+    button_clock_status.set_bitmap(clk_bitmap);
     button_clock_status.set_foreground(pmem::clkout_enabled() ? *Theme::getInstance()->status_active : Theme::getInstance()->fg_light->foreground);
 
     // Antenna DC Bias
@@ -860,17 +871,15 @@ void NavigationView::handle_autostart() {
         if (!started) {
             // ppma
 
-            std::string appwithpath = "/" + apps_dir.string() + "/" + autostart_app + ".ppma";
-            std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-            std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
-            if (ui::ExternalItemsMenuLoader::run_external_app(*this, pth)) {
+            if (ui::ExternalItemsMenuLoader::run_external_app(*this, autostart_app)) {
                 started = true;
             }
 
             if (!started) {
                 // ppmp / standalone
-                appwithpath = "/" + apps_dir.string() + "/" + autostart_app + ".ppmp";
-                pth = conv.from_bytes(appwithpath.c_str());
+                std::string appwithpath = "/" + apps_dir.string() + "/" + autostart_app + ".ppmp";
+                std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
+                std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
                 if (ui::ExternalItemsMenuLoader::run_standalone_app(*this, pth)) {
                     started = true;
                 }

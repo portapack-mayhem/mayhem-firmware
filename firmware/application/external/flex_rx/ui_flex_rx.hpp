@@ -126,6 +126,13 @@ class FlexAppView : public View {
     uint16_t status_cc_{0};
     uint8_t status_extsec_{0};  // SysInfo extended-seconds (I7-I9, 0-7, 0.9375s each)
 
+    // Freeze the message console so a fast page stream can be read. Logging and the
+    // serial feed keep running while paused; only the on-screen list is held, and the
+    // pages that arrive meanwhile are counted and reported on resume.
+    bool paused_{false};
+    uint32_t hidden_while_paused_{0};
+    void toggle_pause();
+
     // Helper methods
     void log_message(const std::string& message);
     void update_freq(rf::Frequency f);
@@ -145,12 +152,16 @@ class FlexAppView : public View {
     RSSI rssi{
         {UI_POS_X(21), UI_POS_Y(0), UI_POS_WIDTH_REMAINING(21), 4}};
 
-    // Status rows 1-3. Row 1: cycle/frame, rate, polarity and the Config button (as in
-    // POCSAG RX); row 2: network time and zone, with what Config has switched on;
-    // row 3: system ids (BIW).
+    // Status rows 1-3. Row 1: cycle/frame, rate, polarity, the Pause toggle and the
+    // Config button (as in POCSAG RX); row 2: network time and zone, with what Config
+    // has switched on; row 3: system ids (BIW).
     Text text_status1{
-        {0, UI_POS_Y(1), UI_POS_WIDTH_REMAINING(9), UI_POS_HEIGHT(1)},
+        {0, UI_POS_Y(1), UI_POS_WIDTH_REMAINING(16), UI_POS_HEIGHT(1)},
         ""};
+    // Right-anchored like Config so it lands correctly on both 240px and 320px screens.
+    Button button_pause{
+        {UI_POS_X_RIGHT(15), UI_POS_Y(1), UI_POS_WIDTH(6), UI_POS_HEIGHT(1)},
+        "Pause"};
     Button button_config{
         {UI_POS_X_RIGHT(8), UI_POS_Y(1), UI_POS_WIDTH(8), UI_POS_HEIGHT(1)},
         "Config"};

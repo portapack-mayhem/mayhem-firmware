@@ -47,12 +47,16 @@ void SondeProcessor::execute(const buffer_c8_t& buffer) {
     feed_channel_stats(decimator_out);
 
     for (size_t i = 0; i < decimator_out.count; i++) {
-        if (mf.execute_once(decimator_out.p[i])) {
+        if (mf.execute_once(decimator_out.p[i]))
             clock_recovery_fsk_9600(mf.get_output());
-            clock_recovery_fsk_4800(mf.get_output());
-        }
+        if (mf_rs41.execute_once(decimator_out.p[i]))
+            clock_recovery_fsk_4800(mf_rs41.get_output());
         if (mf_mrz.execute_once(decimator_out.p[i]))
             clock_recovery_fsk_2400(mf_mrz.get_output());
+        if (mf_ims100.execute_once(decimator_out.p[i]))
+            clock_recovery_fsk_2400_iMS100(mf_ims100.get_output());
+        if (mf_dfm.execute_once(decimator_out.p[i]))
+            clock_recovery_fsk_2500_DFM(mf_dfm.get_output());
     }
 }
 

@@ -146,6 +146,7 @@ class BTLERxProcessor : public BasebandProcessor {
     RSSIThread rssi_thread{};
 
     void configure(const BTLERxConfigureMessage& message);
+    void on_beep_message(const AudioBeepMessage& message);
 
     // clang-format off
     // Scramble table definition

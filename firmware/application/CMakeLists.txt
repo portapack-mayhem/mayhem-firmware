@@ -517,18 +517,23 @@ add_definitions(${DEFS})
 include_directories(. ${INCDIR})
 link_directories(${LLIBDIR})
 target_link_libraries(${PROJECT_NAME}.elf -Wl,-Map=${PROJECT_NAME}.map)
-target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+if(VERBOSE_BUILD)
+	target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+endif()
 # Keep the relocation entries in the .elf. "export_external_apps.py" uses them
 # to find the words in an external app's image that are addresses, instead of
 # guessing from the byte pattern. Only the .elf grows, the .bin and the .ppma
 # images are produced by objcopy and are unchanged.
 target_link_libraries(${PROJECT_NAME}.elf -Wl,--emit-relocs)
 
+set(BASEBAND_IMG_PATH ${CMAKE_BINARY_DIR}/firmware/baseband/baseband.img)
+set_source_files_properties(${BASEBAND_IMG_PATH} PROPERTIES GENERATED TRUE)
+
 add_custom_command(
 	OUTPUT ${PROJECT_NAME}.bin
-	COMMAND ${CMAKE_OBJCOPY} -v -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.bin --remove-section=.external_app_*
-	COMMAND ${EXPORT_EXTERNAL_APP_IMAGES} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_OBJCOPY} ${CMAKE_READELF} ${M4_CODE_SIZE} ${EXTAPPLIST}
-	DEPENDS ${PROJECT_NAME}.elf
+	COMMAND ${CMAKE_OBJCOPY} ${OBJCOPY_VERBOSE_FLAG} -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.bin --remove-section=.external_app_*
+	COMMAND ${EXPORT_EXTERNAL_APP_IMAGES} ${TOOL_VERBOSE_FLAG} ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_OBJCOPY} ${CMAKE_READELF} ${M4_CODE_SIZE} ${EXTAPPLIST}
+	DEPENDS ${PROJECT_NAME}.elf ${BASEBAND_IMG_PATH} ${EXPORT_EXTERNAL_APP_IMAGES}
 )
 
 add_custom_target(

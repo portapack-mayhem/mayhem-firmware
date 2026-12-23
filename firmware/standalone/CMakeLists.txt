@@ -4,9 +4,10 @@ project(standalone_apps)
 
 add_subdirectory(pacman)
 add_subdirectory(digitalrain)
+add_subdirectory(cw_studio)
 
 add_custom_target(
 	standalone_apps
-	DEPENDS pacman_app digitalrain_app
+	DEPENDS pacman_app digitalrain_app cw_studio_app
 )
 

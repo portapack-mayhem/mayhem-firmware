@@ -51,11 +51,11 @@ void SoundBoardView::stop() {
 
     // button_play.set_bitmap(&bitmap_play);
     ready_signal = false;
+    progressbar.set_value(0);
 }
 
 void SoundBoardView::handle_replay_thread_done(const uint32_t return_code) {
     stop();
-    progressbar.set_value(0);
 
     if (return_code == ReplayThread::END_OF_FILE) {
         if (check_random.value()) {
@@ -93,7 +93,7 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     stop();
 
-    if (!reader->open(u"/WAV/" + file_list[id].native())) {
+    if (!reader->open(u"/WAV/" + file_list[id].native()) || !reader->sample_count()) {
         file_error();
         return;
     }
@@ -108,7 +108,14 @@ void SoundBoardView::start_tx(const uint32_t id) {
 
     tone_key_index = options_tone_key.selected_index();
     bits_per_sample = reader->bits_per_sample();
+    channels = reader->channels();
 
+    // TODO: Delete all this and use tx model.
+    update_config();
+    baseband::set_sample_rate(sample_rate);
+
+    // Set the format before replay starts. The FillRequest handshake gates PCM
+    // until this handler returns, after the clocks and monitor are configured.
     replay_thread = std::make_unique<ReplayThread>(
         std::move(reader),
         read_size, buffer_count,
@@ -118,27 +125,15 @@ void SoundBoardView::start_tx(const uint32_t id) {
             EventDispatcher::send_message(message);
         });
 
-    // TODO: Delete all this and use tx model.
-    baseband::set_audiotx_config(
-        1536000 / 20,  // Update vu-meter at 20Hz
-        transmitter_model.channel_bandwidth(),
-        0,  // Gain is unused
-        8,  // shift_bits_s16, default 8 bits, but also unused
-        bits_per_sample,
-        TONES_F2D(tone_key_frequency(tone_key_index), TONES_SAMPLERATE),
-        false,  // AM
-        false,  // DSB
-        false,  // USB
-        false   // LSB
-    );
-    baseband::set_sample_rate(sample_rate);
-
     transmitter_model.enable();
 
     tx_view.set_transmitting(true);
 
-    if (tone_key_index == 0)
+    if (tone_key_index == 0) {
+        audio::set_rate(audio::Rate::Hz_48000);
+        audio::headphone::set_volume(receiver_model.headphone_volume());
         audio::output::start();
+    }
 }
 
 /*void SoundBoardView::show_infos() {
@@ -166,8 +161,8 @@ void SoundBoardView::update_config() {
         false,  // AM
         false,  // DSB
         false,  // USB
-        false   // LSB
-    );
+        false,  // LSB
+        channels);
 }
 
 void SoundBoardView::on_select_entry() {
@@ -193,18 +188,14 @@ void SoundBoardView::refresh_list() {
                 if (entry_extension == ".WAV" && entry.path().string().find("shopping_cart") == std::string::npos) {
                     /*                           ^ because the shopping cart lock app using the speaker to send the LF signal, it's meaningless to be here */
                     if (reader->open(wav_dir / entry.path())) {
-                        if ((reader->channels() == 1) && ((reader->bits_per_sample() == 8) || (reader->bits_per_sample() == 16))) {
-                            // sounds[c].ms_duration = reader->ms_duration();
-                            // sounds[c].path = u"WAV/" + entry.path().native();
-                            if (count >= (page - 1) * FILE_PER_PAGE && count < page * FILE_PER_PAGE) {
-                                file_list.push_back(entry.path());
-                                if (file_list.size() == FILE_PER_PAGE) {
-                                    page++;
-                                    break;
-                                }
+                        if (count >= (page - 1) * FILE_PER_PAGE && count < page * FILE_PER_PAGE) {
+                            file_list.push_back(entry.path());
+                            if (file_list.size() == FILE_PER_PAGE) {
+                                page++;
+                                break;
                             }
-                            count++;
                         }
+                        count++;
                     }
                 }
             }

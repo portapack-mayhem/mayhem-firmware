@@ -104,14 +104,15 @@ void NBFMConfig::apply(const uint8_t squelch_level) const {
     audio::set_rate(audio::Rate::Hz_24000);
 }
 
-void WFMConfig::apply() const {
+void WFMConfig::apply(bool stereo) const {
     const WFMConfigureMessage message{
         decim_0,             // 	Dynamic array 24 taps : taps_200k_decim_0 , 	taps_180k_wfm_decim_0, taps_80k_wfm_decim_0
         decim_1,             // 	Dynamic array 16 taps : taps_200k_decim_1 or 	taps_180k_wfm_decim_1, taps_80k_wfm_decim_1
         taps_64_lp_156_198,  // Fixed channel audio filter 15khz
         75000,
         audio_48k_hpf_30hz_config,
-        audio_48k_deemph_2122_6_config};
+        audio_48k_deemph_2122_6_config,
+        stereo};
     send_message(&message);
     audio::set_rate(audio::Rate::Hz_48000);
 }
@@ -153,11 +154,12 @@ void kill_tone() {
     send_message(&message);
 }
 
-void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation) {
+void set_sstv_data(const uint8_t vis_code, const uint32_t pixel_duration, const uint8_t modulation, const uint32_t deviation_hz) {
     const SSTVConfigureMessage message{
         vis_code,
         pixel_duration,
-        modulation};
+        modulation,
+        deviation_hz};
     send_message(&message);
 }
 
@@ -258,7 +260,8 @@ void set_audiotx_config(
     const bool am_enabled,
     const bool dsb_enabled,
     const bool usb_enabled,
-    const bool lsb_enabled) {
+    const bool lsb_enabled,
+    uint8_t channels) {
     const AudioTXConfigMessage message{
         divider,
         deviation_hz,
@@ -270,7 +273,8 @@ void set_audiotx_config(
         am_enabled,
         dsb_enabled,
         usb_enabled,
-        lsb_enabled};
+        lsb_enabled,
+        channels};
     send_message(&message);
 }
 
@@ -353,6 +357,11 @@ void set_audio_ddc_frequency(int32_t frequency) {
     send_message(&message);
 }
 
+void reset_wfm_rds(uint32_t generation) {
+    const WFMRdsResetMessage message{generation};
+    send_message(&message);
+}
+
 void set_time_sink(
     const size_t sampling_rate,
     const size_t trigger) {
@@ -408,8 +417,8 @@ void set_subghzd_config(uint8_t modulation = 0, uint32_t sampling_rate = 0) {
     send_message(&message);
 }
 
-void set_moreserx_config(uint8_t mode) {
-    const MorseRXConfigureMessage message{mode};
+void set_moreserx_config(uint8_t mode, bool sidetone_enabled, uint16_t sidetone_freq) {
+    const MorseRXConfigureMessage message{mode, sidetone_enabled, sidetone_freq};
     send_message(&message);
 }
 
@@ -619,6 +628,12 @@ void replay_stop() {
 
 void request_beep(RequestSignalMessage::Signal beep_type) {
     RequestSignalMessage message{beep_type};
+    send_message(&message);
+}
+
+void request_wspr_restart(uint16_t request_id) {
+    static WSPRRestartMessage message;
+    message.request_id = request_id;
     send_message(&message);
 }
 

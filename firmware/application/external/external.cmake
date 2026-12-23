@@ -15,7 +15,7 @@ set(EXTCPPSRC
 	external/blespam/main.cpp
 	external/blespam/ui_blespam.cpp
 
-	#analogtv 552 bytes 
+	#analogtv 552 bytes
 	external/analogtv/main.cpp
 	external/analogtv/analog_tv_app.cpp
 	external/analogtv/ui_tv.cpp
@@ -221,7 +221,7 @@ set(EXTCPPSRC
 	external/breakout/main.cpp
 	external/breakout/ui_breakout.cpp
 
-	#dinogame 0 
+	#dinogame 0
 	external/dinogame/main.cpp
 	external/dinogame/ui_dinogame.cpp
 
@@ -247,7 +247,7 @@ set(EXTCPPSRC
 
 	#gfxEQ 80 byte
 	external/gfxeq/main.cpp
-	external/gfxeq/ui_gfxeq.cpp	
+	external/gfxeq/ui_gfxeq.cpp
 
 	#waterfall designer
 	external/waterfall_designer/main.cpp
@@ -273,7 +273,7 @@ set(EXTCPPSRC
 	external/ert/main.cpp
 	external/ert/ert_app.cpp
 
-	#epirb_rx 168 byte flash 
+	#epirb_rx 168 byte flash
 	external/epirb_rx/main.cpp
 	external/epirb_rx/ui_epirb_rx.cpp
 	external/epirb_rx/ui_beaconlist.cpp
@@ -302,13 +302,13 @@ set(EXTCPPSRC
 	external/morse_practice/main.cpp
 	external/morse_practice/ui_morse_practice.cpp
 
-	#adult_toys_controller  144 bytes 
+	#adult_toys_controller  144 bytes
 	external/adult_toys_controller/main.cpp
 	external/adult_toys_controller/ui_adult_toys_controller.cpp
 
 	#flex_rx
 	external/flex_rx/main.cpp
-	external/flex_rx/ui_flex_rx.cpp	
+	external/flex_rx/ui_flex_rx.cpp
 
 	#subcarrx
 	external/subcarrx/main.cpp
@@ -403,6 +403,10 @@ set(EXTCPPSRC
 	external/ais_rx/main.cpp
 	external/ais_rx/ais_app.cpp
 
+	#odid rx (drone remote id)
+	external/odid_rx/main.cpp
+	external/odid_rx/odid_app.cpp
+
 	#aprs rx
 	external/aprs_rx/main.cpp
 	external/aprs_rx/ui_aprs_rx.cpp
@@ -416,6 +420,10 @@ set(EXTCPPSRC
 	external/ft8_rx/ui_ft8_rx.cpp
 	external/ft8_rx/ui_ft8_map.cpp
 
+	#wspr rx
+	external/wspr_rx/main.cpp
+	external/wspr_rx/ui_wspr_rx.cpp
+
 	#spectrum analyzer
 	external/spec_an/main.cpp
 	external/spec_an/ui_spec_an.cpp
@@ -428,6 +436,7 @@ set(EXTCPPSRC
   	#rds_rx
     external/rds_rx/main.cpp
   	external/rds_rx/ui_rds_rx.cpp
+  	external/rds_rx/rds_decoder.cpp
 
 
 	#wmbus
@@ -441,6 +450,77 @@ set(EXTCPPSRC
 	external/subghz_chat/main.cpp
 	external/subghz_chat/ui_subghz_chat.cpp
 	external/subghz_chat/chat_crypto.cpp
+
+	#fileshare
+	external/fileshare/main.cpp
+	external/fileshare/ui_file_share.cpp
+	external/fileshare/md5.cpp
+
+	#horus rx
+	external/horus_rx/main.cpp
+	external/horus_rx/ui_horus_rx.cpp
+	external/horus_rx/horus_v3.cpp
+
+	#dab_rx: see the size check below
+	external/dab_rx/main.cpp
+	external/dab_rx/ui_dab.cpp
+	external/dab_rx/dab_si.cpp
+	external/dab_rx/dab_pad.cpp
+	${COMMON}/dab/dab_common.cpp
+
+	#gsm_rx
+	external/gsm_rx/main.cpp
+	external/gsm_rx/ui_gsm_rx.cpp
+
+	#lte_rx
+	external/lte_rx/main.cpp
+	external/lte_rx/ui_lte_rx.cpp
+
+	#iridium_rx
+	external/iridium_rx/main.cpp
+	external/iridium_rx/ui_iridium_rx.cpp
+
+	#nr_rx
+	external/nr_rx/main.cpp
+	external/nr_rx/ui_nr_rx.cpp
+
+	#umts_rx
+	external/umts_rx/main.cpp
+	external/umts_rx/ui_umts_rx.cpp
+
+	#wifi_rx
+	external/wifi_rx/main.cpp
+	external/wifi_rx/ui_wifi_rx.cpp
+
+	#antplus_rx
+	external/antplus_rx/main.cpp
+	external/antplus_rx/ui_antplus_rx.cpp
+
+	#ehs_rx
+	external/ehs_rx/main.cpp
+	external/ehs_rx/ehs_decoder.cpp
+	external/ehs_rx/ui_ehs_rx.cpp
+
+	#wifi_tx
+	external/wifi_tx/main.cpp
+	external/wifi_tx/ui_wifi_tx.cpp
+
+	#antplus_tx
+	external/antplus_tx/main.cpp
+	external/antplus_tx/ui_antplus_tx.cpp
+
+	#tv_tx
+	external/tv_tx/main.cpp
+	external/tv_tx/ui_tv_tx.cpp
+
+	#tempest_rx
+	external/tempest_rx/main.cpp
+	external/tempest_rx/ui_tempest_rx.cpp
+
+	#gps_tx
+	external/gps_tx/main.cpp
+	external/gps_tx/ui_gps_tx.cpp
+	
 	#lrpt_rx
 	external/lrpt_rx/main.cpp
 	external/lrpt_rx/ui_lrpt_rx.cpp
@@ -544,9 +624,11 @@ set(EXTAPPLIST
 	tetra_rx
 	adsbrx
 	ais_rx
+	odid_rx
 	aprs_rx
 	aprs_tx
 	ft8_rx
+	wspr_rx
 	spec_an
 	sdusb
   	rds_rx
@@ -554,5 +636,73 @@ set(EXTAPPLIST
 	vdl2_rx
 	lrpt_rx
 	subghz_chat
+	fileshare
+	horus_rx
+	dab_rx
+	gsm_rx
+	lte_rx
+	iridium_rx
+	nr_rx
+	umts_rx
+	wifi_rx
+	antplus_rx
+	ehs_rx
+	wifi_tx
+	antplus_tx
+	tv_tx
+	tempest_rx
+	gps_tx
 )
 
+
+# On non-PRALINE targets, PAD/DLS is omitted to fit the 40 KB m4_code bank.
+if(NOT BOARD STREQUAL "PRALINE")
+	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
+endif()
+
+# External apps are linked into application.elf and sorted into their own regions by
+# section name (see external.ld). GCC's interprocedural passes can give an app
+# private clones of library functions (.constprop, .isra, .part) whose section names do
+# not carry the app's namespace, so they would be linked into the main firmware instead
+# of the app. Disabling these passes for the app sources keeps that code in the apps.
+set_source_files_properties(
+	${EXTCPPSRC}
+	PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining"
+)
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set_source_files_properties(
+		external/dab_rx/main.cpp
+		external/dab_rx/ui_dab.cpp
+		external/dab_rx/dab_si.cpp
+		${COMMON}/dab/dab_common.cpp
+		external/gsm_rx/main.cpp
+		external/gsm_rx/ui_gsm_rx.cpp
+		external/lte_rx/main.cpp
+		external/lte_rx/ui_lte_rx.cpp
+		external/iridium_rx/main.cpp
+		external/iridium_rx/ui_iridium_rx.cpp
+		external/nr_rx/main.cpp
+		external/nr_rx/ui_nr_rx.cpp
+		external/umts_rx/main.cpp
+		external/umts_rx/ui_umts_rx.cpp
+		external/wifi_rx/main.cpp
+		external/wifi_rx/ui_wifi_rx.cpp
+		external/antplus_rx/main.cpp
+		external/antplus_rx/ui_antplus_rx.cpp
+		external/ehs_rx/main.cpp
+		external/ehs_rx/ehs_decoder.cpp
+		external/ehs_rx/ui_ehs_rx.cpp
+		external/wifi_tx/main.cpp
+		external/wifi_tx/ui_wifi_tx.cpp
+		external/antplus_tx/main.cpp
+		external/antplus_tx/ui_antplus_tx.cpp
+		external/tv_tx/main.cpp
+		external/tv_tx/ui_tv_tx.cpp
+		external/tempest_rx/main.cpp
+		external/tempest_rx/ui_tempest_rx.cpp
+		external/gps_tx/main.cpp
+		external/gps_tx/ui_gps_tx.cpp
+		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
+	)
+endif()

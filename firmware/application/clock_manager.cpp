@@ -884,7 +884,15 @@ void ClockManager::disable_if_clocks() {
 #endif
 }
 
+#ifdef PRALINE
 void ClockManager::set_sampling_frequency(const uint32_t frequency) {
+    set_sampling_frequency(frequency, radio::debug::get_cached_direction() == rf::Direction::Transmit);
+}
+
+void ClockManager::set_sampling_frequency(const uint32_t frequency, const bool tx_timing) {
+#else
+void ClockManager::set_sampling_frequency(const uint32_t frequency) {
+#endif
 #ifdef PRALINE
     if (!_datapath_pll_a && !xtal_sct_quiescent()) {
         radio::disable();
@@ -921,7 +929,7 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
      * twice the gateware's output rate, doubling the waveform speed. Cap the
      * AFE rate and _resampling_n to the x16 limit in TX so the clocks and the
      * interpolation setting stay aligned. */
-    if (radio::debug::get_cached_direction() == rf::Direction::Transmit) {
+    if (tx_timing) {
         constexpr uint8_t MAX_TX_N = 4;  // x16, matches max tx_intrp
         if (n > MAX_TX_N) {
             n = MAX_TX_N;
@@ -942,7 +950,7 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
      * break SGPIO-driven RX apps such as ADSB/APRS. Updating the multisynths is
      * sufficient for sample-rate changes. */
 
-    if (radio::debug::get_cached_direction() == rf::Direction::Transmit) {
+    if (tx_timing) {
         /*
          * TX path:
          * Baseband generators such as AFSK still synthesize samples at their
@@ -1022,7 +1030,7 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
         clock_generator.reset_pll_a();
         uint32_t pll_timeout = 100000;
         while ((clock_generator.device_status() & 0x20) && pll_timeout) --pll_timeout;
-        if (radio::debug::get_cached_direction() != rf::Direction::Transmit) {
+        if (!tx_timing) {
             fpga_debug_register_write(1, 0x00);  // flush the decimators across the clock restart
             fpga_debug_register_write(1, 0x01);
         }
@@ -1035,7 +1043,7 @@ void ClockManager::set_sampling_frequency(const uint32_t frequency) {
             clock_generator.disable_output_mask_checked(0x03);
             xtal_clock_failure(reset_ok ? "XTAL PLL B lock failed" : "XTAL PLL B reset failed");
         }
-        if (radio::debug::get_cached_direction() != rf::Direction::Transmit) {
+        if (!tx_timing) {
             fpga_debug_register_write(1, 0x00);
             fpga_debug_register_write(1, 0x01);
         }

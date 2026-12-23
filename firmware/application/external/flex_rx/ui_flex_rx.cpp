@@ -57,6 +57,7 @@ FlexAppView::FlexAppView(NavigationView& nav)
                   &field_vga,
                   &rssi,
                   &text_status1,
+                  &button_pause,
                   &button_config,
                   &text_time,
                   &text_config,
@@ -82,6 +83,7 @@ FlexAppView::FlexAppView(NavigationView& nav)
     baseband::set_flex_config();
 
     text_status1.set("No signal");
+    button_pause.on_select = [this](Button&) { toggle_pause(); };
     button_config.on_select = [this](Button&) {
         nav_.push<FlexSettingsView>(flex_settings_);
         nav_.set_on_pop([this]() { refresh_ui(); });
@@ -133,6 +135,20 @@ bool FlexAppView::passes_filter(const flex::FlexPacket& pkt) const {
 // Add message to console
 void FlexAppView::log_message(const std::string& message) {
     console.writeln(message);
+}
+
+// Freeze or release the message console. While paused the list stops scrolling so a
+// burst of pages can be read; logging and the serial feed are untouched (see on_packet).
+void FlexAppView::toggle_pause() {
+    paused_ = !paused_;
+    if (paused_) {
+        hidden_while_paused_ = 0;
+        button_pause.set_text("Resume");
+        console.writeln("-- paused --");
+    } else {
+        button_pause.set_text("Pause");
+        console.writeln("-- resumed (" + to_string_dec_uint(hidden_while_paused_) + " hidden) --");
+    }
 }
 
 // Update frequency and save for persistence
@@ -295,7 +311,12 @@ void FlexAppView::on_packet(const FlexPacketMessage* message) {
                 line += pkt.message;
             }
         }
-        log_message(line);
+        // While paused the console is frozen so the stream can be read; the pages that
+        // arrive meanwhile are counted (reported on resume). The log keeps every page.
+        if (paused_)
+            ++hidden_while_paused_;
+        else
+            log_message(line);
         if (flex_settings_.enable_log)
             log_file_.write_entry(line);
     }
