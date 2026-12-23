@@ -492,6 +492,10 @@ set(EXTCPPSRC
 	external/wifi_rx/main.cpp
 	external/wifi_rx/ui_wifi_rx.cpp
 
+	#fpv_rx
+	external/fpv_rx/main.cpp
+	external/fpv_rx/ui_fpv_rx.cpp
+
 	#antplus_rx
 	external/antplus_rx/main.cpp
 	external/antplus_rx/ui_antplus_rx.cpp
@@ -645,6 +649,7 @@ set(EXTAPPLIST
 	nr_rx
 	umts_rx
 	wifi_rx
+	fpv_rx
 	antplus_rx
 	ehs_rx
 	wifi_tx
@@ -658,6 +663,12 @@ set(EXTAPPLIST
 # On non-PRALINE targets, PAD/DLS is omitted to fit the 40 KB m4_code bank.
 if(NOT BOARD STREQUAL "PRALINE")
 	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
+endif()
+
+# FPV Video needs about 111 kB of M4 RAM, which only the HackRF Pro has.
+if(NOT BOARD STREQUAL "PRALINE")
+	list(REMOVE_ITEM EXTCPPSRC external/fpv_rx/main.cpp external/fpv_rx/ui_fpv_rx.cpp)
+	list(REMOVE_ITEM EXTAPPLIST fpv_rx)
 endif()
 
 # External apps are linked into application.elf and sorted into their own regions by

@@ -1,0 +1,136 @@
+/*
+ * Copyright (C) 2026 Villu Sepman
+ *
+ * This file is part of PortaPack.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; see the file COPYING.  If not, write to
+ * the Free Software Foundation, Inc., 51 Franklin Street,
+ * Boston, MA 02110-1301, USA.
+ */
+
+#include "proc_fpv_rx.hpp"
+
+#include "event_m4.hpp"
+#include "portapack_shared_memory.hpp"
+
+#include <memory>
+
+namespace {
+
+/* The picture the M0 reads. Static: it must not move, and at 43 kB it is
+ * most of what this image needs. */
+alignas(4) uint8_t frame[fpv::kWidth * fpv::kHeight];
+
+/* The M4's cycle counter (DWT_CYCCNT). */
+uint32_t cycles_now() {
+    return *reinterpret_cast<volatile uint32_t*>(0xE0001004u);
+}
+
+/* Of the 20,480 cycles one buffer has at 200 MHz, about 10,000 go to the
+ * discriminator. No new line is started later than this; the slowest line (a
+ * search) is about 3,600, so no buffer should pass 19,000. An ordinary line
+ * is 700, drawn 2,400, and 1.6 arrive per buffer. */
+constexpr uint32_t kLineBudget = 15000;
+
+}  // namespace
+
+FpvRxProcessor::FpvRxProcessor() {
+    *reinterpret_cast<volatile uint32_t*>(0xE000EDFCu) |= (1u << 24);  // DEMCR.TRCENA
+    *reinterpret_cast<volatile uint32_t*>(0xE0001000u) |= 1u;          // DWT_CTRL.CYCCNTENA
+    since_ = cycles_now();
+    decoder_.set_budget(cycles_now, kLineBudget);
+    baseband_thread.start();
+}
+
+/* One pair of neighbouring samples in every 128. Between two messages the sums
+ * stay inside 32 bits: at most 16 pairs * kQuietBuffers * 2 * 127^2. */
+void FpvRxProcessor::measure(const buffer_c8_t& buffer) {
+    constexpr size_t kStride = 128;
+    uint32_t power = 0;
+    int32_t cross = 0, dot = 0;
+    for (size_t i = 0; i + 1 < buffer.count; i += kStride) {
+        const int32_t ia = buffer.p[i].real(), qa = buffer.p[i].imag();
+        const int32_t ib = buffer.p[i + 1].real(), qb = buffer.p[i + 1].imag();
+        power += ia * ia + qa * qa;
+        cross += ia * qb - ib * qa;
+        dot += ia * ib + qa * qb;
+    }
+    power_sum_ += power;
+    cross_sum_ += cross;
+    dot_sum_ += dot;
+    pairs_ += buffer.count / kStride;
+}
+
+void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
+    const uint32_t t0 = cycles_now();
+    const bool picture = decoder_.feed(buffer.p, buffer.count, busy_ ? nullptr : frame);
+    measure(buffer);
+    const uint32_t used = cycles_now() - t0;
+
+    used_sum_ += used;
+    if (used > used_peak_) used_peak_ = used;
+    buffers_++;
+
+    /* No picture for a tenth of a second (nothing to lock to, or the screen is
+     * slow): the figures go out alone, so the app is never left waiting. */
+    if (!picture && buffers_ < kQuietBuffers) return;
+
+    const auto& status = decoder_.status();
+    FpvRxFrameMessage message{picture ? frame : nullptr, picture ? &busy_ : nullptr};
+    message.power = pairs_ >= 16 ? power_sum_ / (pairs_ / 16) : 0;
+    message.fm_cross = cross_sum_;
+    message.fm_dot = dot_sum_;
+    power_sum_ = 0;
+    cross_sum_ = 0;
+    dot_sum_ = 0;
+    pairs_ = 0;
+    message.width = fpv::kWidth;
+    message.height = fpv::kHeight;
+    message.field_lines = status.field_lines;
+    message.standard = static_cast<uint8_t>(status.standard);
+    message.inverted = status.inverted;
+    message.line_lock = status.line_lock;
+
+    /* Share of the time between two pictures spent decoding, and the slowest
+     * buffer against the average time one buffer has. */
+    const uint32_t elapsed = (t0 + used) - since_;
+    const uint32_t per_buffer = buffers_ ? elapsed / buffers_ : 0;
+    message.load = elapsed >= 100 ? static_cast<uint8_t>(used_sum_ / (elapsed / 100)) : 0;
+    const uint32_t peak = per_buffer >= 100 ? used_peak_ / (per_buffer / 100) : 0;
+    message.load_peak = peak > 255 ? 255 : static_cast<uint8_t>(peak);
+    const uint32_t missed = shared_memory.m4_buffer_missed;
+    const uint32_t lost = missed - missed_base_;
+    message.dropped = lost > 0xffff ? 0xffff : static_cast<uint16_t>(lost);
+    missed_base_ = missed;
+    used_sum_ = 0;
+    used_peak_ = 0;
+    buffers_ = 0;
+    since_ = t0 + used;
+
+    if (picture) busy_ = 1;
+    if (!shared_memory.application_queue.push(message)) busy_ = 0;
+}
+
+void FpvRxProcessor::on_message(const Message* const message) {
+    if (message->id == Message::ID::FpvRx) {
+        const auto& config = *reinterpret_cast<const FpvRxConfigureMessage*>(message);
+        decoder_.set_polarity(static_cast<fpv::Polarity>(config.polarity <= 2 ? config.polarity : 0));
+    }
+}
+
+int main() {
+    EventDispatcher event_dispatcher{std::make_unique<FpvRxProcessor>()};
+    event_dispatcher.run();
+    return 0;
+}

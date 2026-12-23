@@ -232,6 +232,7 @@ class Message {
         LrptRxStatus = 166,
         LrptRxFrame = 167,
         LrptRxBlock = 168,
+        FpvRx = 169,
         MAX
     };
 
@@ -3146,4 +3147,42 @@ struct GpsTxStatusMessage : public Message {
     uint8_t active_svs{0u};
     uint8_t sf_num{1u};
 };
+
+// Analog FPV video (external app fpv_rx). One id for both directions: each core
+// only ever receives the other's kind.
+
+// M0 -> M4
+class FpvRxConfigureMessage : public Message {
+   public:
+    constexpr FpvRxConfigureMessage(uint8_t polarity = 0)
+        : Message{ID::FpvRx}, polarity{polarity} {}
+
+    uint8_t polarity;  // 0 = find out, 1 = as received, 2 = turned over
+};
+
+// M4 -> M0: a picture is ready in the M4's memory. The M4 leaves it alone until
+// the M0 has written 0 to *busy. With no picture for a while the figures come
+// alone: pixels and busy are null.
+class FpvRxFrameMessage : public Message {
+   public:
+    constexpr FpvRxFrameMessage(const uint8_t* pixels = nullptr, volatile uint8_t* busy = nullptr)
+        : Message{ID::FpvRx}, pixels{pixels}, busy{busy} {}
+
+    const uint8_t* pixels;  // width * height grey values, top row first
+    volatile uint8_t* busy;
+    uint16_t width{0};
+    uint16_t height{0};
+    uint16_t field_lines{0};  // lines in the field: 262/263 NTSC, 312/313 PAL
+    uint16_t dropped{0};      // sample buffers the M4 missed since the last picture
+    uint8_t standard{0};      // 0 = no field sync, 1 = NTSC, 2 = PAL
+    uint8_t inverted{0};      // the signal is being read upside down (sync at the high end)
+    uint8_t line_lock{0};     // lines placed by their own sync pulse, percent
+    uint8_t load{0};          // M4 time spent decoding, percent
+    uint8_t load_peak{0};     // the slowest buffer, percent of the time one buffer has
+    // What is on the channel, measured since the last message of this kind:
+    uint32_t power{0};    // mean I^2 + Q^2, times 16
+    int32_t fm_cross{0};  // sums over neighbouring samples a, b of Im and Re of conj(a) * b:
+    int32_t fm_dot{0};    // their angle is the signal's mean frequency, pi = half the sampling rate
+};
+
 #endif /*__MESSAGE_H__*/
