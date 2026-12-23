@@ -126,9 +126,26 @@ SECTIONS
         __process_stack_base__ = .;
         __main_thread_stack_base__ = .;
         . += __process_stack_size__;
-        . = ALIGN(8);
+        /* The USB queue heads that open .bss need a 2 KiB boundary. The process
+         * stack takes the room up to it (1 KiB at these sizes) instead of the
+         * linker leaving a hole of up to 2 KiB somewhere in .bss. */
+        . = ALIGN(2048);
         __process_stack_end__ = .;
         __main_thread_stack_end__ = .;
+    } > ram
+
+    /* .bss before .data, and largest alignment first, so that usb_qh (aligned to
+     * 2 KiB for USB0_ENDPOINTLISTADDR) lands exactly where the stacks end. In the
+     * middle of .bss it cost 1.3 KiB of padding in front of it. */
+    .bss ALIGN(4) : ALIGN(4)
+    {
+        . = ALIGN(4);
+        PROVIDE(_bss_start = .);
+        *(SORT_BY_ALIGNMENT(.bss))
+        *(SORT_BY_ALIGNMENT(.bss.*))
+        *(SORT_BY_ALIGNMENT(COMMON))
+        . = ALIGN(4);
+        PROVIDE(_bss_end = .);
     } > ram
 
     .data ALIGN(4) : AT (_textdata)
@@ -143,18 +160,9 @@ SECTIONS
     } > ram
 
     _textend = LOADADDR(.data) + SIZEOF(.data);
-
-    .bss ALIGN(4) : ALIGN(4)
-    {
-        . = ALIGN(4);
-        PROVIDE(_bss_start = .);
-        *(.bss)
-        *(.bss.*)
-        *(COMMON)
-        . = ALIGN(4);
-        PROVIDE(_bss_end = .);
-    } > ram
 }
+
+ASSERT(usb_qh == _bss_start, "usb_qh is not first in .bss: there is a hole in front of it")
 
 PROVIDE(end = .);
 _end            = .;
