@@ -32,12 +32,15 @@ namespace {
 /* The rows the M0 reads. Static: the ring must not move. */
 alignas(4) FpvRxRows rows{};
 
-static_assert(FpvRxRows::width == fpv::kWidth, "a row of the ring is a row of the picture");
+static_assert(FpvRxRows::small_width == fpv::kWidth && FpvRxRows::small_height == fpv::kHeight, "the small picture");
+static_assert(FpvRxRows::wide_width == fpv::kWideWidth && FpvRxRows::wide_height == fpv::kWideHeight, "the wide picture");
+static_assert(FpvRxRows::row_bytes == fpv::kRowBytes && FpvRxRows::row_bytes % 4 == 0, "a row of the ring holds a row of either");
 static_assert(offsetof(FpvRxRows, pixels) % 4 == 0, "rows are written a word at a time");
-static_assert(fpv::kHeight <= 256, "a row number is one byte");
+static_assert(fpv::kHeight <= 256 && fpv::kWideHeight <= 256, "a row number is one byte");
 
-/* Where the decoder puts its rows. Every other field is drawn: the two fields
- * of a frame lie half a line apart, and one of them is all 180 rows need. */
+/* Where the decoder puts its rows. Of the small picture every other field is
+ * drawn: the two fields of a frame lie half a line apart, and one of them is
+ * all 180 rows need. */
 struct RowSink {
     bool begin_field() {
         draw_ = !draw_;
@@ -47,9 +50,10 @@ struct RowSink {
         const uint32_t head = rows.head;
         return (head - rows.tail) < FpvRxRows::slots ? rows.pixels[head % FpvRxRows::slots] : nullptr;
     }
-    void commit(const uint8_t row) {
+    void commit(const uint8_t row, const uint8_t kind) {
         const uint32_t head = rows.head;
         rows.y[head % FpvRxRows::slots] = row;
+        rows.kind[head % FpvRxRows::slots] = kind;
         rows.head = head + 1;
     }
     bool draw_{false};
@@ -65,6 +69,12 @@ uint32_t cycles_now() {
  * search) is about 3,600, so no buffer should pass 19,000. An ordinary line
  * is 700, drawn 2,400, and 1.6 arrive per buffer. */
 constexpr uint32_t kLineBudget = 15000;
+/* A row of the wide picture is 304 pixels, about 3,900 with its line, and at
+ * most every other line is one: after an ordinary line there is still time
+ * for it, after one of its own kind there is not. Measured: no buffer over
+ * 18,200 either way, where buffers start to be lost a little above 19,000
+ * (the rest of the 20,480 goes to the threads around this one). */
+constexpr uint32_t kLineBudgetWide = 12000;
 
 }  // namespace
 
@@ -72,7 +82,7 @@ FpvRxProcessor::FpvRxProcessor() {
     *reinterpret_cast<volatile uint32_t*>(0xE000EDFCu) |= (1u << 24);  // DEMCR.TRCENA
     *reinterpret_cast<volatile uint32_t*>(0xE0001000u) |= 1u;          // DWT_CTRL.CYCCNTENA
     since_ = cycles_now();
-    decoder_.set_budget(cycles_now, kLineBudget);
+    decoder_.set_budget(cycles_now, kLineBudget, kLineBudgetWide);
     baseband_thread.start();
 }
 
@@ -156,6 +166,7 @@ void FpvRxProcessor::on_message(const Message* const message) {
     if (message->id == Message::ID::FpvRx) {
         const auto& config = *reinterpret_cast<const FpvRxConfigureMessage*>(message);
         decoder_.set_polarity(static_cast<fpv::Polarity>(config.polarity <= 2 ? config.polarity : 0));
+        decoder_.set_layout(static_cast<fpv::Layout>(config.layout <= 2 ? config.layout : 0));
     }
 }
 

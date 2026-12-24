@@ -60,8 +60,24 @@
 
 namespace fpv {
 
+/* The small picture: the middle 240 values of a line, and the field's lines
+ * brought down to 180 rows. Every other field is drawn. */
 constexpr size_t kWidth = 240;
 constexpr size_t kHeight = 180;
+
+/* The wide picture, for a screen turned on its side: 250 values stretched to
+ * 304 pixels, and 240 rows. Every field is drawn, but only every second row
+ * of it: the even rows from one field, the odd rows from the next. A camera's
+ * two fields lie half a line apart, so the rows fall into place, each row is
+ * renewed 30 times a second, and a line is drawn only every other line. */
+constexpr size_t kWideWidth = 304;
+constexpr size_t kWideHeight = 240;
+
+constexpr size_t kRowBytes = kWideWidth; /* what a row can need */
+
+enum class Layout : uint8_t { Small = 0,
+                              Wide = 1,
+                              WideReversed = 2 /* the end of the line first */ };
 
 enum class Standard : uint8_t { None = 0,
                                 NTSC = 1,
@@ -80,9 +96,19 @@ struct Status {
     int32_t black{0};         // back porch level there
 };
 
-static inline int32_t mul_hi(const int32_t a, const int32_t b) {
-    return static_cast<int32_t>((static_cast<int64_t>(a) * b) >> 32); /* SMMUL */
+/* The high word of a * b. Asked for by name on the M4: left to itself the
+ * compiler makes three instructions of it, and this is once per pixel. */
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+__attribute__((always_inline)) static inline int32_t mul_hi(const int32_t a, const int32_t b) {
+    int32_t r;
+    __asm__("smmul %0, %1, %2" : "=r"(r) : "r"(a), "r"(b));
+    return r;
 }
+#else
+static inline int32_t mul_hi(const int32_t a, const int32_t b) {
+    return static_cast<int32_t>((static_cast<int64_t>(a) * b) >> 32);
+}
+#endif
 
 /* 0..255 */
 #if defined(__arm__) && defined(__ARM_FEATURE_DSP)
@@ -127,24 +153,31 @@ class VideoDecoder {
         if (p != Polarity::Auto) inverted_ = (p == Polarity::Inverted);
     }
 
+    /* From the next field on. */
+    void set_layout(const Layout layout) { layout_wanted_ = layout; }
+
     const Status& status() const { return status_; }
 
     /* A clock and a budget, both in the clock's units (CPU cycles on the M4).
      * Lines are not all the same work, and a sample buffer holds now one, now
      * two of them; whatever is not started within `budget` of feed() being
      * called waits for the next call, so that no call runs much longer than
-     * the average. Without a clock every line is decoded as soon as it is in. */
-    void set_budget(uint32_t (*const clock)(), const uint32_t budget) {
+     * the average. The wide picture has its own budget: its rows cost more.
+     * Without a clock every line is decoded as soon as it is in. */
+    void set_budget(uint32_t (*const clock)(), const uint32_t budget, const uint32_t budget_wide) {
         clock_ = clock;
         budget_ = budget;
+        budget_wide_ = budget_wide;
     }
 
     /* samples: I, Q, I, Q ... signed bytes, `count` of them complex, a
      * multiple of 4, at most 2048. The rows leave through `sink`:
      *   bool begin_field()        is the field that starts now to be drawn?
-     *   uint8_t* claim()          kWidth bytes on a word boundary for the next
-     *                             row, or nullptr: that row is then left out
-     *   void commit(uint8_t row)  the claimed row is written; row 0 is the top
+     *                             (asked for the small picture only)
+     *   uint8_t* claim()          kRowBytes bytes on a word boundary for the
+     *                             next row, or nullptr: that row is left out
+     *   void commit(uint8_t row, uint8_t layout)
+     *                             the claimed row is written; row 0 is the top
      * True when a field that was drawn from its first line has just ended. */
     template <class Sink>
     bool feed(const void* const samples, const size_t count, Sink& sink) {
@@ -189,8 +222,9 @@ class VideoDecoder {
         searched_ = false;
         bool field_done = false;
         bool first = true;
+        const uint32_t budget = layout_ == Layout::Small ? budget_ : budget_wide_;
         while ((pos_q8_ >> 8) + kLineNeed <= static_cast<int32_t>(fill_)) {
-            if (!first && clock_ && clock_() - t0 > budget_) break;
+            if (!first && clock_ && clock_() - t0 > budget) break;
             first = false;
             if (line(sink)) field_done = true;
         }
@@ -247,7 +281,13 @@ class VideoDecoder {
 
     uint32_t (*clock_)(){nullptr};
     uint32_t budget_{0};
+    uint32_t budget_wide_{0};
     bool hold_{false}; /* keep a row whose line has no pulse */
+
+    Layout layout_{Layout::Small};
+    Layout layout_wanted_{Layout::Small};
+    uint16_t height_{kHeight}; /* rows of the picture being drawn */
+    bool odd_{false};          /* wide: this field brings the odd rows */
 
     Polarity polarity_{Polarity::Auto};
     bool inverted_{false};
@@ -452,15 +492,22 @@ class VideoDecoder {
             }
         }
 
-        if (drawing_ && vline_ >= active_first_ && row_ < kHeight) {
-            row_acc_ += kHeight;
+        if (drawing_ && vline_ >= active_first_ && row_ < height_) {
+            row_acc_ += height_;
             if (row_acc_ >= active_lines_) {
                 row_acc_ -= active_lines_;
-                if (placed || (!hold_ && !lost)) {
+                const bool mine = layout_ == Layout::Small || ((row_ & 1) != 0) == odd_;
+                if (mine && (placed || (!hold_ && !lost))) {
                     uint8_t* const out = sink.claim();
                     if (out) {
-                        draw(out, (pos_q8_ + 128) >> 8);
-                        sink.commit(static_cast<uint8_t>(row_));
+                        const int32_t at = (pos_q8_ + 128) >> 8;
+                        if (layout_ == Layout::Small)
+                            draw(out, at);
+                        else if (layout_ == Layout::Wide)
+                            draw_wide<false>(out, at);
+                        else
+                            draw_wide<true>(out, at);
+                        sink.commit(static_cast<uint8_t>(row_), static_cast<uint8_t>(layout_));
                     }
                 }
                 row_++;
@@ -484,15 +531,51 @@ class VideoDecoder {
         if (depth < 1) depth = 1;
         /* White is 2.5 sync depths above the back porch: 255 * 2^24 / (2.5 * depth). */
         const int32_t gain = static_cast<int32_t>(1711276032u / static_cast<uint32_t>(depth));
+        const int32_t black8 = black * 256;
         const int16_t* v = &lum_[p + picture_at_];
         word_t* o = reinterpret_cast<word_t*>(out);
         for (size_t x = 0; x < kWidth / 4; x++) {
-            const int32_t a = v[0] - black, b = v[1] - black, c = v[2] - black, d = v[3] - black;
+            const int32_t a = v[0] * 256 - black8, b = v[1] * 256 - black8;
+            const int32_t c = v[2] * 256 - black8, d = v[3] * 256 - black8;
             v += 4;
-            *o++ = usat8(mul_hi(a << 8, gain)) |
-                   (usat8(mul_hi(b << 8, gain)) << 8) |
-                   (usat8(mul_hi(c << 8, gain)) << 16) |
-                   (usat8(mul_hi(d << 8, gain)) << 24);
+            *o++ = usat8(mul_hi(a, gain)) |
+                   (usat8(mul_hi(b, gain)) << 8) |
+                   (usat8(mul_hi(c, gain)) << 16) |
+                   (usat8(mul_hi(d, gain)) << 24);
+        }
+    }
+
+    /* The wide row: 250 values, from five left of the small picture's edge,
+     * over 304 pixels; a pixel takes the value nearest to it. Reversed, the
+     * row is written from its end, for a screen turned the other way. */
+    static constexpr int32_t kWideLead = 5;
+    static constexpr uint32_t kWideStepQ16 = 53895; /* 250 / 304 */
+
+    template <bool Reversed>
+    void draw_wide(uint8_t* const out, const int32_t p) {
+        const int32_t black = porch_ / kPorchLen;
+        int32_t depth = black - tip_ / kSyncLen;
+        if (depth < 1) depth = 1;
+        const int32_t gain = static_cast<int32_t>(1711276032u / static_cast<uint32_t>(depth));
+        const int32_t black8 = black * 256;
+        const int16_t* const v = &lum_[p + picture_at_ - kWideLead];
+        word_t* o = reinterpret_cast<word_t*>(Reversed ? out + kWideWidth : out);
+        uint32_t at = kWideStepQ16 / 2;
+        for (size_t x = 0; x < kWideWidth / 4; x++) {
+            const int32_t a = v[at >> 16] * 256 - black8;
+            at += kWideStepQ16;
+            const int32_t b = v[at >> 16] * 256 - black8;
+            at += kWideStepQ16;
+            const int32_t c = v[at >> 16] * 256 - black8;
+            at += kWideStepQ16;
+            const int32_t d = v[at >> 16] * 256 - black8;
+            at += kWideStepQ16;
+            const uint32_t pa = usat8(mul_hi(a, gain)), pb = usat8(mul_hi(b, gain));
+            const uint32_t pc = usat8(mul_hi(c, gain)), pd = usat8(mul_hi(d, gain));
+            if (Reversed)
+                *--o = pd | (pc << 8) | (pb << 16) | (pa << 24);
+            else
+                *o++ = pa | (pb << 8) | (pc << 16) | (pd << 24);
         }
     }
 
@@ -541,7 +624,15 @@ class VideoDecoder {
         field_good_ = 0;
         row_ = 0;
         row_acc_ = 0;
-        drawing_ = sink.begin_field();
+        layout_ = layout_wanted_;
+        if (layout_ == Layout::Small) {
+            height_ = kHeight;
+            drawing_ = sink.begin_field();
+        } else {
+            height_ = kWideHeight;
+            odd_ = !odd_;
+            drawing_ = true;
+        }
         return done;
     }
 };

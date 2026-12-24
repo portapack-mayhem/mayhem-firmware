@@ -49,6 +49,47 @@ void Picture::paint(Painter& painter) {
     painter.fill_rectangle(screen_rect(), Theme::getInstance()->bg_darkest->background);
 }
 
+bool Picture::on_touch(const TouchEvent event) {
+    if (event.type == TouchEvent::Type::End && on_tap) on_tap();
+    return true;
+}
+
+FullPicture::FullPicture(NavigationView& nav, std::function<void()> on_turn, std::function<void()> on_close)
+    : nav_{nav}, on_turn_{std::move(on_turn)}, on_close_{std::move(on_close)} {
+    set_focusable(true);
+}
+
+FullPicture::~FullPicture() {
+    if (on_close_) on_close_();
+}
+
+void FullPicture::paint(Painter& painter) {
+    painter.fill_rectangle(screen_rect(), ui::Color::black());
+}
+
+/* Nothing of this view is touched after pop(): it is gone by then. */
+bool FullPicture::on_touch(const TouchEvent event) {
+    if (event.type == TouchEvent::Type::End) nav_.pop();
+    return true;
+}
+
+bool FullPicture::on_key(const KeyEvent key) {
+    if (key == KeyEvent::Select) {
+        nav_.pop();
+        return true;
+    }
+    if (key == KeyEvent::Back || key == KeyEvent::Dfu) return false;
+    if (on_turn_) on_turn_();
+    set_dirty();
+    return true;
+}
+
+bool FullPicture::on_encoder(const EncoderEvent) {
+    if (on_turn_) on_turn_();
+    set_dirty();
+    return true;
+}
+
 FpvRxView::FpvRxView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_fpv_rx);
@@ -65,6 +106,7 @@ FpvRxView::FpvRxView(NavigationView& nav)
         &picture,
         &text_load,
         &button_scan,
+        &button_full,
     });
 
     for (size_t v = 0; v < grey_.size(); v++) {
@@ -102,6 +144,13 @@ FpvRxView::FpvRxView(NavigationView& nav)
 
     button_scan.on_select = [this](Button&) {
         start_scan();
+    };
+
+    button_full.on_select = [this](Button&) {
+        open_full();
+    };
+    picture.on_tap = [this]() {
+        open_full();
     };
 
     field_polarity.set_by_value(polarity_ <= 2 ? polarity_ : 0);
@@ -159,8 +208,25 @@ void FpvRxView::on_channel_changed(const int32_t mhz) {
     field_frequency.set_value(static_cast<rf::Frequency>(mhz) * 1000000);
 }
 
+/* The picture by itself, filling the screen. This view stays underneath and
+ * goes on drawing: into that one while it is there. */
+void FpvRxView::open_full() {
+    if (scan_ != Scan::Off || full_) return;
+    full_ = nav_.push<FullPicture>(
+        [this]() {
+            turned_ = turned_ ? 0 : 1;
+            send_config();
+        },
+        [this]() {
+            full_ = nullptr;
+            send_config();
+        });
+    send_config();
+}
+
 void FpvRxView::send_config() {
-    const FpvRxConfigureMessage message{polarity_};
+    const uint8_t layout = full_ ? (turned_ ? 2 : 1) : 0;
+    const FpvRxConfigureMessage message{polarity_, layout};
     shared_memory.baseband_message = &message;
     lpc43xx::creg::m0apptxevent::assert_event();
     auto count = 200000000u;
@@ -283,22 +349,39 @@ void FpvRxView::scan_finish(const bool found) {
 }
 
 /* Takes what the M4 has decoded since the last call and puts it on the screen.
- * Rows that follow each other, in the ring and in the picture, go out as one
- * block. While scanning the rows are only taken. */
+ * Rows of the small picture that follow each other, in the ring and in the
+ * picture, go out as one block. A row of the wide picture is a column of the
+ * screen, from just under the title bar to the bottom: its first row is the
+ * rightmost column, or the leftmost when the picture is turned the other way
+ * (the M4 then writes each row from its end). Rows of a picture that is not
+ * on show, or that arrive during a scan, are only taken. */
 void FpvRxView::draw_rows(FpvRxRows& rows) {
     const auto area = picture.screen_rect();
-    const bool show = scan_ == Scan::Off && picture.shown() &&
-                      area.width() == static_cast<int>(FpvRxRows::width);
+    const bool small = scan_ == Scan::Off && !full_ && picture.shown() &&
+                       area.width() == static_cast<int>(FpvRxRows::small_width);
+    const auto whole = full_ ? full_->screen_rect() : Rect{};
+    const bool wide = full_ && whole.width() == static_cast<int>(FpvRxRows::wide_height) &&
+                      whole.height() >= static_cast<int>(FpvRxRows::wide_width);
     const uint32_t head = rows.head;
     uint32_t tail = rows.tail;
     while (tail != head) {
         const uint32_t slot = tail % FpvRxRows::slots;
         const uint32_t y = rows.y[slot];
+        const uint32_t kind = rows.kind[slot];
         uint32_t n = 1;
-        while (tail + n != head && slot + n < FpvRxRows::slots && rows.y[slot + n] == y + n) n++;
-        if (show && y + n <= static_cast<uint32_t>(area.height())) {
-            display.start_pixels({area.left(), static_cast<Coord>(area.top() + y), static_cast<Dim>(FpvRxRows::width), static_cast<Dim>(n)});
-            display.stream_pixels_lut(rows.pixels[slot], grey_.data(), n * FpvRxRows::width);
+        if (kind == 0) {
+            while (tail + n != head && slot + n < FpvRxRows::slots &&
+                   rows.kind[slot + n] == 0 && rows.y[slot + n] == y + n) n++;
+            if (small && y + n <= FpvRxRows::small_height) {
+                display.start_pixels({area.left(), static_cast<Coord>(area.top() + y), static_cast<Dim>(FpvRxRows::small_width), static_cast<Dim>(n)});
+                for (uint32_t k = 0; k < n; k++) {
+                    display.stream_pixels_lut(rows.pixels[slot + k], grey_.data(), FpvRxRows::small_width);
+                }
+            }
+        } else if (wide && y < FpvRxRows::wide_height) {
+            const uint32_t x = (kind == 1) ? FpvRxRows::wide_height - 1 - y : y;
+            display.start_pixels({static_cast<Coord>(whole.left() + x), whole.top(), 1, static_cast<Dim>(FpvRxRows::wide_width)});
+            display.stream_pixels_lut(rows.pixels[slot], grey_.data(), FpvRxRows::wide_width);
         }
         tail += n;
         rows.tail = tail; /* the M4 may write there again */
@@ -317,7 +400,7 @@ void FpvRxView::on_frame(const FpvRxFrameMessage& message) {
     pictures_ += message.picture;
     dropped_ += message.dropped;
     if (message.load_peak > peak_) peak_ = message.load_peak;
-    if (chTimeNow() - status_since_ >= MS2ST(1000)) {
+    if (!full_ && chTimeNow() - status_since_ >= MS2ST(1000)) {
         update_status(message);
     }
 }

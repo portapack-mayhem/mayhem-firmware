@@ -3154,24 +3154,34 @@ struct GpsTxStatusMessage : public Message {
 // M0 -> M4
 class FpvRxConfigureMessage : public Message {
    public:
-    constexpr FpvRxConfigureMessage(uint8_t polarity = 0)
-        : Message{ID::FpvRx}, polarity{polarity} {}
+    constexpr FpvRxConfigureMessage(uint8_t polarity = 0, uint8_t layout = 0)
+        : Message{ID::FpvRx}, polarity{polarity}, layout{layout} {}
 
     uint8_t polarity;  // 0 = find out, 1 = as received, 2 = turned over
+    uint8_t layout;    // which picture: one of FpvRxRows' kinds
 };
 
 // Rows of the picture on their way from the M4 to the screen: a ring in the
 // M4's memory with one writer (the M4, head) and one reader (the M0, tail).
 // A row that finds the ring full is not written, and the screen keeps what it
 // showed there.
+//   kind 0: the small picture, 240 x 180, for the upright screen.
+//   kind 1: the wide picture, 304 x 240, for the screen turned on its side: a
+//           row of it is a column of the screen. kind 2 is the same with each
+//           row written from its end, for the screen turned the other way.
 struct FpvRxRows {
-    static constexpr uint32_t width = 240;
+    static constexpr uint32_t small_width = 240;
+    static constexpr uint32_t small_height = 180;
+    static constexpr uint32_t wide_width = 304;
+    static constexpr uint32_t wide_height = 240;
+    static constexpr uint32_t row_bytes = wide_width;
     static constexpr uint32_t slots = 32;  // a power of two
 
-    volatile uint32_t head;        // rows written so far
-    volatile uint32_t tail;        // rows taken so far
-    uint8_t y[slots];              // where each row goes, 0 = top
-    uint8_t pixels[slots][width];  // grey, 0 = black
+    volatile uint32_t head;            // rows written so far
+    volatile uint32_t tail;            // rows taken so far
+    uint8_t y[slots];                  // where each row goes, 0 = top
+    uint8_t kind[slots];               // and of which picture it is
+    uint8_t pixels[slots][row_bytes];  // grey, 0 = black
 };
 
 // M4 -> M0: rows are waiting. Every few rows it comes bare; once per picture,

@@ -32,14 +32,15 @@
 #include "fpv_video.hpp"
 #include "message.hpp"
 
-/* The phase table, the values and the sample buffers come to about 77 kB of
+/* The phase table, the values and the sample buffers come to about 79 kB of
  * the M4's RAM; the picture itself is never held (see FpvRxRows). */
 #if defined(PORTAPACK_M4_RAM_SIZE)
 static_assert(PORTAPACK_M4_RAM_SIZE >= 90112, "fpv_rx needs 88 kB of M4 RAM");
 #endif
 
 /* Analog FPV video for the external app fpv_rx: 20 MS/s in, the rows of a
- * 240 x 180 grey picture out, each as soon as its line is decoded. They wait
+ * grey picture out (240 x 180, or 304 x 240 for the screen turned on its
+ * side), each as soon as its line is decoded. They wait
  * in a small ring in this core's memory; the M0 is told every few rows, draws
  * what is there and moves the ring's tail on. If the M0 is slow the ring is
  * full and rows are left out: the screen then keeps the old ones. */

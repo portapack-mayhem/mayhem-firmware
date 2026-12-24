@@ -19,15 +19,17 @@
  * Boston, MA 02110-1301, USA.
  */
 
-/* Analog FPV video (5.8 GHz, FM) as a small black-and-white picture.
- * The M4 image fpv_rx decodes; this view tunes, shows each picture the M4
- * finishes and tells it when the screen is done with it. */
+/* Analog FPV video (5.8 GHz, FM) as a black-and-white picture.
+ * The M4 image fpv_rx decodes; this view tunes and draws the rows the M4
+ * hands over, either as a small picture under the controls or, turned on
+ * its side, as one that fills the screen. */
 
 #ifndef __UI_FPV_RX_H__
 #define __UI_FPV_RX_H__
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include "app_settings.hpp"
@@ -49,13 +51,39 @@ class Picture : public Widget {
     explicit Picture(Rect parent_rect)
         : Widget{parent_rect} {}
 
+    std::function<void()> on_tap{};
+
     void paint(Painter& painter) override;
+    bool on_touch(TouchEvent event) override;
     void on_show() override { shown_ = true; }
     void on_hide() override { shown_ = false; }
     bool shown() const { return shown_; }
 
    private:
     bool shown_{false};
+};
+
+/* The picture alone, turned on its side so that it fills the screen: a row
+ * of the picture is a column here. A tap or Select goes back; any other key
+ * or the dial turns the picture the other way up. */
+class FullPicture : public View {
+   public:
+    FullPicture(NavigationView& nav, std::function<void()> on_turn, std::function<void()> on_close);
+    ~FullPicture();
+
+    FullPicture(const FullPicture&) = delete;
+    FullPicture& operator=(const FullPicture&) = delete;
+
+    std::string title() const override { return "FPV Video"; }
+    void paint(Painter& painter) override;
+    bool on_touch(TouchEvent event) override;
+    bool on_key(KeyEvent key) override;
+    bool on_encoder(EncoderEvent delta) override;
+
+   private:
+    NavigationView& nav_;
+    std::function<void()> on_turn_;
+    std::function<void()> on_close_;
 };
 
 class FpvRxView : public View {
@@ -77,6 +105,7 @@ class FpvRxView : public View {
 
     void on_frame(const FpvRxFrameMessage& message);
     void draw_rows(FpvRxRows& rows);
+    void open_full();
     void on_channel_changed(int32_t mhz);
     void sync_channel_to_frequency();
     void send_config();
@@ -109,13 +138,16 @@ class FpvRxView : public View {
     RxRadioState radio_state_{ReceiverModel::Mode::SpectrumAnalysis};
 
     uint8_t polarity_{0}; /* 0 auto, 1 as received, 2 turned over */
+    uint8_t turned_{0};   /* the full picture: 0 top of the screen to the left, 1 to the right */
     uint64_t frequency_{0};
+    FullPicture* full_{nullptr}; /* while the full picture is open */
 
     app_settings::SettingsManager settings_{
         "rx_fpv_video",
         app_settings::Mode::RX,
         {
             {"polarity"sv, &polarity_},
+            {"turned"sv, &turned_},
             {"frequency"sv, &frequency_},
         }};
 
@@ -167,6 +199,10 @@ class FpvRxView : public View {
     Button button_scan{
         {UI_POS_X(23), UI_POS_Y(2) + 4 + 180 + 2, UI_POS_WIDTH(7), 24},
         "Scan"};
+
+    Button button_full{
+        {UI_POS_X(0), UI_POS_Y(2) + 4 + 180 + 2 + 24 + 6, UI_POS_WIDTH(30), 28},
+        "Full screen (turn sideways)"};
 
     MessageHandlerRegistration message_handler_frame{
         Message::ID::FpvRx,
