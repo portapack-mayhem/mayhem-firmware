@@ -25,14 +25,13 @@ class CalendarView : public View {
 
     Text date_text{{0, UI_POS_Y(0), screen_width, 16}, ""};
     Text month_title{{0, UI_POS_Y(1), screen_width, 16}, ""};
-    Labels weekday_header{{
-        {{9, UI_POS_Y(2)}, "SU", Theme::getInstance()->fg_light->foreground},
-        {{43, UI_POS_Y(2)}, "MO", Theme::getInstance()->fg_light->foreground},
-        {{77, UI_POS_Y(2)}, "TU", Theme::getInstance()->fg_light->foreground},
-        {{111, UI_POS_Y(2)}, "WE", Theme::getInstance()->fg_light->foreground},
-        {{145, UI_POS_Y(2)}, "TH", Theme::getInstance()->fg_light->foreground},
-        {{179, UI_POS_Y(2)}, "FR", Theme::getInstance()->fg_light->foreground},
-        {{213, UI_POS_Y(2)}, "SA", Theme::getInstance()->fg_light->foreground}}};
+    Labels weekday_header{{{{9, UI_POS_Y(2)}, "SU", Theme::getInstance()->fg_light->foreground},
+                           {{43, UI_POS_Y(2)}, "MO", Theme::getInstance()->fg_light->foreground},
+                           {{77, UI_POS_Y(2)}, "TU", Theme::getInstance()->fg_light->foreground},
+                           {{111, UI_POS_Y(2)}, "WE", Theme::getInstance()->fg_light->foreground},
+                           {{145, UI_POS_Y(2)}, "TH", Theme::getInstance()->fg_light->foreground},
+                           {{179, UI_POS_Y(2)}, "FR", Theme::getInstance()->fg_light->foreground},
+                           {{213, UI_POS_Y(2)}, "SA", Theme::getInstance()->fg_light->foreground}}};
     Text event_heading{{0, UI_POS_Y(10), screen_width, 16}, "EVENTS"};
     Text events_text{{0, UI_POS_Y(11), screen_width, 16}, ""};
     Button previous_month{{UI_POS_X(0), UI_POS_Y(9), 40, 16}, "<"};

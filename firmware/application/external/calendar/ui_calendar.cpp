@@ -11,13 +11,18 @@ const char* month_name(uint8_t month) {
     static constexpr const char* names[] = {"", "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"};
     return month >= 1 && month <= 12 ? names[month] : "UNKNOWN";
 }
+}  // namespace
+
+std::filesystem::path CalendarView::events_path() {
+    return settings_dir / u"CALENDAR.TXT";
 }
 
-std::filesystem::path CalendarView::events_path() { return settings_dir / u"CALENDAR.TXT"; }
-
-CalendarView::CalendarView(NavigationView& nav) : nav_{nav} {
+CalendarView::CalendarView(NavigationView& nav)
+    : nav_{nav} {
     const auto now = rtc_time::now();
-    year_ = now.year(); month_ = now.month(); day_ = now.day();
+    year_ = now.year();
+    month_ = now.month();
+    day_ = now.day();
     add_children({&month_title, &date_text, &weekday_header, &event_heading, &events_text,
                   &previous_month, &next_month, &add_event, &set_today, &delete_event});
     for (uint8_t index = 0; index < 42; ++index) {
@@ -44,14 +49,19 @@ CalendarView::CalendarView(NavigationView& nav) : nav_{nav} {
         if (selected_events_.empty()) return;
         auto it = std::find(events_.begin(), events_.end(), date_key() + "|" + selected_events_.front());
         if (it != events_.end()) events_.erase(it);
-        save_events(); refresh();
+        save_events();
+        refresh();
     };
     load_events();
     refresh();
 }
 
-void CalendarView::focus() { add_event.focus(); }
-std::string CalendarView::date_key() const { return to_string_dec_uint(year_, 4) + to_string_dec_uint(month_, 2) + to_string_dec_uint(day_, 2); }
+void CalendarView::focus() {
+    add_event.focus();
+}
+std::string CalendarView::date_key() const {
+    return to_string_dec_uint(year_, 4) + to_string_dec_uint(month_, 2) + to_string_dec_uint(day_, 2);
+}
 
 void CalendarView::load_events() {
     events_.clear();
@@ -70,7 +80,8 @@ bool CalendarView::save_events() {
     File file;
     if (file.open(events_path(), false, true)) return false;
     if (file.seek(0).is_error() || file.truncate().is_error()) return false;
-    for (const auto& event : events_) if (file.write_line(event)) return false;
+    for (const auto& event : events_)
+        if (file.write_line(event)) return false;
     return !file.sync();
 }
 
@@ -86,7 +97,11 @@ void CalendarView::refresh() {
         if (number > 0 && number <= month_days) {
             label = to_string_dec_uint(number);
             const auto key = to_string_dec_uint(year_, 4) + to_string_dec_uint(month_, 2) + to_string_dec_uint(number, 2);
-            for (const auto& event : events_) if (event.compare(0, 8, key) == 0) { label += "*"; break; }
+            for (const auto& event : events_)
+                if (event.compare(0, 8, key) == 0) {
+                    label += "*";
+                    break;
+                }
             if (number == day_) label = "[" + label + "]";
         }
         day_buttons_[index]->set_focusable(number > 0 && number <= month_days);
@@ -94,7 +109,8 @@ void CalendarView::refresh() {
     }
     selected_events_.clear();
     const auto key = date_key();
-    for (const auto& event : events_) if (event.compare(0, 8, key) == 0) selected_events_.push_back(event.substr(9));
+    for (const auto& event : events_)
+        if (event.compare(0, 8, key) == 0) selected_events_.push_back(event.substr(9));
     if (selected_events_.empty()) {
         events_text.set("No events for this day");
     } else {
@@ -105,11 +121,21 @@ void CalendarView::refresh() {
     }
 }
 
-void CalendarView::choose_day(uint8_t day) { day_ = day; refresh(); }
+void CalendarView::choose_day(uint8_t day) {
+    day_ = day;
+    refresh();
+}
 
 void CalendarView::change_month(int delta) {
     int month = static_cast<int>(month_) + delta;
-    if (month < 1) { month_ = 12; --year_; } else if (month > 12) { month_ = 1; ++year_; } else month_ = static_cast<uint8_t>(month);
+    if (month < 1) {
+        month_ = 12;
+        --year_;
+    } else if (month > 12) {
+        month_ = 1;
+        ++year_;
+    } else
+        month_ = static_cast<uint8_t>(month);
     if (day_ > rtc_time::days_per_month(year_, month_)) day_ = rtc_time::days_per_month(year_, month_);
     refresh();
 }
