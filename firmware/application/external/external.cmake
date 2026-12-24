@@ -361,8 +361,8 @@ set(EXTCPPSRC
 	external/kiss_tnc/ui_kiss_tnc.cpp
 
 	#fpv_detect
-	external/fpv_detect/main.cpp
-	external/fpv_detect/ui_fpv_detect.cpp
+	#external/fpv_detect/main.cpp
+	#external/fpv_detect/ui_fpv_detect.cpp
 
 	#p25_tx
 	external/p25_tx/main.cpp
@@ -599,7 +599,7 @@ set(EXTAPPLIST
 	gfxeq
 	waterfall_designer
 	detector_rx
-	fpv_detect
+	#fpv_detect
 	spaceinv
 	blackjack
 	battleship

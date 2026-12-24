@@ -261,12 +261,9 @@ bool reload_bundled_baseband() {
             std::string app_name = filename.string();
 
             gridItem.on_select = [&nav, app_name]() {
-                // Copies first: release_top_view() destroys the tile this closure lives in.
-                NavigationView& nav_ = nav;
-                const std::string name = app_name;
-                nav_.release_top_view();
-                if (!run_external_app(nav_, name)) {
-                    nav_.display_modal("Error", "The .ppma file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
+                nav.release_top_view();
+                if (!run_external_app(nav, app_name)) {
+                    nav.display_modal("Error", "The .ppma file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
                 }
             };
 
@@ -315,13 +312,10 @@ bool reload_bundled_baseband() {
         gridItem.bitmap = dyn_bmp.bitmap();
         bitmaps.push_back(std::move(dyn_bmp));
 
-        gridItem.on_select = [&nav, app_location, filePath]() {
-            // Copies first: release_top_view() destroys the tile this closure lives in.
-            NavigationView& nav_ = nav;
-            const std::filesystem::path path = filePath;
-            nav_.release_top_view();
-            if (!run_standalone_app(nav_, path)) {
-                nav_.display_modal("Error", "The .ppmp file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
+        gridItem.on_select = [&nav, filePath]() {
+            nav.release_top_view();
+            if (!run_standalone_app(nav, filePath)) {
+                nav.display_modal("Error", "The .ppmp file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
             }
         };
 

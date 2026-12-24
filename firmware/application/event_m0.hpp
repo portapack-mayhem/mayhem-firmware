@@ -37,6 +37,7 @@
 #include "ch.h"
 
 #include <cstdint>
+#include <type_traits>
 
 constexpr auto EVT_MASK_RTC_TICK = EVENT_MASK(0);
 constexpr auto EVT_MASK_LCD_FRAME_SYNC = EVENT_MASK(1);
@@ -106,6 +107,11 @@ class EventDispatcher {
      * For the serial shell: whatever builds or destroys a view belongs on the
      * thread, and the stack, that the views live on. */
     void run_in_event_loop(void (*fn)(void*), void* arg);
+
+    template <typename F>
+    void run_in_event_loop(F&& fn) {
+        run_in_event_loop([](void* p) { (*static_cast<std::remove_reference_t<F>*>(p))(); }, &fn);
+    }
 
     void wait_finish_frame();
     void enter_shell_working_mode();
