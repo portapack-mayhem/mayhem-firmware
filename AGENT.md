@@ -58,6 +58,7 @@ When generating code for this repository, you must respect these hardware and sy
 - **Simple code needed** - As humand read the code, and humans will maintain it, keep it as simple as you can. No need to overcomplicate things. Simplest solution is the best.
 - **Flash and ram size restrictions** - This is a heavily contrained device, so save as much firmware and ram as you can. Also try to avoid heap fragmentation. For external apps don't use static objects that uses dynamic heap allocations, because that can lead to a memory leak.
 - **Standalone apps** - If your app don't use baseband, you can use the standalone app scheme instead of external apps.
+- **App colors, icons** - The app's information struct needs a color for the icon. The color can be: green, yellow, or orange for RX / TX / TRX apps. Green means it is tested well by the community, and it works great. Orange means it is experimental or not reliable at all times, or not well tested. Yellow means it is well tested by the developer with multiple sources. For games or utils it can be different. The icon must represent the functionality.
 
 ## 🛠️ Compilation
 
