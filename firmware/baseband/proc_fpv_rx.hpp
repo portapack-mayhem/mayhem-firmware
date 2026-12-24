@@ -32,16 +32,17 @@
 #include "fpv_video.hpp"
 #include "message.hpp"
 
-/* The picture, the phase table and the sample buffers come to about 111 kB. */
+/* The phase table, the values and the sample buffers come to about 77 kB of
+ * the M4's RAM; the picture itself is never held (see FpvRxRows). */
 #if defined(PORTAPACK_M4_RAM_SIZE)
-static_assert(PORTAPACK_M4_RAM_SIZE >= 131072, "fpv_rx needs the HackRF Pro's 128 kB of M4 RAM");
+static_assert(PORTAPACK_M4_RAM_SIZE >= 90112, "fpv_rx needs 88 kB of M4 RAM");
 #endif
 
-/* Analog FPV video for the external app fpv_rx: 20 MS/s in, one 240 x 180
- * grey picture per field out. The picture stays in this core's memory; the
- * M0 is told where it is, draws it, and clears `busy_`. Until then the
- * decoder keeps its timing but draws nothing, so the M0 never reads a picture
- * that is being written. */
+/* Analog FPV video for the external app fpv_rx: 20 MS/s in, the rows of a
+ * 240 x 180 grey picture out, each as soon as its line is decoded. They wait
+ * in a small ring in this core's memory; the M0 is told every few rows, draws
+ * what is there and moves the ring's tail on. If the M0 is slow the ring is
+ * full and rows are left out: the screen then keeps the old ones. */
 class FpvRxProcessor : public BasebandProcessor {
    public:
     FpvRxProcessor();
@@ -53,10 +54,12 @@ class FpvRxProcessor : public BasebandProcessor {
     static constexpr size_t baseband_fs = 20000000;
     static constexpr uint32_t kQuietBuffers = 1000; /* 0.1 s */
 
-    fpv::VideoDecoder decoder_{};
-    volatile uint8_t busy_{0};
+    static constexpr uint32_t kTellRows = 8; /* the M0 is woken every so many rows */
 
-    /* Time spent in execute(), in CPU cycles, since the last picture. */
+    fpv::VideoDecoder decoder_{};
+    uint32_t told_{0}; /* the ring's head when the M0 was last told */
+
+    /* Time spent in execute(), in CPU cycles, since the last figures. */
     uint32_t used_sum_{0};
     uint32_t used_peak_{0};
     uint32_t buffers_{0};

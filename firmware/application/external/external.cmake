@@ -664,13 +664,6 @@ set(EXTAPPLIST
 if(NOT BOARD STREQUAL "PRALINE")
 	list(REMOVE_ITEM EXTCPPSRC external/dab_rx/dab_pad.cpp)
 endif()
-
-# FPV Video needs about 111 kB of M4 RAM, which only the HackRF Pro has.
-if(NOT BOARD STREQUAL "PRALINE")
-	list(REMOVE_ITEM EXTCPPSRC external/fpv_rx/main.cpp external/fpv_rx/ui_fpv_rx.cpp)
-	list(REMOVE_ITEM EXTAPPLIST fpv_rx)
-endif()
-
 # External apps are linked into application.elf and sorted into their own regions by
 # section name (see external.ld). GCC's interprocedural passes can give an app
 # private clones of library functions (.constprop, .isra, .part) whose section names do

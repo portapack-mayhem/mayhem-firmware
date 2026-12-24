@@ -76,6 +76,7 @@ class FpvRxView : public View {
     static constexpr rf::Frequency kLowestFrequency = 900000000LL;
 
     void on_frame(const FpvRxFrameMessage& message);
+    void draw_rows(FpvRxRows& rows);
     void on_channel_changed(int32_t mhz);
     void sync_channel_to_frequency();
     void send_config();

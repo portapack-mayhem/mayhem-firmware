@@ -24,13 +24,36 @@
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 
+#include <cstddef>
 #include <memory>
 
 namespace {
 
-/* The picture the M0 reads. Static: it must not move, and at 43 kB it is
- * most of what this image needs. */
-alignas(4) uint8_t frame[fpv::kWidth * fpv::kHeight];
+/* The rows the M0 reads. Static: the ring must not move. */
+alignas(4) FpvRxRows rows{};
+
+static_assert(FpvRxRows::width == fpv::kWidth, "a row of the ring is a row of the picture");
+static_assert(offsetof(FpvRxRows, pixels) % 4 == 0, "rows are written a word at a time");
+static_assert(fpv::kHeight <= 256, "a row number is one byte");
+
+/* Where the decoder puts its rows. Every other field is drawn: the two fields
+ * of a frame lie half a line apart, and one of them is all 180 rows need. */
+struct RowSink {
+    bool begin_field() {
+        draw_ = !draw_;
+        return draw_;
+    }
+    uint8_t* claim() {
+        const uint32_t head = rows.head;
+        return (head - rows.tail) < FpvRxRows::slots ? rows.pixels[head % FpvRxRows::slots] : nullptr;
+    }
+    void commit(const uint8_t row) {
+        const uint32_t head = rows.head;
+        rows.y[head % FpvRxRows::slots] = row;
+        rows.head = head + 1;
+    }
+    bool draw_{false};
+} sink;
 
 /* The M4's cycle counter (DWT_CYCCNT). */
 uint32_t cycles_now() {
@@ -74,7 +97,7 @@ void FpvRxProcessor::measure(const buffer_c8_t& buffer) {
 
 void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     const uint32_t t0 = cycles_now();
-    const bool picture = decoder_.feed(buffer.p, buffer.count, busy_ ? nullptr : frame);
+    const bool picture = decoder_.feed(buffer.p, buffer.count, sink);
     measure(buffer);
     const uint32_t used = cycles_now() - t0;
 
@@ -82,12 +105,22 @@ void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     if (used > used_peak_) used_peak_ = used;
     buffers_++;
 
-    /* No picture for a tenth of a second (nothing to lock to, or the screen is
-     * slow): the figures go out alone, so the app is never left waiting. */
-    if (!picture && buffers_ < kQuietBuffers) return;
+    /* Between two sets of figures the M0 is only told that rows are waiting. */
+    if (!picture && buffers_ < kQuietBuffers) {
+        const uint32_t head = rows.head;
+        if (head - told_ >= kTellRows) {
+            const FpvRxFrameMessage tell{&rows};
+            if (shared_memory.application_queue.push(tell)) told_ = head;
+        }
+        return;
+    }
 
+    /* The figures: with every picture, and after a tenth of a second without
+     * one (nothing to lock to), so that the app is never left waiting. */
     const auto& status = decoder_.status();
-    FpvRxFrameMessage message{picture ? frame : nullptr, picture ? &busy_ : nullptr};
+    FpvRxFrameMessage message{&rows};
+    message.figures = 1;
+    message.picture = picture ? 1 : 0;
     message.power = pairs_ >= 16 ? power_sum_ / (pairs_ / 16) : 0;
     message.fm_cross = cross_sum_;
     message.fm_dot = dot_sum_;
@@ -95,14 +128,12 @@ void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     cross_sum_ = 0;
     dot_sum_ = 0;
     pairs_ = 0;
-    message.width = fpv::kWidth;
-    message.height = fpv::kHeight;
     message.field_lines = status.field_lines;
     message.standard = static_cast<uint8_t>(status.standard);
     message.inverted = status.inverted;
     message.line_lock = status.line_lock;
 
-    /* Share of the time between two pictures spent decoding, and the slowest
+    /* Share of the time since the last figures spent decoding, and the slowest
      * buffer against the average time one buffer has. */
     const uint32_t elapsed = (t0 + used) - since_;
     const uint32_t per_buffer = buffers_ ? elapsed / buffers_ : 0;
@@ -118,8 +149,7 @@ void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     buffers_ = 0;
     since_ = t0 + used;
 
-    if (picture) busy_ = 1;
-    if (!shared_memory.application_queue.push(message)) busy_ = 0;
+    if (shared_memory.application_queue.push(message)) told_ = rows.head;
 }
 
 void FpvRxProcessor::on_message(const Message* const message) {

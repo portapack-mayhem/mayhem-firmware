@@ -3160,26 +3160,38 @@ class FpvRxConfigureMessage : public Message {
     uint8_t polarity;  // 0 = find out, 1 = as received, 2 = turned over
 };
 
-// M4 -> M0: a picture is ready in the M4's memory. The M4 leaves it alone until
-// the M0 has written 0 to *busy. With no picture for a while the figures come
-// alone: pixels and busy are null.
+// Rows of the picture on their way from the M4 to the screen: a ring in the
+// M4's memory with one writer (the M4, head) and one reader (the M0, tail).
+// A row that finds the ring full is not written, and the screen keeps what it
+// showed there.
+struct FpvRxRows {
+    static constexpr uint32_t width = 240;
+    static constexpr uint32_t slots = 32;  // a power of two
+
+    volatile uint32_t head;        // rows written so far
+    volatile uint32_t tail;        // rows taken so far
+    uint8_t y[slots];              // where each row goes, 0 = top
+    uint8_t pixels[slots][width];  // grey, 0 = black
+};
+
+// M4 -> M0: rows are waiting. Every few rows it comes bare; once per picture,
+// or ten times a second without one, it also carries the figures.
 class FpvRxFrameMessage : public Message {
    public:
-    constexpr FpvRxFrameMessage(const uint8_t* pixels = nullptr, volatile uint8_t* busy = nullptr)
-        : Message{ID::FpvRx}, pixels{pixels}, busy{busy} {}
+    constexpr FpvRxFrameMessage(FpvRxRows* rows = nullptr)
+        : Message{ID::FpvRx}, rows{rows} {}
 
-    const uint8_t* pixels;  // width * height grey values, top row first
-    volatile uint8_t* busy;
-    uint16_t width{0};
-    uint16_t height{0};
+    FpvRxRows* rows;
+    uint8_t figures{0};       // the fields below are filled in
+    uint8_t picture{0};       // a field that was drawn from its first line has just ended
     uint16_t field_lines{0};  // lines in the field: 262/263 NTSC, 312/313 PAL
-    uint16_t dropped{0};      // sample buffers the M4 missed since the last picture
+    uint16_t dropped{0};      // sample buffers the M4 missed since the last figures
     uint8_t standard{0};      // 0 = no field sync, 1 = NTSC, 2 = PAL
     uint8_t inverted{0};      // the signal is being read upside down (sync at the high end)
     uint8_t line_lock{0};     // lines placed by their own sync pulse, percent
     uint8_t load{0};          // M4 time spent decoding, percent
     uint8_t load_peak{0};     // the slowest buffer, percent of the time one buffer has
-    // What is on the channel, measured since the last message of this kind:
+    // What is on the channel, measured since the last figures:
     uint32_t power{0};    // mean I^2 + Q^2, times 16
     int32_t fm_cross{0};  // sums over neighbouring samples a, b of Im and Re of conj(a) * b:
     int32_t fm_dot{0};    // their angle is the signal's mean frequency, pi = half the sampling rate

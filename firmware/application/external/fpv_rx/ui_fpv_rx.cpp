@@ -282,23 +282,39 @@ void FpvRxView::scan_finish(const bool found) {
     pictures_ = 0;
 }
 
+/* Takes what the M4 has decoded since the last call and puts it on the screen.
+ * Rows that follow each other, in the ring and in the picture, go out as one
+ * block. While scanning the rows are only taken. */
+void FpvRxView::draw_rows(FpvRxRows& rows) {
+    const auto area = picture.screen_rect();
+    const bool show = scan_ == Scan::Off && picture.shown() &&
+                      area.width() == static_cast<int>(FpvRxRows::width);
+    const uint32_t head = rows.head;
+    uint32_t tail = rows.tail;
+    while (tail != head) {
+        const uint32_t slot = tail % FpvRxRows::slots;
+        const uint32_t y = rows.y[slot];
+        uint32_t n = 1;
+        while (tail + n != head && slot + n < FpvRxRows::slots && rows.y[slot + n] == y + n) n++;
+        if (show && y + n <= static_cast<uint32_t>(area.height())) {
+            display.start_pixels({area.left(), static_cast<Coord>(area.top() + y), static_cast<Dim>(FpvRxRows::width), static_cast<Dim>(n)});
+            display.stream_pixels_lut(rows.pixels[slot], grey_.data(), n * FpvRxRows::width);
+        }
+        tail += n;
+        rows.tail = tail; /* the M4 may write there again */
+    }
+}
+
 void FpvRxView::on_frame(const FpvRxFrameMessage& message) {
+    if (message.rows) draw_rows(*message.rows);
+    if (!message.figures) return;
+
     if (scan_ != Scan::Off) {
-        /* Nothing is drawn while scanning: the M4 gets its picture back at once. */
-        if (message.busy) *message.busy = 0;
         scan_step(message);
         return;
     }
 
-    if (message.pixels && picture.shown() &&
-        message.width == picture.parent_rect().width() && message.height == picture.parent_rect().height()) {
-        display.start_pixels(picture.screen_rect());
-        display.stream_pixels_lut(message.pixels, grey_.data(), static_cast<size_t>(message.width) * message.height);
-    }
-    /* The M4 may write the next picture now. */
-    if (message.busy) *message.busy = 0;
-
-    if (message.pixels) pictures_++;
+    pictures_ += message.picture;
     dropped_ += message.dropped;
     if (message.load_peak > peak_) peak_ = message.load_peak;
     if (chTimeNow() - status_since_ >= MS2ST(1000)) {

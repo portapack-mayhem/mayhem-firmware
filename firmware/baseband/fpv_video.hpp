@@ -44,6 +44,10 @@
  * a burst from another transmitter then freezes a band instead of filling it
  * with noise.
  *
+ * The picture is not kept here. Each row is handed over as soon as its line
+ * is decoded, and whoever takes the rows draws them: what is on the screen is
+ * the only copy.
+ *
  * Plain C++, no firmware headers: the same file builds on a PC, to run
  * recordings through it. */
 
@@ -136,15 +140,19 @@ class VideoDecoder {
     }
 
     /* samples: I, Q, I, Q ... signed bytes, `count` of them complex, a
-     * multiple of 4, at most 2048. frame: kWidth * kHeight bytes, or nullptr
-     * to keep the timing running without drawing. True when a field that was
-     * drawn from its first line has just ended: the frame is then whole. */
-    bool feed(const void* const samples, const size_t count, uint8_t* const frame) {
+     * multiple of 4, at most 2048. The rows leave through `sink`:
+     *   bool begin_field()        is the field that starts now to be drawn?
+     *   uint8_t* claim()          kWidth bytes on a word boundary for the next
+     *                             row, or nullptr: that row is then left out
+     *   void commit(uint8_t row)  the claimed row is written; row 0 is the top
+     * True when a field that was drawn from its first line has just ended. */
+    template <class Sink>
+    bool feed(const void* const samples, const size_t count, Sink& sink) {
         const uint32_t t0 = clock_ ? clock_() : 0;
         const size_t values = count / 4;
         /* Too far behind (no signal, and the budget spent on searching): let
-         * lines go, and with them this field's picture. What is kept, and so
-         * what the move below costs, stays small. */
+         * lines go, and with them the rest of this field's picture. What is
+         * kept, and so what the move below costs, stays small. */
         while (static_cast<int32_t>(fill_) - (pos_q8_ >> 8) > kBacklogMax) {
             pos_q8_ += period_q8_;
             vline_++;
@@ -184,7 +192,7 @@ class VideoDecoder {
         while ((pos_q8_ >> 8) + kLineNeed <= static_cast<int32_t>(fill_)) {
             if (!first && clock_ && clock_() - t0 > budget_) break;
             first = false;
-            if (line(frame)) field_done = true;
+            if (line(sink)) field_done = true;
         }
         return field_done;
     }
@@ -360,7 +368,8 @@ class VideoDecoder {
     }
 
     /* One line starting at the expected sync edge. True at the end of a drawn field. */
-    bool line(uint8_t* const frame) {
+    template <class Sink>
+    bool line(Sink& sink) {
         const int32_t p = pos_q8_ >> 8;
         /* The search of a whole line costs more than drawing one: once per
          * feed(), and a line that is searched for is not drawn. */
@@ -427,7 +436,7 @@ class VideoDecoder {
             const uint16_t earliest = field_short_ ? field_short_ - 2 : 100;
             if (broad_run_ >= 2 && vline_ >= earliest) {
                 coasted_ = 0;
-                field_done = end_field(frame, vline_, 0);
+                field_done = end_field(sink, vline_, 0);
             }
             broad_run_ = 0;
         }
@@ -436,21 +445,24 @@ class VideoDecoder {
                 if (vline_ >= field_short_ + 2 && broad_run_ == 0) {
                     const uint16_t lines = (last_lines_ == field_short_) ? field_short_ + 1 : field_short_;
                     if (coasted_ < 255) coasted_++;
-                    field_done = end_field(frame, lines, vline_ - lines);
+                    field_done = end_field(sink, lines, vline_ - lines);
                 }
             } else if (vline_ > 340) {
-                field_done = end_field(frame, vline_, 0); /* no field sync at all: roll */
+                field_done = end_field(sink, vline_, 0); /* no field sync at all: roll */
             }
         }
-
-        /* No frame to draw into any more: this field is not a whole picture. */
-        if (!frame) drawing_ = false;
 
         if (drawing_ && vline_ >= active_first_ && row_ < kHeight) {
             row_acc_ += kHeight;
             if (row_acc_ >= active_lines_) {
                 row_acc_ -= active_lines_;
-                if (placed || (!hold_ && !lost)) draw(&frame[row_ * kWidth], (pos_q8_ + 128) >> 8);
+                if (placed || (!hold_ && !lost)) {
+                    uint8_t* const out = sink.claim();
+                    if (out) {
+                        draw(out, (pos_q8_ + 128) >> 8);
+                        sink.commit(static_cast<uint8_t>(row_));
+                    }
+                }
                 row_++;
             }
         }
@@ -465,7 +477,7 @@ class VideoDecoder {
         return field_done;
     }
 
-    /* frame rows start on a word boundary (kWidth is a multiple of 4). */
+    /* out is on a word boundary, and kWidth is a multiple of 4. */
     void draw(uint8_t* const out, const int32_t p) {
         const int32_t black = porch_ / kPorchLen;
         int32_t depth = black - tip_ / kSyncLen;
@@ -484,7 +496,8 @@ class VideoDecoder {
         }
     }
 
-    bool end_field(uint8_t* const frame, const uint16_t lines, const uint16_t carry) {
+    template <class Sink>
+    bool end_field(Sink& sink, const uint16_t lines, const uint16_t carry) {
         const bool done = drawing_;
 
         Standard std = Standard::None;
@@ -528,7 +541,7 @@ class VideoDecoder {
         field_good_ = 0;
         row_ = 0;
         row_acc_ = 0;
-        drawing_ = (frame != nullptr);
+        drawing_ = sink.begin_field();
         return done;
     }
 };
