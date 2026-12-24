@@ -114,8 +114,11 @@ static void cmd_sd_over_usb(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(false);
-    bool ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, "sdusb");
+    bool ret = false;
+    evtd->run_in_event_loop([&] {
+        nav->home(false);
+        ret = ui::ExternalItemsMenuLoader::run_external_app(*nav, "sdusb");
+    });
     if (ret) {
         chprintf(chp, "ok\r\n");
     } else {
@@ -153,13 +156,19 @@ static void cmd_flash(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(false);
-
-    // call nav with flash
-    auto open_view = nav->push<ui::FlashUtilityView>();
+    ui::FlashUtilityView* open_view = nullptr;
+    evtd->run_in_event_loop([&] {
+        nav->home(false);
+        // call nav with flash
+        open_view = nav->push<ui::FlashUtilityView>();
+    });
     chprintf(chp, "Flashing started\r\n");
     chThdSleepMilliseconds(150);  // to give display some time to paint the screen
-    if (!open_view->flash_firmware(path.native())) {
+    bool ok = false;
+    evtd->run_in_event_loop([&] {
+        ok = open_view->flash_firmware(path.native());
+    });
+    if (!ok) {
         chprintf(chp, "error\r\n");
     }
 }
@@ -663,22 +672,6 @@ static void cmd_accessibility_readcurr(BaseSequentialStream* chp, int argc, char
     chprintf(chp, "\r\nok\r\n");
 }
 
-// The app is started on the event loop's thread, as a tap on its tile would. Started
-// from here it was built (and the app it replaced destroyed) on the shell's 3 kB stack
-// while the event loop went on painting: views with a big constructor overflowed that
-// stack into the heap block below it, and the device hung or restarted.
-struct AppStartRequest {
-    ui::NavigationView* nav;
-    const char* name;
-    bool ok;
-};
-
-static void appstart_in_event_loop(void* arg) {
-    auto& req = *static_cast<AppStartRequest*>(arg);
-    req.ok = req.nav->StartAppByName(req.name) ||
-             ui::ExternalItemsMenuLoader::run_external_app(*req.nav, req.name);
-}
-
 static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
@@ -692,9 +685,14 @@ static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    AppStartRequest req{nav, argv[0], false};
-    evtd->run_in_event_loop(appstart_in_event_loop, &req);
-    chprintf(chp, req.ok ? "ok\r\n" : "error\r\n");
+    // Start on the event loop's thread, as a tap on a tile would, so heavy view
+    // constructors don't overflow the shell's 3 kB stack or race with painting.
+    bool ok = false;
+    evtd->run_in_event_loop([&] {
+        ok = nav->StartAppByName(argv[0]) ||
+             ui::ExternalItemsMenuLoader::run_external_app(*nav, argv[0]);
+    });
+    chprintf(chp, ok ? "ok\r\n" : "error\r\n");
 }
 
 static void printAppInfo(BaseSequentialStream* chp, ui::AppInfoConsole& element) {
@@ -1248,7 +1246,7 @@ static void cmd_pmemreset(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(true);
+    evtd->run_in_event_loop([&] { nav->home(true); });
 
     portapack::persistent_memory::cache::defaults();
     // system refresh
@@ -1270,7 +1268,7 @@ static void cmd_settingsreset(BaseSequentialStream* chp, int argc, char* argv[])
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    nav->home(true);  // to exit all running apps
+    evtd->run_in_event_loop([&] { nav->home(true); });  // to exit all running apps
 
     for (const auto& entry : std::filesystem::directory_iterator(settings_dir, u"*.ini")) {
         if (std::filesystem::is_regular_file(entry.status())) {
@@ -1369,7 +1367,9 @@ static void cmd_sendpocsag(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!top_widget) return;
     auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
     if (!nav) return;
-    if (!nav->StartAppByName("pocsagtx")) {
+    bool ok = false;
+    evtd->run_in_event_loop([&] { ok = nav->StartAppByName("pocsagtx"); });
+    if (!ok) {
         chprintf(chp, "error starting pocsagtx\r\n");
         return;
     }

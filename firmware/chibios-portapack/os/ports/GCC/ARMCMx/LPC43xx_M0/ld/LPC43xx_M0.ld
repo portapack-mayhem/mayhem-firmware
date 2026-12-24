@@ -141,8 +141,7 @@ SECTIONS
     {
         . = ALIGN(4);
         PROVIDE(_bss_start = .);
-        *(SORT_BY_ALIGNMENT(.bss))
-        *(SORT_BY_ALIGNMENT(.bss.*))
+        *(SORT_BY_ALIGNMENT(.bss*))
         *(SORT_BY_ALIGNMENT(COMMON))
         . = ALIGN(4);
         PROVIDE(_bss_end = .);

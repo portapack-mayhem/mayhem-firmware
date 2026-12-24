@@ -908,12 +908,9 @@ void add_apps(NavigationView& nav, BtnGridView& grid, app_location_t loc) {
         if (app.menuLocation == loc) {
             grid.add_item({app.displayName, app.iconColor, app.icon,
                            [&nav, &app]() {
-                            // Copies first: release_top_view() destroys the tile this closure lives in.
-                            NavigationView& n = nav;
-                            const auto factory = app.viewFactory;
                             i2cdev::I2CDevManager::set_autoscan_interval(0); //if i navigate away from any menu, turn off autoscan
-                            n.release_top_view();
-                            n.push_view(factory->produce(n)); }},
+                            nav.release_top_view();
+                            nav.push_view(app.viewFactory->produce(nav)); }},
                           true);
         }
     };

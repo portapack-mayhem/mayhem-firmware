@@ -1473,8 +1473,9 @@ void NewButton::on_focus() {
 
 bool NewButton::on_key(const KeyEvent key) {
     if (key == KeyEvent::Select) {
-        if (on_select) {
-            on_select();
+        // Copy before invoking: the callback may hide/clear this button's parent grid.
+        if (const auto cb = on_select) {
+            cb();
             return true;
         }
     } else {
@@ -1488,8 +1489,8 @@ bool NewButton::on_key(const KeyEvent key) {
 
 bool NewButton::on_keyboard(const KeyboardEvent key) {
     if (key == 32 || key == 10) {
-        if (on_select) {
-            on_select();
+        if (const auto cb = on_select) {
+            cb();
             return true;
         }
     }
@@ -1506,8 +1507,8 @@ bool NewButton::on_touch(const TouchEvent event) {
         case TouchEvent::Type::End:
             set_highlighted(false);
             set_dirty();
-            if (on_select) {
-                on_select();
+            if (const auto cb = on_select) {
+                cb();
             }
             return true;
 
