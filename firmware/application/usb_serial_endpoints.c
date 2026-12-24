@@ -69,7 +69,7 @@ usb_endpoint_t usb_endpoint_bulk_in = {
     .out = 0,
     .setup_complete = 0,
     .transfer_complete = usb_queue_transfer_complete};
-static USB_DEFINE_QUEUE(usb_endpoint_bulk_in, 1);
+static USB_DEFINE_QUEUE(usb_endpoint_bulk_in, 2);  // the next transfer is scheduled before the last one is freed
 
 usb_endpoint_t usb_endpoint_bulk_out = {
     .address = USB_BULK_OUT_EP_ADDR,

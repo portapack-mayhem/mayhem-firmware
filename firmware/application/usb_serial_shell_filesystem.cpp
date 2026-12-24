@@ -300,10 +300,10 @@ void cmd_sd_read_binary(BaseSequentialStream* chp, int argc, char* argv[]) {
 
     int size = (int)strtol(argv[0], NULL, 10);
 
-    uint8_t buffer[64];
+    uint8_t buffer[USBSERIAL_BUFFERS_SIZE];
 
     do {
-        File::Size bytes_to_read = size > 64 ? 64 : size;
+        File::Size bytes_to_read = size > USBSERIAL_BUFFERS_SIZE ? USBSERIAL_BUFFERS_SIZE : size;
         auto bytes_read = shell_file->read(buffer, bytes_to_read);
         if (report_on_error(chp, bytes_read)) return;
 
