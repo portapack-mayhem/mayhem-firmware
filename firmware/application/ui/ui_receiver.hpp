@@ -67,6 +67,7 @@ class FrequencyField : public Widget {
     void set_value(rf::Frequency new_value);
     void set_step(rf::Frequency new_value);
     void set_allow_digit_mode(bool allowed);
+    void set_snap_to_step(bool enabled);
 
     void paint(Painter& painter) override;
 
@@ -90,6 +91,7 @@ class FrequencyField : public Widget {
     uint8_t digit_{3};
     bool digit_mode_{false};
     bool allow_digit_mode_{true};
+    bool snap_to_step_{false};
     SwitchesState initial_switch_config_{};
 
     /* Gets the step value for the given digit when in digit_mode. */
@@ -305,7 +307,7 @@ class FrequencyOptionsView : public View {
     std::function<void(rf::Frequency)> on_change_step{};
     std::function<void(int32_t)> on_change_reference_ppm_correction{};
 
-    FrequencyOptionsView(const Rect parent_rect, const Style* const style);
+    FrequencyOptionsView(const Rect parent_rect, const Style* const style, const bool show_step = true);
 
     void set_step(rf::Frequency f);
     void set_reference_ppm_correction(int32_t v);
