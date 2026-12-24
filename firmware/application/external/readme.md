@@ -25,6 +25,8 @@ Every app folder has a `tier.txt` containing a single number: **the first build 
 
 A bigger number means "stays external longer" (except `0`, which is external everywhere). For a given build tier `T`, the generated `external.ld` lists the apps whose `tier.txt` is `0` or greater than `T`.
 
+By default, an external app's linker rule also pulls its TU-local `.rodata` and static/anonymous-namespace sections (`.rodata`, `.rodata.str*`, `.rodata.C.*`, `.rodata.CSWTCH.*`, `.rodata._ZL*`, `.text._ZL*`, `.text._ZN12_GLOBAL__N_1*`) into the `.ppma` image to save main flash space. Append `slim` after the tier number (e.g. `0 slim`, as used by `dab_rx`) to keep the linker rule namespace-only when an app is tight against the 40 KiB `m4_code` limit on HackRF One.
+
 ## Adding a new external app
 
 1. Create `external/<app>/` with a `main.cpp` and your sources. `main.cpp` defines `initialize_app` and the `application_information` struct in the section `.external_app.app_<name>.application_information`. `<name>` is the app's *section name*: usually the folder name, but not always (folder `foxhunt` -> `foxhunt_rx`). It must be unique, and there must be exactly one such section in the folder.

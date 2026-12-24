@@ -74,7 +74,10 @@ def parse_tags():
 
 def read_tier(d):
     f = EXT / d / "tier.txt"
-    return int(f.read_text().strip()) if f.exists() else 0
+    if not f.exists():
+        return 0
+    text = re.sub(r"(#|//).*", "", f.read_text()).strip()
+    return int(text.split()[0]) if text else 0
 
 
 def owner_of(path):
