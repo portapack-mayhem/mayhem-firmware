@@ -1028,6 +1028,15 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PWIF wifi_rx)
 
+### Analog FPV video RX
+#
+# External app image (fpv_rx). The decoder is fpv_video.hpp, which also builds on a PC.
+
+set(MODE_CPPSRC
+	proc_fpv_rx.cpp
+)
+DeclareTargets(PFPV fpv_rx)
+
 ### Wi-Fi 802.11b TX
 
 set(MODE_CPPSRC
