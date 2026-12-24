@@ -102,6 +102,11 @@ class EventDispatcher {
     void emulateTouch(ui::TouchEvent event);
     void emulateKeyboard(ui::KeyboardEvent event);
 
+    /* Runs fn(arg) on the event loop's own thread and returns when it has run.
+     * For the serial shell: whatever builds or destroys a view belongs on the
+     * thread, and the stack, that the views live on. */
+    void run_in_event_loop(void (*fn)(void*), void* arg);
+
     void wait_finish_frame();
     void enter_shell_working_mode();
     void exit_shell_working_mode();
@@ -128,6 +133,8 @@ class EventDispatcher {
     volatile bool shellmode_active = false;
     ui::TouchEvent* volatile injected_touch_event = nullptr;
     ui::KeyboardEvent* volatile injected_keyboard_event = nullptr;
+    void (*volatile injected_call)(void*) = nullptr;
+    void* volatile injected_call_arg = nullptr;
 
     eventmask_t wait();
     void dispatch(const eventmask_t events);

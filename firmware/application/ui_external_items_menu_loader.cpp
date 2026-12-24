@@ -56,6 +56,10 @@ bool reload_bundled_baseband() {
 
 /* static */ std::vector<DynamicBitmap<16, 16>> ExternalItemsMenuLoader::bitmaps;
 
+/* static */ void ExternalItemsMenuLoader::free_bitmaps() {
+    std::vector<DynamicBitmap<16, 16>>().swap(bitmaps);
+}
+
 // iterates over all possible ext apps-s, and if it is runnable on the current system, it'll call the callback, and pass minimal info. used to print to console, and for autostart setting's app list. where the minimal info is enough
 // please keep in sync with load_external_items
 /* static */ void ExternalItemsMenuLoader::load_all_external_items_callback(std::function<void(AppInfoConsole&)> callback, bool module_included) {
@@ -257,8 +261,12 @@ bool reload_bundled_baseband() {
             std::string app_name = filename.string();
 
             gridItem.on_select = [&nav, app_name]() {
-                if (!run_external_app(nav, app_name)) {
-                    nav.display_modal("Error", "The .ppma file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
+                // Copies first: release_top_view() destroys the tile this closure lives in.
+                NavigationView& nav_ = nav;
+                const std::string name = app_name;
+                nav_.release_top_view();
+                if (!run_external_app(nav_, name)) {
+                    nav_.display_modal("Error", "The .ppma file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
                 }
             };
 
@@ -308,8 +316,12 @@ bool reload_bundled_baseband() {
         bitmaps.push_back(std::move(dyn_bmp));
 
         gridItem.on_select = [&nav, app_location, filePath]() {
-            if (!run_standalone_app(nav, filePath)) {
-                nav.display_modal("Error", "The .ppmp file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
+            // Copies first: release_top_view() destroys the tile this closure lives in.
+            NavigationView& nav_ = nav;
+            const std::filesystem::path path = filePath;
+            nav_.release_top_view();
+            if (!run_standalone_app(nav_, path)) {
+                nav_.display_modal("Error", "The .ppmp file in your " + apps_dir.string() + "\nfolder can't be read. Please\nupdate your SD Card content.");
             }
         };
 

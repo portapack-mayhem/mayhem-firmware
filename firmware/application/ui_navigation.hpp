@@ -121,6 +121,14 @@ class NavigationView : public View {
 
     void push(View* v);
     View* push_view(std::unique_ptr<View> new_view);
+
+    /* Takes the view on top off the screen before the next one is built, so that
+     * what it holds only while shown (a menu's tiles and icons) is back in the heap
+     * first. push_view() does this too, but only after the new view exists: the app
+     * was then built in what was left, and the tiles freed afterwards left holes.
+     * The caller is usually a tile's own on_select, which is destroyed by this call:
+     * it must not touch its captures afterwards. */
+    void release_top_view();
     void replace(View* v);
     void pop(bool trigger_update = true);
     void home(bool trigger_update);
