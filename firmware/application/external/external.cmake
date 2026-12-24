@@ -7,6 +7,10 @@ set(EXTCPPSRC
 	external/calculator/main.cpp
 	external/calculator/ui_calculator.cpp
 
+	#calendar
+	external/calendar/main.cpp
+	external/calendar/ui_calendar.cpp
+
 	#font_viewer 8 byte?!
 	external/font_viewer/main.cpp
 	external/font_viewer/ui_font_viewer.cpp
@@ -531,6 +535,7 @@ set(EXTCPPSRC
 set(EXTAPPLIST
 	afsk_rx
 	calculator
+	calendar
 	font_viewer
 	blespam
 	analogtv
