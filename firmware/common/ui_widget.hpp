@@ -138,8 +138,6 @@ class Widget {
    private:
     /* Widget rectangle relative to parent pos(). */
     Rect _parent_rect;
-    const Style* style_{nullptr};
-    Widget* parent_{nullptr};
 
     struct flags_t {
         bool dirty : 1;        // Widget content has changed.
@@ -156,6 +154,9 @@ class Widget {
         .highlighted = false,
         .drawn = false,
     };
+
+    const Style* style_{nullptr};
+    Widget* parent_{nullptr};
 
     static const std::vector<Widget*> no_children;
 };
