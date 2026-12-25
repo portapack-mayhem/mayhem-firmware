@@ -766,10 +766,20 @@ bool BLERxView::saveFile(const std::filesystem::path& path) {
             std::string macAddressStr = "";
             BleRecentEntry foundEntry;
 
-            char* token;
-            token = strtok(currentLine, ",");
+            char* p = currentLine;
 
-            while (token != NULL) {
+            while (*p != '\0') {
+                while (*p == ',') {
+                    p++;
+                }
+                if (*p == '\0') {
+                    break;
+                }
+                char* comma = strchr(p, ',');
+                if (comma != nullptr) {
+                    *comma = '\0';
+                }
+
                 auto it = tempList.begin();
 
                 while (it != tempList.end()) {
@@ -777,7 +787,7 @@ bool BLERxView::saveFile(const std::filesystem::path& path) {
 
                     macAddressStr = to_string_mac_address(entry.packetData.macAddress, 6, false);
 
-                    if (strstr(token, macAddressStr.c_str()) != NULL) {
+                    if (strstr(p, macAddressStr.c_str()) != NULL) {
                         entry.entryFound = true;
                         foundEntry = entry;
                         break;
@@ -786,11 +796,11 @@ bool BLERxView::saveFile(const std::filesystem::path& path) {
                     it++;
                 }
 
-                if (foundEntry.entryFound) {
+                if (foundEntry.entryFound || comma == nullptr) {
                     break;
                 }
 
-                token = strtok(NULL, ",");
+                p = comma + 1;
             }
 
             if (foundEntry.entryFound) {
