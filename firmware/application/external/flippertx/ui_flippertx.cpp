@@ -238,8 +238,7 @@ uint32_t FlipperPlayThread::run() {
                             read_result = data.value();
                             // add 8 data
                             for (uint8_t bit = 0; bit < 8; bit++) {
-                                ((int32_t*)prefill_buffer->data())[c + bit] = ((get_flipper_binraw_bitvalue(read_result, (7 - bit)) ? 1 : -1) * te);
-                                c++;
+                                ((int32_t*)prefill_buffer->data())[c++] = ((get_flipper_binraw_bitvalue(read_result, (7 - bit)) ? 1 : -1) * te);
                             }
                         }
                     }
@@ -279,7 +278,7 @@ uint32_t FlipperPlayThread::run() {
                         read_result = data.value();
                         // add 8 data
                         for (uint8_t bit = 0; bit < 8; bit++) {
-                            ((int32_t*)prefill_buffer->data())[d + bit] = ((get_flipper_binraw_bitvalue(read_result, (7 - bit)) ? 1 : -1) * te);
+                            ((int32_t*)buffer->data())[d + bit] = ((get_flipper_binraw_bitvalue(read_result, (7 - bit)) ? 1 : -1) * te);
                         }
                         d += 7;
                         continue;

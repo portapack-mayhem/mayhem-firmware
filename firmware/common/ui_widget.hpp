@@ -138,8 +138,6 @@ class Widget {
    private:
     /* Widget rectangle relative to parent pos(). */
     Rect _parent_rect;
-    const Style* style_{nullptr};
-    Widget* parent_{nullptr};
 
     struct flags_t {
         bool dirty : 1;        // Widget content has changed.
@@ -147,6 +145,7 @@ class Widget {
         bool focusable : 1;    // Widget can receive focus.
         bool highlighted : 1;  // Show in a highlighted style.
         bool drawn : 1;        // Object was drawn during last paint.
+        uint8_t _unused : 3;
     };
 
     flags_t flags{
@@ -155,7 +154,11 @@ class Widget {
         .focusable = false,
         .highlighted = false,
         .drawn = false,
+        ._unused = 0,
     };
+
+    const Style* style_{nullptr};
+    Widget* parent_{nullptr};
 
     static const std::vector<Widget*> no_children;
 };

@@ -107,10 +107,10 @@ class BTLERxProcessor : public BasebandProcessor {
     void handlePDUHeaderState();
     void handlePDUPayloadState();
 
-    std::array<complex16_t, 512> dst{};
+    std::array<complex16_t, 513> dst{};
     const buffer_c16_t dst_buffer{
-        dst.data(),
-        dst.size()};
+        dst.data() + 1,
+        512};
 
     static constexpr int RB_SIZE = 512;
     uint8_t rb_buf[RB_SIZE];
@@ -128,6 +128,7 @@ class BTLERxProcessor : public BasebandProcessor {
     BlePacketData blePacketData{};
 
     Parse_State parseState{Parse_State_Begin};
+    uint32_t access_address{0};
     int samples_eaten{0};
     uint8_t bit_decision{0};
     uint8_t payload_len{0};

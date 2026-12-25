@@ -41,6 +41,8 @@
 #include <cstddef>
 #include <string>
 
+namespace ui::external_app::ert_app {
+
 struct ERTKey {
     ert::ID id;
     ert::CommodityType commodity_type;
@@ -103,8 +105,6 @@ class ERTLogger {
    private:
     LogFile log_file{};
 };
-
-namespace ui::external_app::ert_app {
 
 using ERTRecentEntries = RecentEntries<ERTRecentEntry>;
 using ERTRecentEntriesView = RecentEntriesView<ERTRecentEntries>;

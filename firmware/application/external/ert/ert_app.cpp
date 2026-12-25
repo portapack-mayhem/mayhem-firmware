@@ -35,53 +35,51 @@ using namespace portapack;
 
 namespace pmem = portapack::persistent_memory;
 
-namespace ert {
+namespace ui::external_app::ert_app {
 
 namespace format {
 
-std::string type(Packet::Type value) {
+std::string type(ert::Packet::Type value) {
     switch (value) {
         default:
-        case Packet::Type::Unknown:
+        case ert::Packet::Type::Unknown:
             return "???";
-        case Packet::Type::IDM:
+        case ert::Packet::Type::IDM:
             return "IDM";
-        case Packet::Type::SCM:
+        case ert::Packet::Type::SCM:
             return "SCM";
-        case Packet::Type::SCMPLUS:
+        case ert::Packet::Type::SCMPLUS:
             return "SCM+";
     }
 }
 
-std::string id(ID value) {
+std::string id(ert::ID value) {
     return to_string_dec_uint(value, 10);
 }
 
-std::string consumption(Consumption value) {
+std::string consumption(ert::Consumption value) {
     return to_string_dec_uint(value, 8);
 }
 
-std::string commodity_type(CommodityType value) {
+std::string commodity_type(ert::CommodityType value) {
     return to_string_dec_uint(value, 2);
 }
 
-std::string tamper_flags(TamperFlags value) {
+std::string tamper_flags(ert::TamperFlags value) {
     return to_string_hex(value & 0xFFFF, 4);  // Note: ignoring bits 32-47 of tamper flags in IDM type due to screen width
 }
 
-std::string tamper_flags_scm(TamperFlags value) {
+std::string tamper_flags_scm(ert::TamperFlags value) {
     return " " + to_string_hex(value & 0x0F, 1) + "/" + to_string_hex(value >> 4, 1);  // Physical/Encoder flags
 }
 
 } /* namespace format */
 
-} /* namespace ert */
-
 void ERTLogger::on_packet(const ert::Packet& packet, const uint32_t target_frequency) {
     const auto formatted = packet.symbols_formatted();
     const auto target_frequency_str = to_string_dec_uint(target_frequency, 10);
 
-    std::string entry = target_frequency_str + " " + ert::format::type(packet.type()) + " " + formatted.data + "/" + formatted.errors + " ID:" + to_string_dec_uint(packet.id(), 1);
+    std::string entry = target_frequency_str + " " + format::type(packet.type()) + " " + formatted.data + "/" + formatted.errors + " ID:" + to_string_dec_uint(packet.id(), 1);
 
     log_file.write_entry(packet.received_at(), entry);
 }
@@ -95,8 +93,6 @@ void ERTRecentEntry::update(const ert::Packet& packet) {
     last_tamper_flags = packet.tamper_flags();
     packet_type = packet.type();
 }
-
-namespace ui::external_app::ert_app {
 
 ERTAppView::ERTAppView(NavigationView& nav)
     : nav_{nav} {
@@ -177,11 +173,11 @@ void RecentEntriesTable<ui::external_app::ert_app::ERTRecentEntries>::draw(
     Painter& painter,
     const Style& style,
     RecentEntriesColumns& columns) {
-    std::string lid = ert::format::id(entry.id);
+    std::string lid = ui::external_app::ert_app::format::id(entry.id);
     lid.resize(columns.at(0).second, ' ');
-    std::string line = lid + " " + ert::format::commodity_type(entry.commodity_type) + " " + ert::format::consumption(entry.last_consumption) + " ";
+    std::string line = lid + " " + ui::external_app::ert_app::format::commodity_type(entry.commodity_type) + " " + ui::external_app::ert_app::format::consumption(entry.last_consumption) + " ";
 
-    line += (entry.packet_type == ert::Packet::Type::SCM) ? ert::format::tamper_flags_scm(entry.last_tamper_flags) : ert::format::tamper_flags(entry.last_tamper_flags);
+    line += (entry.packet_type == ert::Packet::Type::SCM) ? ui::external_app::ert_app::format::tamper_flags_scm(entry.last_tamper_flags) : ui::external_app::ert_app::format::tamper_flags(entry.last_tamper_flags);
     line += (entry.received_count > 99) ? " ++" : to_string_dec_uint(entry.received_count, 3);
 
     line.resize(target_rect.width() / 8, ' ');
