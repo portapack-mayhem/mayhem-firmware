@@ -90,13 +90,13 @@ void FmRadioView::change_mode(int32_t mod) {
             freqman_set_bandwidth_option(0, field_bw);    // AM_MODULATION
             baseband::run_image(portapack::spi_flash::image_tag_am_audio);
             receiver_mode = ReceiverModel::Mode::AMAudio;
-            field_bw.set_by_value(0);  // DSB default
-            receiver_model.set_modulation(receiver_mode);
             if (is_ssb) {
-                receiver_model.set_am_configuration(field_modulation.selected_index() == 3 ? 1 : 2);  // 1=USB, 2=LSB
+                field_bw.set_by_value(field_modulation.selected_index() == 3 ? 2 : 3);  // 2=USB+3k, 3=LSB-3k
             } else {
-                receiver_model.set_am_configuration(0);  // DSB
+                field_bw.set_by_value(0);  // DSB 9k default
             }
+            receiver_model.set_modulation(receiver_mode);
+            receiver_model.set_am_configuration(field_bw.selected_index_value());
             field_bw.on_change = [this](size_t index, OptionsField::value_t n) {
                 radio_bw = index;
                 receiver_model.set_am_configuration(n);
@@ -224,11 +224,8 @@ FmRadioView::FmRadioView(NavigationView& nav)
         txt_save_help.set_dirty();
     };
 
-    field_modulation.on_change = [this](size_t index, int32_t mod) {
+    field_modulation.on_change = [this](size_t, int32_t mod) {
         change_mode(mod);
-        if (index == 3 || index == 4) {                               // USB or LSB
-            receiver_model.set_am_configuration(index == 3 ? 1 : 2);  // 1=USB, 2=LSB
-        }
     };
 
     waveform.on_select = [this](Waveform&) {
