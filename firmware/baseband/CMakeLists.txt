@@ -414,13 +414,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PSON sonde)
 
-### FSK RX
-
-set(MODE_CPPSRC
-	proc_fsk_rx.cpp
-)
-DeclareTargets(PFSR fskrx)
-
 ### FSK TX
 
 set(MODE_CPPSRC
@@ -588,6 +581,13 @@ if(FLASH_TIER GREATER_EQUAL 2)
 	set(add_to_firmware FALSE)
 endif()
 
+
+### FSK RX
+
+set(MODE_CPPSRC
+	proc_fsk_rx.cpp
+)
+DeclareTargets(PFSR fskrx)
 
 ### VOR TX
 
