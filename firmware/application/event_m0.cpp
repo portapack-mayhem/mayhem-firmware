@@ -108,6 +108,7 @@ Thread* EventDispatcher::thread_event_loop = nullptr;
 bool EventDispatcher::is_running = false;
 bool EventDispatcher::display_sleep = false;
 uint8_t EventDispatcher::chords_suppressed = 0;
+ui::Widget* EventDispatcher::captured_widget = nullptr;
 
 EventDispatcher::EventDispatcher(
     ui::Widget* const top_widget,
@@ -533,6 +534,9 @@ void EventDispatcher::on_touch_event(ui::TouchEvent event) {
 
     if (captured_widget) {
         captured_widget->on_touch(event);
+        if (event.type == ui::TouchEvent::Type::End) {
+            captured_widget = nullptr;
+        }
     }
 }
 
