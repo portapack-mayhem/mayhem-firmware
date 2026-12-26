@@ -3154,11 +3154,12 @@ struct GpsTxStatusMessage : public Message {
 // M0 -> M4
 class FpvRxConfigureMessage : public Message {
    public:
-    constexpr FpvRxConfigureMessage(uint8_t polarity = 0, uint8_t layout = 0)
-        : Message{ID::FpvRx}, polarity{polarity}, layout{layout} {}
+    constexpr FpvRxConfigureMessage(uint8_t polarity = 0, uint8_t layout = 0, uint8_t colour = 0)
+        : Message{ID::FpvRx}, polarity{polarity}, layout{layout}, colour{colour} {}
 
     uint8_t polarity;  // 0 = find out, 1 = as received, 2 = turned over
     uint8_t layout;    // which picture: one of FpvRxRows' kinds
+    uint8_t colour;    // 1 = send each row's colour along, where the signal has it
 };
 
 // Rows of the picture on their way from the M4 to the screen: a ring in the
@@ -3174,14 +3175,17 @@ struct FpvRxRows {
     static constexpr uint32_t small_height = 180;
     static constexpr uint32_t wide_width = 304;
     static constexpr uint32_t wide_height = 240;
-    static constexpr uint32_t row_bytes = wide_width;
+    static constexpr uint32_t colour_bytes = 72;  // 36 cells of U and V: see fpv_colour.hpp
+    static constexpr uint32_t row_bytes = wide_width + colour_bytes;
     static constexpr uint32_t slots = 32;  // a power of two
+    static constexpr uint8_t kind_picture = 0x03;
+    static constexpr uint8_t kind_colour = 0x80;  // the row's colour follows its pixels, at wide_width
 
     volatile uint32_t head;            // rows written so far
     volatile uint32_t tail;            // rows taken so far
     uint8_t y[slots];                  // where each row goes, 0 = top
-    uint8_t kind[slots];               // and of which picture it is
-    uint8_t pixels[slots][row_bytes];  // grey, 0 = black
+    uint8_t kind[slots];               // and of which picture it is (kind_picture), with kind_colour
+    uint8_t pixels[slots][row_bytes];  // grey, 0 = black; then the colour
 };
 
 // M4 -> M0: rows are waiting. Every few rows it comes bare; once per picture,
@@ -3201,6 +3205,9 @@ class FpvRxFrameMessage : public Message {
     uint8_t line_lock{0};     // lines placed by their own sync pulse, percent
     uint8_t load{0};          // M4 time spent decoding, percent
     uint8_t load_peak{0};     // the slowest buffer, percent of the time one buffer has
+    uint8_t colour{0};        // how much of the signal's colour is shown, percent (0: none, or switched off)
+    int16_t mid{0};           // with a picture: the middle of its swing, sync tip to white, against the tuned
+                              // frequency, kHz, sync counted as the low end
     // What is on the channel, measured since the last figures:
     uint32_t power{0};    // mean I^2 + Q^2, times 16
     int32_t fm_cross{0};  // sums over neighbouring samples a, b of Im and Re of conj(a) * b:

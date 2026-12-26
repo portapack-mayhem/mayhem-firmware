@@ -35,6 +35,8 @@ alignas(4) FpvRxRows rows{};
 static_assert(FpvRxRows::small_width == fpv::kWidth && FpvRxRows::small_height == fpv::kHeight, "the small picture");
 static_assert(FpvRxRows::wide_width == fpv::kWideWidth && FpvRxRows::wide_height == fpv::kWideHeight, "the wide picture");
 static_assert(FpvRxRows::row_bytes == fpv::kRowBytes && FpvRxRows::row_bytes % 4 == 0, "a row of the ring holds a row of either");
+static_assert(FpvRxRows::colour_bytes == fpv::kChromaBytes && FpvRxRows::wide_width % 4 == 0, "and its colour, on a word boundary");
+static_assert(FpvRxRows::kind_colour == fpv::kRowColour, "the mark of a row with colour");
 static_assert(offsetof(FpvRxRows, pixels) % 4 == 0, "rows are written a word at a time");
 static_assert(fpv::kHeight <= 256 && fpv::kWideHeight <= 256, "a row number is one byte");
 
@@ -75,6 +77,16 @@ constexpr uint32_t kLineBudget = 15000;
  * 18,200 either way, where buffers start to be lost a little above 19,000
  * (the rest of the 20,480 goes to the threads around this one). */
 constexpr uint32_t kLineBudgetWide = 12000;
+/* Colour is read in pieces of about 650 (four cells of a line's 36), after
+ * the lines, in what is left of the buffer's time, and no piece is started
+ * later than this. Not measured on the device yet: by the count of the
+ * compiled instructions a whole line's colour is about 6,500. */
+constexpr uint32_t kColourBudget = 16000;
+/* Should a buffer be lost all the same while colour is on, colour gives way:
+ * this much less each time, down to where only the lightest buffers have any
+ * left for it. It is set back when the app sends its settings again. */
+constexpr uint32_t kColourBudgetStep = 500;
+constexpr uint32_t kColourBudgetLeast = 13000;
 
 }  // namespace
 
@@ -82,7 +94,8 @@ FpvRxProcessor::FpvRxProcessor() {
     *reinterpret_cast<volatile uint32_t*>(0xE000EDFCu) |= (1u << 24);  // DEMCR.TRCENA
     *reinterpret_cast<volatile uint32_t*>(0xE0001000u) |= 1u;          // DWT_CTRL.CYCCNTENA
     since_ = cycles_now();
-    decoder_.set_budget(cycles_now, kLineBudget, kLineBudgetWide);
+    colour_budget_ = kColourBudget;
+    decoder_.set_budget(cycles_now, kLineBudget, kLineBudgetWide, colour_budget_);
     baseband_thread.start();
 }
 
@@ -142,6 +155,15 @@ void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     message.standard = static_cast<uint8_t>(status.standard);
     message.inverted = status.inverted;
     message.line_lock = status.line_lock;
+    message.colour = status.colour;
+    if (status.standard != fpv::Standard::None) {
+        /* Sync tip to white is 3.5 times tip to back porch, so the middle is
+         * 0.75 of that above the back porch; a unit of the decoder's is
+         * 13.02 kHz (fpv::Status). */
+        const int32_t mid = (4 * status.black + 3 * static_cast<int32_t>(status.depth)) * 3333 / 1024;
+        message.mid = static_cast<int16_t>(mid > 32767 ? 32767 : mid < -32767 ? -32767
+                                                                              : mid);
+    }
 
     /* Share of the time since the last figures spent decoding, and the slowest
      * buffer against the average time one buffer has. */
@@ -154,6 +176,10 @@ void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     const uint32_t lost = missed - missed_base_;
     message.dropped = lost > 0xffff ? 0xffff : static_cast<uint16_t>(lost);
     missed_base_ = missed;
+    if (lost && colour_ && colour_budget_ > kColourBudgetLeast) {
+        colour_budget_ -= kColourBudgetStep;
+        decoder_.set_budget(cycles_now, kLineBudget, kLineBudgetWide, colour_budget_);
+    }
     used_sum_ = 0;
     used_peak_ = 0;
     buffers_ = 0;
@@ -167,6 +193,10 @@ void FpvRxProcessor::on_message(const Message* const message) {
         const auto& config = *reinterpret_cast<const FpvRxConfigureMessage*>(message);
         decoder_.set_polarity(static_cast<fpv::Polarity>(config.polarity <= 2 ? config.polarity : 0));
         decoder_.set_layout(static_cast<fpv::Layout>(config.layout <= 2 ? config.layout : 0));
+        colour_ = config.colour != 0;
+        decoder_.set_colour(colour_);
+        colour_budget_ = kColourBudget;
+        decoder_.set_budget(cycles_now, kLineBudget, kLineBudgetWide, colour_budget_);
     }
 }
 
