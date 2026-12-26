@@ -19,8 +19,8 @@
  * Boston, MA 02110-1301, USA.
  */
 
-/* Analog FM video (5.8 GHz FPV) to a small black-and-white picture, cheap
- * enough for the M4 at 20 MS/s (10 cycles a sample).
+/* Analog FM video (5.8 GHz FPV) to a small picture, in black and white or
+ * (NTSC) in colour, cheap enough for the M4 at 20 MS/s (10 cycles a sample).
  *
  * No channel filter and no arithmetic on the samples: a table gives the phase
  * of every second sample, and a value is how far the phase turned over six
@@ -48,6 +48,19 @@
  * is decoded, and whoever takes the rows draws them: what is on the screen is
  * the only copy.
  *
+ * Colour is on the same signal at 3.58 MHz, which the values above are made
+ * not to see. It is read a second time from the samples themselves, which
+ * stay where they arrived for two more buffers: the single steps between
+ * every second sample (0.1 us, 2 dB down at 3.58 MHz) against a table of
+ * that frequency counted from the line's sync edge. Eight samples give one
+ * cell of colour, 36 cells a line; the burst after the sync pulse, read the
+ * same way, says which way the table's phase lies on this line and how strong
+ * full colour is. That is 310 samples looked up for a line, where the grey
+ * picture needs all 636, and it is done only for every second line of the
+ * picture, only on lines that are not being drawn, and a few cells at a
+ * time in what is left of each call's time: the eye does not miss what is
+ * left out. See chroma_ask() and chroma_step().
+ *
  * Plain C++, no firmware headers: the same file builds on a PC, to run
  * recordings through it. */
 
@@ -57,6 +70,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+
+#include "fpv_colour.hpp"
 
 namespace fpv {
 
@@ -73,7 +88,19 @@ constexpr size_t kHeight = 180;
 constexpr size_t kWideWidth = 304;
 constexpr size_t kWideHeight = 240;
 
-constexpr size_t kRowBytes = kWideWidth; /* what a row can need */
+/* One row of colour cells for two lines of the picture; for four where
+ * memory is short (a HackRF One's M4 has 88 kB). */
+#ifndef FPV_CHROMA_LINE_SHIFT
+#define FPV_CHROMA_LINE_SHIFT 1
+#endif
+constexpr uint32_t kChromaShift = FPV_CHROMA_LINE_SHIFT;
+constexpr size_t kChromaLines = 240 >> kChromaShift;
+
+/* What a row can need: its pixels, then its colour. */
+constexpr size_t kRowBytes = kWideWidth + kChromaBytes;
+
+/* With the picture's number, when the row's colour is to be used. */
+constexpr uint8_t kRowColour = 0x80;
 
 enum class Layout : uint8_t { Small = 0,
                               Wide = 1,
@@ -94,6 +121,7 @@ struct Status {
     uint16_t field_lines{0};  // lines in the last field
     uint32_t depth{0};        // sync tip to back porch, mid-picture: 256 = 3.33 MHz
     int32_t black{0};         // back porch level there
+    uint8_t colour{0};        // how much of the colour is shown, percent: 100 on a clean signal, 0 with no burst or in noise
 };
 
 /* The high word of a * b. Asked for by name on the M4: left to itself the
@@ -146,6 +174,8 @@ class VideoDecoder {
             if (y < 0) t = -t;
             phase_[k] = static_cast<uint8_t>(static_cast<int32_t>(t * 40.743665f + 256.5f));
         }
+        build_taps();
+        memset(chroma_, 0, sizeof(chroma_));
     }
 
     void set_polarity(const Polarity p) {
@@ -156,6 +186,9 @@ class VideoDecoder {
     /* From the next field on. */
     void set_layout(const Layout layout) { layout_wanted_ = layout; }
 
+    /* From the next field on, and only while the signal is NTSC. */
+    void set_colour(const bool on) { colour_wanted_ = on; }
+
     const Status& status() const { return status_; }
 
     /* A clock and a budget, both in the clock's units (CPU cycles on the M4).
@@ -163,26 +196,39 @@ class VideoDecoder {
      * two of them; whatever is not started within `budget` of feed() being
      * called waits for the next call, so that no call runs much longer than
      * the average. The wide picture has its own budget: its rows cost more.
+     * Colour is read after the lines, a piece at a time (the burst, then
+     * each cell), and no piece is started later than `budget_colour`: what
+     * is left waits for the next call, or is dropped when its samples are
+     * gone, and those cells keep the colour they had.
      * Without a clock every line is decoded as soon as it is in. */
-    void set_budget(uint32_t (*const clock)(), const uint32_t budget, const uint32_t budget_wide) {
+    void set_budget(uint32_t (*const clock)(), const uint32_t budget, const uint32_t budget_wide, const uint32_t budget_colour) {
         clock_ = clock;
         budget_ = budget;
         budget_wide_ = budget_wide;
+        budget_colour_ = budget_colour;
     }
 
     /* samples: I, Q, I, Q ... signed bytes, `count` of them complex, a
-     * multiple of 4, at most 2048. The rows leave through `sink`:
+     * multiple of 4, at most 2048. For colour they must stay readable, where
+     * they are, until two more calls have returned (the M4's sample buffers
+     * do: four of them are filled in turn). The rows leave through `sink`:
      *   bool begin_field()        is the field that starts now to be drawn?
      *                             (asked for the small picture only)
      *   uint8_t* claim()          kRowBytes bytes on a word boundary for the
      *                             next row, or nullptr: that row is left out
-     *   void commit(uint8_t row, uint8_t layout)
-     *                             the claimed row is written; row 0 is the top
+     *   void commit(uint8_t row, uint8_t kind)
+     *                             the claimed row is written; row 0 is the top.
+     *                             kind: the Layout, plus kRowColour when the
+     *                             kChromaCells bytes after the pixels count
      * True when a field that was drawn from its first line has just ended. */
     template <class Sink>
     bool feed(const void* const samples, const size_t count, Sink& sink) {
         const uint32_t t0 = clock_ ? clock_() : 0;
+        t0_ = t0;
         const size_t values = count / 4;
+        blocks_[2] = blocks_[1];
+        blocks_[1] = blocks_[0];
+        blocks_[0] = {static_cast<const sample_t*>(samples), sample_count_, static_cast<uint32_t>(count)};
         /* Too far behind (no signal, and the budget spent on searching): let
          * lines go, and with them the rest of this field's picture. What is
          * kept, and so what the move below costs, stays small. */
@@ -217,6 +263,8 @@ class VideoDecoder {
                 pos_q8_ -= drop << 8;
             }
         }
+        lum_first_ = (sample_count_ >> 2) - static_cast<uint32_t>(fill_);
+        sample_count_ += static_cast<uint32_t>(count);
         discriminate(static_cast<const sample_t*>(samples), values);
 
         searched_ = false;
@@ -227,6 +275,12 @@ class VideoDecoder {
             if (!first && clock_ && clock_() - t0 > budget) break;
             first = false;
             if (line(sink)) field_done = true;
+        }
+        while (jobs_ && (!clock_ || clock_() - t0 <= budget_colour_)) {
+            if (!chroma_step(job_[0])) {
+                job_[0] = job_[1];
+                jobs_--;
+            }
         }
         return field_done;
     }
@@ -282,7 +336,87 @@ class VideoDecoder {
     uint32_t (*clock_)(){nullptr};
     uint32_t budget_{0};
     uint32_t budget_wide_{0};
+    uint32_t budget_colour_{0};
+    uint32_t t0_{0};   /* the clock when this feed() began */
     bool hold_{false}; /* keep a row whose line has no pulse */
+
+    /* Colour. A step is the turn of the phase from one sample to the next:
+     * 0.05 us. Every sample is looked at, though the colour alone would be
+     * content with every second one: a transmitter that carries sound sends
+     * it on a carrier at 6.5 or 6.0 MHz, two or three times the size of the
+     * burst, and at every second sample 6.5 MHz cannot be told from 3.5.
+     * The sums are also made blind to those two: see store_taps(). Value V
+     * of lum_ ends on sample 4V. */
+    static constexpr size_t kBurstTaps = 28;   /* 5 cycles of the burst's 9 */
+    static constexpr uint32_t kBurstAt = 119;  /* its first sample, from the sync edge */
+    static constexpr size_t kCellTaps = 10;    /* 1.8 cycles, in the middle of a cell */
+    static constexpr uint32_t kCellMiddle = 9; /* first sample of those, within the cell's 28 */
+    static constexpr int32_t kTapScale = 127;
+
+    struct Block {
+        const sample_t* p;
+        uint32_t first; /* number of its first sample, counted from the start */
+        uint32_t count;
+    };
+    Block blocks_[3]{}; /* this call's samples and those of the two before */
+    uint32_t sample_count_{0};
+    uint32_t lum_first_{0}; /* number of the value in lum_[0] */
+
+    uint32_t taps_burst_[kBurstTaps]; /* cos in the low half, sin in the high */
+    uint32_t taps_cell_[kChromaCells * kCellTaps];
+    float gain_u_{0.0f}, gain_v_{0.0f};
+    float burst_per_depth_{0.0f}; /* what a burst of the usual size sums to, for a sync pulse 1 deep */
+    alignas(4) int8_t chroma_[kChromaLines][kChromaBytes];
+
+    float burst_usual_{0.0f}; /* the burst's size, squared: the last field's mean */
+    float burst_sum_{0.0f};   /* this field's */
+    float burst_off_{0.0f};   /* and how far its lines were from the last mean */
+    float strength_{1.0f};    /* 1: full colour; less in noise */
+
+    bool colour_{false};
+    bool colour_wanted_{false};
+    /* The lines whose colour is being read, the older first. */
+    struct Job {
+        uint32_t burst;   /* the burst's first sample */
+        uint32_t first;   /* the first cell's */
+        uint32_t flat[2]; /* a bit for each cell that lies on even grey */
+        int32_t depth;    /* of the sync pulse, when the line was placed */
+        int32_t uc, us, vc, vs;
+        int8_t* cells;
+        int8_t u, v;   /* of the cell before */
+        uint8_t next;  /* cell; kBurstNext: the burst is still to be read */
+        bool backward; /* from the line's end to its start */
+    };
+    static constexpr uint32_t kCellsAtOnce = 4;
+    static constexpr uint8_t kBurstNext = 0xff;
+    Job job_[2]{};
+    uint8_t jobs_{0};
+    uint8_t asked_{0};
+
+    bool chroma_blank_{true};
+    /* Which lines of chroma_ hold this signal's colour. Giving the colour up
+     * clears these and not the store: 8.6 kB set to zero in one go is more
+     * than two buffers' time, and the samples of those are then lost. */
+    alignas(4) uint8_t chroma_live_[kChromaLines]{};
+    uint8_t ntsc_missed_{0}; /* fields in a row not counted as NTSC */
+
+    void chroma_forget() {
+        for (auto& live : chroma_live_) live = 0;
+        chroma_blank_ = true;
+    }
+
+    /* Finding which way up the signal is: see end_field(). */
+    static constexpr uint8_t kLockGood = 80;
+    static constexpr uint8_t kPoorFields = 60;
+    static constexpr uint16_t kUnproven = 300;
+    uint8_t poor_fields_{0};
+    uint16_t poor_sum_{0};
+    uint16_t since_good_{0xFFFF}; /* fields since one with its lines in place */
+    uint8_t other_lock_{0};       /* what the other way gave when it was tried; 0: not known */
+    bool trying_{false};          /* the other way is being tried now */
+    bool measured_{false};        /* burst_usual_ is of this signal */
+    uint16_t chroma_tried_{0};    /* this field */
+    uint16_t chroma_found_{0};
 
     Layout layout_{Layout::Small};
     Layout layout_wanted_{Layout::Small};
@@ -507,11 +641,36 @@ class VideoDecoder {
                             draw_wide<false>(out, at);
                         else
                             draw_wide<true>(out, at);
-                        sink.commit(static_cast<uint8_t>(row_), static_cast<uint8_t>(layout_));
+                        uint8_t kind = static_cast<uint8_t>(layout_);
+                        const uint32_t cells = static_cast<uint32_t>(vline_ - active_first_) >> kChromaShift;
+                        if (colour_ && cells < kChromaLines && chroma_live_[cells]) {
+                            const word_t* from = reinterpret_cast<const word_t*>(chroma_[cells]);
+                            word_t* to = reinterpret_cast<word_t*>(out + kWideWidth);
+                            for (size_t n = kChromaBytes / 4; n; n--) *to++ = *from++;
+                            kind |= kRowColour;
+                        }
+                        sink.commit(static_cast<uint8_t>(row_), kind);
                     }
                 }
                 row_++;
             }
+        }
+
+        /* Colour: one row of cells for every two lines of the picture (or
+         * four), from a line of it that is not being drawn. Of the small
+         * picture those are the fields left out: the first line of each two.
+         * Of the wide one each field draws every second line, and any of the
+         * others will do: there is not the time for all of them, and which
+         * ones get it changes from field to field. */
+        if (colour_ && placed && vline_ >= active_first_) {
+            const uint32_t active = vline_ - active_first_;
+            const uint32_t cells = active >> kChromaShift;
+            bool wanted;
+            if (layout_ == Layout::Small)
+                wanted = !drawing_ && (active & ((1u << kChromaShift) - 1)) == 0;
+            else
+                wanted = ((active & 1) != 0) != odd_;
+            if (wanted && cells < kChromaLines && jobs_ < 2) chroma_ask((pos_q8_ + 128) >> 8, chroma_[cells]);
         }
 
         if (vline_ == 130) {
@@ -548,8 +707,7 @@ class VideoDecoder {
     /* The wide row: 250 values, from five left of the small picture's edge,
      * over 304 pixels; a pixel takes the value nearest to it. Reversed, the
      * row is written from its end, for a screen turned the other way. */
-    static constexpr int32_t kWideLead = 5;
-    static constexpr uint32_t kWideStepQ16 = 53895; /* 250 / 304 */
+    static constexpr int32_t kWideLead = kChromaLead; /* kWideStepQ16: 250 / 304 */
 
     template <bool Reversed>
     void draw_wide(uint8_t* const out, const int32_t p) {
@@ -578,6 +736,312 @@ class VideoDecoder {
                 *o++ = pa | (pb << 8) | (pc << 16) | (pd << 24);
         }
     }
+
+    /* The table: for every step that is read, the subcarrier's cosine and
+     * sine at that step, counted from the line's sync edge. One sample turns
+     * it by 3.579545 MHz / 20 MHz of a turn. */
+    void build_taps() {
+        constexpr float kCos = 0.43158499f, kSin = 0.90207228f;
+        constexpr uint32_t kPitch = 4 * kCellValues; /* samples from cell to cell */
+        float c = 1.0f, s = 0.0f;
+        float wc[kBurstTaps], ws[kBurstTaps];
+        float gain_burst = 0.0f, gain_cells = 0.0f;
+        const uint32_t first_cell = 4 * (59 - kChromaLead) + kCellMiddle; /* NTSC: picture_at_ */
+        const uint32_t end = first_cell + kPitch * (kChromaCells - 1) + kCellTaps;
+        for (uint32_t k = 0; k < end; k++) {
+            if (k >= kBurstAt && k < kBurstAt + kBurstTaps) {
+                wc[k - kBurstAt] = c;
+                ws[k - kBurstAt] = s;
+                if (k == kBurstAt + kBurstTaps - 1) gain_burst = store_taps(taps_burst_, wc, ws, kBurstTaps);
+            }
+            if (k >= first_cell) {
+                const uint32_t in = (k - first_cell) % kPitch;
+                if (in < kCellTaps) {
+                    wc[in] = c;
+                    ws[in] = s;
+                    if (in == kCellTaps - 1) gain_cells += store_taps(&taps_cell_[((k - first_cell) / kPitch) * kCellTaps], wc, ws, kCellTaps);
+                }
+            }
+            const float n = c * kCos - s * kSin;
+            s = s * kCos + c * kSin;
+            c = n;
+        }
+        /* The burst is 20 of the 100 units from black to white, and lies
+         * along -U. A cell's sum, turned back by the burst's and divided by
+         * its size, times this, is U or V in 128ths of that range; times
+         * 2^20, to keep it in whole numbers. */
+        const float scale = 128.0f * 0.2f * 1048576.0f * gain_burst / (gain_cells / static_cast<float>(kChromaCells));
+        gain_u_ = -scale;
+        gain_v_ = scale;
+        /* The burst is half as large as the sync pulse is deep. A step is a
+         * sixth of the time a grey value is taken over, and a wave at the
+         * burst's frequency shows in it 0.533 / 6.75 of its size; a little
+         * more is found on real signals. */
+        burst_per_depth_ = 0.085f * gain_burst;
+    }
+
+    /* Returns what a wave of size 1 at the table's frequency sums to.
+     *   A sum must not see three things: the level the colour rides on (the
+     * grey itself), and the sound carriers at 6.5 and 6.0 MHz. What the taps
+     * have in common with those five shapes (a level, and a cosine and a sine
+     * for each carrier) is taken out of them: least squares, five unknowns. */
+    static float store_taps(uint32_t* const taps, float* const wc, float* const ws, const size_t n) {
+        constexpr size_t kBlind = 5;
+        static constexpr float kTurn[2][2] = {{-0.45399050f, 0.89100652f}, {-0.30901699f, 0.95105652f}}; /* a sample's, at 6.5 and 6.0 MHz */
+        float g[kBlind][kBlind + 2] = {};
+        float b[kBlind];
+        float e[2][2];
+        const auto shapes = [&b, &e](const bool restart) {
+            b[0] = 1.0f;
+            for (size_t f = 0; f < 2; f++) {
+                if (restart) {
+                    e[f][0] = 1.0f;
+                    e[f][1] = 0.0f;
+                }
+                b[1 + 2 * f] = e[f][0];
+                b[2 + 2 * f] = e[f][1];
+                const float turned = e[f][0] * kTurn[f][0] - e[f][1] * kTurn[f][1];
+                e[f][1] = e[f][1] * kTurn[f][0] + e[f][0] * kTurn[f][1];
+                e[f][0] = turned;
+            }
+        };
+        for (size_t k = 0; k < n; k++) {
+            shapes(k == 0);
+            for (size_t i = 0; i < kBlind; i++) {
+                for (size_t j = 0; j < kBlind; j++) g[i][j] += b[i] * b[j];
+                g[i][kBlind] += b[i] * wc[k];
+                g[i][kBlind + 1] += b[i] * ws[k];
+            }
+        }
+        for (size_t i = 0; i < kBlind; i++) {
+            const float d = 1.0f / g[i][i];
+            for (size_t j = 0; j < kBlind + 2; j++) g[i][j] *= d;
+            for (size_t r = 0; r < kBlind; r++) {
+                if (r == i) continue;
+                const float f = g[r][i];
+                for (size_t j = 0; j < kBlind + 2; j++) g[r][j] -= f * g[i][j];
+            }
+        }
+        for (size_t k = 0; k < n; k++) {
+            shapes(k == 0);
+            for (size_t i = 0; i < kBlind; i++) {
+                wc[k] -= g[i][kBlind] * b[i];
+                ws[k] -= g[i][kBlind + 1] * b[i];
+            }
+        }
+        int32_t sc = 0, ss = 0, power = 0;
+        int16_t c[kBurstTaps], s[kBurstTaps];
+        for (size_t k = 0; k < n; k++) {
+            const float fc = wc[k] * kTapScale, fs = ws[k] * kTapScale;
+            c[k] = static_cast<int16_t>(fc < 0 ? fc - 0.5f : fc + 0.5f);
+            s[k] = static_cast<int16_t>(fs < 0 ? fs - 0.5f : fs + 0.5f);
+            sc += c[k];
+            ss += s[k];
+        }
+        c[n / 2] = static_cast<int16_t>(c[n / 2] - sc); /* what the rounding left */
+        s[n / 2] = static_cast<int16_t>(s[n / 2] - ss);
+        for (size_t k = 0; k < n; k++) {
+            power += c[k] * c[k] + s[k] * s[k];
+            taps[k] = (static_cast<uint32_t>(static_cast<uint16_t>(s[k])) << 16) | static_cast<uint16_t>(c[k]);
+        }
+        return static_cast<float>(power) / (2.0f * kTapScale);
+    }
+
+    /* N steps from sample p on against N taps. */
+    template <size_t N>
+    __attribute__((always_inline)) inline void sum_steps(const sample_t* p, const uint32_t* taps, int32_t& c, int32_t& s) const {
+        const uint8_t* const tab = phase_;
+        uint32_t prev = tab[p[0] >> 1];
+        int32_t ac = 0, as = 0;
+#if defined(__arm__) && defined(__ARM_FEATURE_DSP)
+        /* By hand, eight instructions a step and no loop: the compiler does
+         * not use the multiply that takes a tap's upper half as it lies. Two
+         * steps a turn, the second with the two registers the other way
+         * round, so the phase a step ended on is never moved. */
+        static_assert(N % 2 == 0, "two steps a turn");
+        static_assert(sizeof(sample_t) == 2, "a sample is two bytes on");
+        uint32_t next, w;
+        // clang-format off
+#define FPV_STEP(A, B)                    \
+    "ldrh " A ", [%[p], #2]!\n"           \
+    "ldr %[w], [%[taps]], #4\n"           \
+    "lsr " A ", " A ", #1\n"              \
+    "ldrb " A ", [%[tab], " A "]\n"       \
+    "sub " B ", " A ", " B "\n"           \
+    "sxtb " B ", " B "\n"                 \
+    "smlabb %[ac], " B ", %[w], %[ac]\n"  \
+    "smlabt %[as], " B ", %[w], %[as]\n"
+        __asm__ volatile(".rept %c[n]\n"
+                         FPV_STEP("%[next]", "%[prev]")
+                         FPV_STEP("%[prev]", "%[next]")
+                         ".endr\n"
+                         : [p] "+r"(p), [taps] "+r"(taps), [prev] "+r"(prev), [ac] "+r"(ac), [as] "+r"(as), [next] "=&r"(next), [w] "=&r"(w)
+                         : [tab] "r"(tab), [n] "i"(N / 2)
+                         : "cc", "memory");
+#undef FPV_STEP
+        // clang-format on
+#else
+        for (size_t k = 0; k < N; k++) {
+            const uint32_t phase = tab[p[k + 1] >> 1];
+            const int32_t step = static_cast<int8_t>(phase - prev);
+            prev = phase;
+            const int32_t w = static_cast<int32_t>(taps[k]);
+            ac += static_cast<int16_t>(step) * static_cast<int16_t>(w);
+            as += static_cast<int16_t>(step) * (w >> 16);
+        }
+#endif
+        c = ac;
+        s = as;
+    }
+
+    /* N steps from sample number `first` on, wherever the samples are now.
+     * False when they are gone, or not all in yet. */
+    template <size_t N>
+    bool steps(const uint32_t first, const uint32_t* const taps, int32_t& c, int32_t& s) const {
+        for (size_t b = 0; b < 3; b++) {
+            const Block& block = blocks_[b];
+            const uint32_t at = first - block.first;
+            if (at >= block.count) continue;
+            if (at + N < block.count) {
+                sum_steps<N>(block.p + at, taps, c, s);
+                return true;
+            }
+            if (b == 0) return false;
+            /* Across two buffers: put the samples side by side first. */
+            sample_t both[N + 1];
+            for (size_t k = 0; k <= N; k++) {
+                const uint32_t i = at + static_cast<uint32_t>(k);
+                both[k] = i < block.count ? block.p[i] : blocks_[b - 1].p[i - block.count];
+            }
+            sum_steps<N>(both, taps, c, s);
+            return true;
+        }
+        return false;
+    }
+
+    /* Asks for the colour of the line whose sync edge is at lum_[at], into
+     * `cells`. Only what needs the grey values is done here, while they are
+     * in reach: colour needs its place in the line free of fine detail. An
+     * edge or lettering inside a cell has 3.58 MHz of its own, and would show
+     * as colour that is not there; such a cell takes the colour of the one
+     * before it. Three of the cell's seven values are asked. */
+    void chroma_ask(const int32_t at, int8_t* const cells) {
+        Job& job = job_[jobs_++];
+        const uint32_t edge = 4 * (lum_first_ + static_cast<uint32_t>(at)); /* in samples */
+        job.burst = edge + kBurstAt;
+        job.first = edge + 4 * (picture_at_ - kChromaLead) + kCellMiddle;
+        job.cells = cells;
+        job.next = kBurstNext;
+        /* A line that is not finished has its first cells renewed and not
+         * its last: every other one starts from the end. */
+        job.backward = (asked_++ & 1) != 0;
+        job.u = 0;
+        job.v = 0;
+        const int32_t depth = porch_ / kPorchLen - tip_ / kSyncLen;
+        job.depth = depth > 1 ? depth : 1; /* and 40 of the 100 units from black to white */
+        const int16_t* grey = &lum_[at + picture_at_ - kChromaLead];
+        for (size_t half = 0; half < 2; half++) {
+            uint32_t flat = 0;
+            for (size_t k = 0; k < kChromaCells / 2; k++) {
+                const int32_t a = grey[0] - grey[3], b = grey[3] - grey[6];
+                grey += kCellValues;
+                if ((a < 0 ? -a : a) + (b < 0 ? -b : b) < depth) flat |= 1u << k;
+            }
+            job.flat[half] = flat;
+        }
+    }
+
+    /* The next piece of a line's colour: its burst, or four cells. False when
+     * the line is done with: finished, without a burst to speak of, or its
+     * samples gone.
+     *   The burst and each cell are summed against the table. The burst's
+     * sum is where the table's phase lies on this line; a cell's sum, turned
+     * back by it, has -U and V as its two parts. Dividing by the burst's size
+     * makes full colour the same whatever the signal's deviation. Nothing
+     * here depends on which way up the signal is read: a signal turned over
+     * turns the burst over with it. */
+    bool chroma_step(Job& job) {
+        if (job.next == kBurstNext) {
+            int32_t bc, bs;
+            if (!steps<kBurstTaps>(job.burst, taps_burst_, bc, bs)) return false;
+            chroma_tried_++;
+
+            /* A burst of the usual size is 40 units peak to peak where the
+             * sync pulse is 40 deep. Less than a third: none, or lost in
+             * noise. */
+            const float size2 = static_cast<float>(bc) * static_cast<float>(bc) + static_cast<float>(bs) * static_cast<float>(bs);
+            const float usual = burst_per_depth_ * static_cast<float>(job.depth);
+            if (size2 < usual * usual * 0.1f || size2 > usual * usual * 9.0f) return false;
+            chroma_found_++;
+
+            /* How steady the burst is from line to line says how much noise
+             * the colour carries: see end_field(). */
+            const float off = size2 - burst_usual_;
+            burst_sum_ += size2;
+            burst_off_ += off < 0 ? -off : off;
+            if (strength_ <= 0.0f) return false;
+
+            const float fu = strength_ * gain_u_ / size2, fv = strength_ * gain_v_ / size2;
+            job.uc = static_cast<int32_t>(fu * static_cast<float>(bc));
+            job.us = static_cast<int32_t>(fu * static_cast<float>(bs));
+            job.vc = static_cast<int32_t>(-fv * static_cast<float>(bs));
+            job.vs = static_cast<int32_t>(fv * static_cast<float>(bc));
+            job.next = 0;
+            /* Cells from before the colour was last given up are not this
+             * signal's: the line starts from none. */
+            const size_t line = static_cast<size_t>(job.cells - chroma_[0]) / kChromaBytes;
+            if (!chroma_live_[line]) {
+                word_t* to = reinterpret_cast<word_t*>(job.cells);
+                for (size_t n = kChromaBytes / 4; n; n--) *to++ = 0;
+                chroma_live_[line] = 1;
+            }
+            chroma_blank_ = false;
+            return true;
+        }
+
+        /* Where the samples of these cells are. All in one buffer: read
+         * where they lie; else cell by cell, which also looks across two. */
+        const uint32_t from = job.next;
+        const uint32_t low = job.backward ? kChromaCells - kCellsAtOnce - from : from;
+        constexpr uint32_t kPitch = 4 * kCellValues; /* samples from cell to cell */
+        const uint32_t first = job.first + kPitch * low;
+        const sample_t* p = nullptr;
+        for (size_t b = 0; b < 3; b++) {
+            const uint32_t at = first - blocks_[b].first;
+            if (at < blocks_[b].count) {
+                if (at + kPitch * (kCellsAtOnce - 1) + kCellTaps < blocks_[b].count) p = blocks_[b].p + at;
+                break;
+            }
+        }
+        for (uint32_t n = 0; n < kCellsAtOnce; n++) {
+            const uint32_t k = job.backward ? kChromaCells - 1 - (from + n) : from + n;
+            const uint32_t* const taps = &taps_cell_[k * kCellTaps];
+            int32_t cc, cs;
+            if (p)
+                sum_steps<kCellTaps>(p + kPitch * (k - low), taps, cc, cs);
+            else if (!steps<kCellTaps>(job.first + kPitch * k, taps, cc, cs))
+                return false;
+            if (job.flat[k >= kChromaCells / 2] & (1u << (k % (kChromaCells / 2)))) {
+                int32_t u = static_cast<int32_t>((static_cast<int64_t>(cc) * job.uc + static_cast<int64_t>(cs) * job.us) >> 20);
+                int32_t v = static_cast<int32_t>((static_cast<int64_t>(cc) * job.vc + static_cast<int64_t>(cs) * job.vs) >> 20);
+                u = u > 127 ? 127 : u < -127 ? -127
+                                             : u;
+                v = v > 127 ? 127 : v < -127 ? -127
+                                             : v;
+                job.u = static_cast<int8_t>(u);
+                job.v = static_cast<int8_t>(v);
+            }
+            /* Half of what was there and half of what is: the noise of one
+             * reading is plain to see, and colour may lag a frame. */
+            int8_t* const cell = &job.cells[2 * k];
+            cell[0] = static_cast<int8_t>((cell[0] + job.u) >> 1);
+            cell[1] = static_cast<int8_t>((cell[1] + job.v) >> 1);
+        }
+        job.next = static_cast<uint8_t>(from + kCellsAtOnce);
+        return job.next < kChromaCells;
+    }
+
+    static_assert(kChromaCells % kCellsAtOnce == 0, "a line's cells go in whole groups");
 
     template <class Sink>
     bool end_field(Sink& sink, const uint16_t lines, const uint16_t carry) {
@@ -616,7 +1080,96 @@ class VideoDecoder {
         } else if (++bad_fields_ >= 24) {
             /* Nothing that looks like a field for 0.4 s: try the other way up. */
             bad_fields_ = 0;
-            if (polarity_ == Polarity::Auto) inverted_ = !inverted_;
+            if (polarity_ == Polarity::Auto) {
+                inverted_ = !inverted_;
+                /* Back from a try that found nothing: that is now known.
+                 * With no try on, the signal has gone, and with it all
+                 * that was known of either way. */
+                other_lock_ = trying_ ? 1 : 0;
+                trying_ = false;
+                poor_fields_ = 0;
+                poor_sum_ = 0;
+            }
+        }
+        /* Fields are also counted in a picture read the wrong way up, out of
+         * its bright parts, with about half of the lines in place. So when
+         * no good field has been seen for five seconds, and a second's worth
+         * of fields has been poor, the other way is tried once and the
+         * better of the two kept. */
+        if (polarity_ == Polarity::Auto) {
+            if (std != Standard::None && lock >= kLockGood) {
+                since_good_ = 0;
+                poor_fields_ = 0;
+                poor_sum_ = 0;
+                other_lock_ = 0;
+                trying_ = false;
+            } else {
+                if (since_good_ < 0xFFFF) since_good_++;
+                if (std != Standard::None) poor_sum_ = static_cast<uint16_t>(poor_sum_ + lock);
+                if (++poor_fields_ >= kPoorFields) {
+                    if (poor_sum_ != 0) {
+                        const uint8_t mean = poor_sum_ >= kPoorFields ? static_cast<uint8_t>(poor_sum_ / kPoorFields) : 1;
+                        if (trying_) {
+                            if (other_lock_ > mean) {
+                                inverted_ = !inverted_;
+                                other_lock_ = mean;
+                            }
+                            trying_ = false;
+                        } else if (other_lock_ == 0 && since_good_ >= kUnproven) {
+                            inverted_ = !inverted_;
+                            other_lock_ = mean;
+                            trying_ = true;
+                        }
+                    }
+                    poor_fields_ = 0;
+                    poor_sum_ = 0;
+                }
+            }
+        }
+
+        /* Colour. A field in which the burst was mostly missing (a camera
+         * without colour, or a signal too weak for it) leaves the picture grey. */
+        if (colour_) {
+            if (chroma_tried_ >= 16) {
+                /* Noise in the colour shows as coloured streaks, which look
+                 * worse than the grey noise they sit on. The burst's size,
+                 * squared, wanders from line to line by about 1.6 times the
+                 * noise's share of it: up to a fifth, full colour; from a
+                 * half on, none. */
+                float strength = 0.0f;
+                if (chroma_found_ * 2u >= chroma_tried_ && burst_sum_ > 0.0f) {
+                    strength = (0.5f - burst_off_ / burst_sum_) * (1.0f / 0.3f);
+                    if (strength > 1.0f) strength = 1.0f;
+                    if (strength < 0.0f) strength = 0.0f;
+                    burst_usual_ = burst_sum_ / static_cast<float>(chroma_found_);
+                }
+                /* The first field only measures. */
+                if (!measured_) strength = strength_;
+                measured_ = chroma_found_ * 2u >= chroma_tried_;
+                strength_ += (strength - strength_) * 0.25f;
+                status_.colour = static_cast<uint8_t>(strength_ * 100.0f);
+                if (strength_ < 0.02f && !chroma_blank_) chroma_forget();
+            }
+        } else {
+            status_.colour = 0;
+        }
+        chroma_tried_ = 0;
+        chroma_found_ = 0;
+        burst_sum_ = 0.0f;
+        burst_off_ = 0.0f;
+        /* One field that is not counted as NTSC is not the end of the signal:
+         * its colour stays for a fifth of a second. */
+        if (std == Standard::NTSC)
+            ntsc_missed_ = 0;
+        else if (ntsc_missed_ < 255)
+            ntsc_missed_++;
+        const bool colour = colour_wanted_ && (std == Standard::NTSC || (colour_ && ntsc_missed_ < 12));
+        if (colour != colour_) {
+            if (!chroma_blank_) chroma_forget();
+            colour_ = colour;
+            jobs_ = 0;
+            measured_ = false;
+            strength_ = 0.0f;
         }
 
         last_lines_ = lines;

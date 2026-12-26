@@ -30,10 +30,20 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+
+/* The fpv:: functions that are not inlined belong in this app's image. */
+#define FPV_CODE __attribute__((section(".text.ui_external_app_fpv_rx_fpv")))
 
 #include "app_settings.hpp"
 #include "baseband_api.hpp"
+#include "fpv_auto.hpp"
+#include "fpv_colour.hpp"
+
+namespace fpv {
+struct RowJob;
+}
 #include "message.hpp"
 #include "radio_state.hpp"
 #include "ui_freq_field.hpp"
@@ -105,11 +115,18 @@ class FpvRxView : public View {
 
     void on_frame(const FpvRxFrameMessage& message);
     void draw_rows(FpvRxRows& rows);
+    void put_row(const uint8_t* row, uint32_t kind, size_t pixels);
+    void set_colour(bool on);
     void open_full();
     void on_channel_changed(int32_t mhz);
     void sync_channel_to_frequency();
     void send_config();
     void update_status(const FpvRxFrameMessage& message);
+    void auto_step(const FpvRxFrameMessage& message);
+    void tune_fine();
+    void ram_code_make();
+    void palette_make();
+    using RowLoop = void (*)(fpv::RowJob*);
 
     /* The scan: every channel in turn, the strongest one kept if it turns
      * out to carry video. It runs on the M4's messages, one step each. */
@@ -139,6 +156,9 @@ class FpvRxView : public View {
 
     uint8_t polarity_{0}; /* 0 auto, 1 as received, 2 turned over */
     uint8_t turned_{0};   /* the full picture: 0 top of the screen to the left, 1 to the right */
+    uint8_t colour_{1};   /* show the signal's colour (NTSC) */
+    uint8_t afc_{1};      /* fine tuning by itself */
+    uint8_t agc_{1};      /* VGA gain by itself */
     uint64_t frequency_{0};
     FullPicture* full_{nullptr}; /* while the full picture is open */
 
@@ -148,10 +168,27 @@ class FpvRxView : public View {
         {
             {"polarity"sv, &polarity_},
             {"turned"sv, &turned_},
+            {"colour"sv, &colour_},
+            {"afc"sv, &afc_},
+            {"agc"sv, &agc_},
             {"frequency"sv, &frequency_},
         }};
 
     std::array<ui::Color, 256> grey_{};
+    /* For colour: the tables (5.6 kB, held only while it is on) and how many
+     * pixels each of a row's cells covers. */
+    std::unique_ptr<fpv::Palette> palette_{};
+    uint8_t runs_small_[fpv::kChromaCells]{};
+    uint8_t runs_wide_[fpv::kChromaCells]{};
+    /* The loops that send a row to the LCD, in this core's own RAM
+     * (fpv_ram_code.hpp). */
+    std::unique_ptr<uint32_t[]> ram_code_{};
+    RowLoop grey_row_{nullptr};
+    RowLoop colour_row_{nullptr};
+    /* The frequency field holds the frequency that was set; with fine tuning
+     * on the radio is tuned tune_.fine_khz() away from it. */
+    fpv::AutoTune tune_{};
+    fpv::AutoGain gain_{};
     uint16_t pictures_{0};
     uint16_t dropped_{0};
     uint8_t peak_{0};
@@ -177,8 +214,16 @@ class FpvRxView : public View {
         {UI_POS_X(21), UI_POS_Y(0) + 4, UI_POS_WIDTH(9), 8}};
 
     Text text_status{
-        {UI_POS_X(0), UI_POS_Y(1), UI_POS_WIDTH(24), 16},
+        {UI_POS_X(0), UI_POS_Y(1), UI_POS_WIDTH(20), 16},
         "No picture yet"};
+
+    OptionsField field_colour{
+        {UI_POS_X(21), UI_POS_Y(1)},
+        3,
+        {
+            {"Col", 1},
+            {"B/W", 0},
+        }};
 
     OptionsField field_polarity{
         {UI_POS_X(25), UI_POS_Y(1)},
@@ -203,6 +248,33 @@ class FpvRxView : public View {
     Button button_full{
         {UI_POS_X(0), UI_POS_Y(2) + 4 + 180 + 2 + 24 + 6, UI_POS_WIDTH(30), 28},
         "Full screen (turn sideways)"};
+
+    static constexpr int kAutoY = UI_POS_Y(2) + 4 + 180 + 2 + 24 + 6 + 28 + 4;
+
+    Labels labels_auto{
+        {{UI_POS_X(0), kAutoY}, "AFC", Theme::getInstance()->fg_light->foreground},
+        {{UI_POS_X(9), kAutoY}, "AGC", Theme::getInstance()->fg_light->foreground},
+    };
+
+    OptionsField field_afc{
+        {UI_POS_X(4), kAutoY},
+        3,
+        {
+            {"On", 1},
+            {"Off", 0},
+        }};
+
+    OptionsField field_agc{
+        {UI_POS_X(13), kAutoY},
+        3,
+        {
+            {"On", 1},
+            {"Off", 0},
+        }};
+
+    Text text_fine{
+        {UI_POS_X(18), kAutoY, UI_POS_WIDTH(12), 16},
+        ""};
 
     MessageHandlerRegistration message_handler_frame{
         Message::ID::FpvRx,
