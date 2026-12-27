@@ -311,6 +311,10 @@ include_directories(. ${INCDIR})
 set(BASEBAND_IMAGES)
 set(BASEBAND_EXTERNAL_IMAGES)
 
+# PNFM (nfm_audio) is stored uncompressed and acts as the shared LZ4 dictionary
+# for all other internal M4 baseband images (must match core_control.cpp::m4_init).
+set(LZ4_DICTIONARY_TAG PNFM)
+
 # An optional third argument supplies a replacement list of shared objects.
 macro(DeclareTargets chunk_tag name)
 	project("baseband_${name}")
@@ -336,14 +340,24 @@ macro(DeclareTargets chunk_tag name)
 
 	if(add_to_firmware)
 
-		add_custom_command(
-			OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
-			COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
-			COMMAND ${LZ4} ${LZ4_FLAGS} ${chunk_tag}.bin ${PROJECT_NAME}.lz4
-			COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
-			DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
-			VERBATIM
-		)
+		if("${chunk_tag}" STREQUAL "${LZ4_DICTIONARY_TAG}")
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${MAKE_IMAGE_CHUNK} --raw ${chunk_tag}.bin ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		else()
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${LZ4} ${LZ4_FLAGS} -D ${LZ4_DICTIONARY_TAG}.bin ${chunk_tag}.bin ${PROJECT_NAME}.lz4
+				COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${LZ4_DICTIONARY_TAG}.bin ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		endif()
 
 		set(BASEBAND_IMAGES ${BASEBAND_IMAGES} ${PROJECT_NAME}.img)
 
@@ -413,13 +427,6 @@ set(MODE_CPPSRC
 	proc_sonde.cpp
 )
 DeclareTargets(PSON sonde)
-
-### FSK RX
-
-set(MODE_CPPSRC
-	proc_fsk_rx.cpp
-)
-DeclareTargets(PFSR fskrx)
 
 ### FSK TX
 
@@ -588,6 +595,13 @@ if(FLASH_TIER GREATER_EQUAL 2)
 	set(add_to_firmware FALSE)
 endif()
 
+
+### FSK RX
+
+set(MODE_CPPSRC
+	proc_fsk_rx.cpp
+)
+DeclareTargets(PFSR fskrx)
 
 ### VOR TX
 

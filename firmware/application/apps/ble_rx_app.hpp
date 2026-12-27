@@ -98,7 +98,6 @@ struct BleRecentEntry {
     BlePacketData packetData;
 
     std::string timestamp;
-    std::string dataString;
     std::string nameString;
     std::string informationString;
     bool include_name;
@@ -119,7 +118,6 @@ struct BleRecentEntry {
           dbValue{},
           packetData{},
           timestamp{},
-          dataString{},
           nameString{},
           informationString{},
           include_name{},
@@ -134,6 +132,8 @@ struct BleRecentEntry {
     Key key() const {
         return uniqueKey;
     }
+
+    std::string data_string() const;
 };
 
 using BleRecentEntries = RecentEntries<BleRecentEntry>;

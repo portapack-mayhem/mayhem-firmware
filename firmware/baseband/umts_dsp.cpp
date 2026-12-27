@@ -432,16 +432,23 @@ int32_t fast_atan2_deg16(int32_t y, int32_t x) {
     if (x == 0 && y == 0) {
         return 0;
     }
-    const int32_t ay = iabs32(y);
+    uint32_t ax = (x < 0) ? (0u - static_cast<uint32_t>(x)) : static_cast<uint32_t>(x);
+    uint32_t ay = (y < 0) ? (0u - static_cast<uint32_t>(y)) : static_cast<uint32_t>(y);
+    while (ax >= (1u << 19) || ay >= (1u << 19) || (ax + ay) >= (1u << 19)) {
+        ax >>= 1;
+        ay >>= 1;
+    }
+    const int32_t sx = (x < 0) ? -static_cast<int32_t>(ax) : static_cast<int32_t>(ax);
+    const int32_t sy = static_cast<int32_t>(ay);
     int32_t angle = 0;
     if (x >= 0) {
-        const int32_t num = (x - ay) << 12;
-        const int32_t den = x + ay;
+        const int32_t num = (sx - sy) * 4096;
+        const int32_t den = sx + sy;
         const int32_t r = (den != 0) ? (num / den) : 0;
         angle = 8192 - ((8192 * r) >> 12);
     } else {
-        const int32_t num = (x + ay) << 12;
-        const int32_t den = ay - x;
+        const int32_t num = (sx + sy) * 4096;
+        const int32_t den = sy - sx;
         const int32_t r = (den != 0) ? (num / den) : 0;
         angle = 24576 - ((8192 * r) >> 12);
     }

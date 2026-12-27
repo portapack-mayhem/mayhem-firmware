@@ -40,6 +40,13 @@
 
 namespace ui::external_app::aprs_rx {
 
+struct aprs_pos {
+    float latitude;
+    float longitude;
+    uint8_t symbol_code;
+    uint8_t sym_table_id;
+};
+
 class APRSLogger {
    public:
     Optional<File::Error> append(const std::filesystem::path& filename) {
@@ -65,7 +72,7 @@ struct APRSRecentEntry {
     std::string time_string{""};
     std::string info_string{""};
 
-    aprs::aprs_pos pos{0, 0, 0, 0};
+    aprs_pos pos{0, 0, 0, 0};
     bool has_position = false;
     APRSRecentEntry(uint64_t src) {
         source = src;
@@ -91,7 +98,7 @@ struct APRSRecentEntry {
         time_string = new_time_string;
     }
 
-    void set_pos(aprs::aprs_pos pos_in) {
+    void set_pos(aprs_pos pos_in) {
         pos = pos_in;
     }
 

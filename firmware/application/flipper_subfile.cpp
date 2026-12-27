@@ -24,6 +24,7 @@
 #include "convert.hpp"
 #include "file_reader.hpp"
 #include "string_format.hpp"
+#include <cstdlib>
 #include <string_view>
 
 namespace fs = std::filesystem;
@@ -137,11 +138,25 @@ Optional<flippersub_metadata> read_flippersub_file(const fs::path& path) {
     return metadata;
 }
 
+namespace {
+bool read_char(File& f, char& ch) {
+    auto res = f.read(&ch, 1);
+    return res.is_ok() && res.value() == 1;
+}
+
+void skip_to_eol(File& f) {
+    char ch = 0;
+    while (read_char(f, ch)) {
+        if (ch == '\n') break;
+    }
+}
+}  // namespace
+
 bool seek_flipper_raw_first_data(File& f) {
     f.seek(0);
     std::string chs = "";
-    char ch;
-    while (f.read(&ch, 1)) {
+    char ch = 0;
+    while (read_char(f, ch)) {
         if (ch == '\r') continue;
         if (ch == '\n') {
             chs = "";
@@ -158,8 +173,8 @@ bool seek_flipper_raw_first_data(File& f) {
 bool seek_flipper_binraw_first_data(File& f, bool seekzero) {
     if (seekzero) f.seek(0);
     std::string chs = "";
-    char ch;
-    while (f.read(&ch, 1)) {
+    char ch = 0;
+    while (read_char(f, ch)) {
         if (ch == '\r') continue;
         if (ch == '\n') {
             chs = "";
@@ -178,10 +193,10 @@ Optional<int32_t> read_flipper_raw_next_data(File& f) {
     // RAW_Data: 5832 -12188 130 -162
     std::string chs = "";
     char ch = 0;
-    while (f.read(&ch, 1).is_ok()) {
+    while (read_char(f, ch)) {
         if (ch == '\r') continue;  // should not present
         if ((ch == ' ') || ch == '\n') {
-            if (chs == "RAW_Data:") {
+            if (chs.empty() || chs == "RAW_Data:") {
                 chs = "";
                 continue;
             }
@@ -190,28 +205,48 @@ Optional<int32_t> read_flipper_raw_next_data(File& f) {
         if (ch == 0) break;
         chs += ch;
     }
-    if (chs == "") return {};
+    if (chs.empty()) return {};
     return atol(chs.c_str());
 }
 
 Optional<uint8_t> read_flipper_binraw_next_data(File& f) {
-    // Data_RAW: 02 10 84 BUT THERE ARE  Bit_RAW lines to skip!
+    // Data_RAW: 02 10 84 (skip Data_RAW: and any other key: value lines such as Bit_RAW:)
     std::string chs = "";
     char ch = 0;
-    while (f.read(&ch, 1)) {
-        if (ch == '\r') continue;  // should not present
-        if ((ch == ' ') || ch == '\n') {
-            if (chs == "RAW_Data:") {
-                chs = "";
-                continue;
+    while (true) {
+        chs.clear();
+        bool eof = false;
+        while (true) {
+            if (!read_char(f, ch)) {
+                eof = true;
+                break;
             }
-            break;
-        };
-        if (ch == 0) break;
-        chs += ch;
+            if (ch == '\r') continue;
+            if (ch == ' ' || ch == '\t' || ch == '\n') {
+                if (chs.empty()) continue;
+                break;
+            }
+            if (ch == 0) {
+                eof = true;
+                break;
+            }
+            chs += ch;
+        }
+        if (chs.empty()) return {};
+        if (chs == "Data_RAW:") continue;
+        if (chs.find(':') != std::string::npos || chs[0] == '#') {
+            if (!eof && ch != '\n') {
+                skip_to_eol(f);
+            }
+            continue;
+        }
+        char* end = nullptr;
+        unsigned long val = std::strtoul(chs.c_str(), &end, 16);
+        if (end == chs.c_str() || *end != '\0' || val > 0xFFul) {
+            return {};
+        }
+        return static_cast<uint8_t>(val);
     }
-    if (chs == "") return {};
-    return static_cast<uint8_t>(std::stoul(chs, nullptr, 16));
 }
 
 bool get_flipper_binraw_bitvalue(uint8_t byte, uint8_t nthBit) {

@@ -818,6 +818,7 @@ void NavigationView::free_view() {
     // when a view is popped). Calling blur() here resets the focus_manager's
     // focus_widget pointer so focus can be called safely.
     this->blur();
+    EventDispatcher::drop_touch_capture();
     remove_child(view());
 }
 

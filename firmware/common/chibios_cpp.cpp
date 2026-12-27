@@ -22,6 +22,7 @@
 #include "chibios_cpp.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 #include <ch.h>
 
@@ -88,6 +89,42 @@ void operator delete(void* ptr, std::size_t) noexcept {
 void operator delete[](void* ptr, std::size_t) noexcept {
     ::operator delete(ptr);
 }
+
+#if defined(LPC43XX_M0)
+struct _reent;
+
+// Route newlib's C heap (malloc/calloc/realloc/free/strtod/...) onto the
+// ChibiOS heap so libc never calls _sbrk at `end == __heap_base__` and
+// collides with ChibiOS allocations.
+extern "C" {
+
+__attribute__((used)) void* _malloc_r(struct _reent*, size_t size) {
+    return alloc_or_stop(size);
+}
+
+__attribute__((used)) void _free_r(struct _reent*, void* ptr) {
+    if (ptr != nullptr) {
+        chHeapFree(ptr);
+    }
+}
+
+__attribute__((used)) void* _realloc_r(struct _reent*, void* ptr, size_t size) {
+    if (ptr == nullptr) {
+        return alloc_or_stop(size);
+    }
+    if (size == 0) {
+        chHeapFree(ptr);
+        return nullptr;
+    }
+    const size_t old_size = (static_cast<const union heap_header*>(ptr) - 1)->h.size;
+    void* const next = alloc_or_stop(size);
+    memcpy(next, ptr, old_size < size ? old_size : size);
+    chHeapFree(ptr);
+    return next;
+}
+
+} /* extern "C" */
+#endif
 
 extern uint8_t __heap_base__[];
 extern uint8_t __heap_end__[];

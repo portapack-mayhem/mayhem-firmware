@@ -120,6 +120,10 @@ class EventDispatcher {
     ui::Widget* getTopWidget();
     ui::Widget* getFocusedWidget();
 
+    static void drop_touch_capture() {
+        captured_widget = nullptr;
+    }
+
    private:
     static Thread* thread_event_loop;
 
@@ -154,7 +158,7 @@ class EventDispatcher {
 
     static ui::Widget* touch_widget(ui::Widget* const w, ui::TouchEvent event);
 
-    ui::Widget* captured_widget{nullptr};
+    static ui::Widget* captured_widget;
 
     void on_touch_event(ui::TouchEvent event);
     void on_keyboard_event(ui::KeyboardEvent event);

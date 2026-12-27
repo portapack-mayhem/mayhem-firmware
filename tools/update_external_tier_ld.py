@@ -9,6 +9,9 @@ first build tier in which the app is compiled INTO the firmware (internal).
    2  internal in tier 2 only
   -1  disabled: left out of every .ld file and not checked against
       ui_navigation.cpp or external.cmake
+An optional "slim" flag after the tier number (e.g. "0 slim") keeps the app's
+linker rule narrow (namespace-only) so its TU-local .rodata/static sections
+stay in main flash instead of counting against the app's m4_code budget.
 The tier 0 build (<= 1 MB) is always all-external, so tier 0 contains every
 enabled app; tier T contains the apps with value 0 or > T.
 
@@ -37,6 +40,11 @@ from pathlib import Path
 
 EXT_DIR = Path(__file__).resolve().parent.parent / "firmware" / "application" / "external"
 TIERS = (0, 1, 2)
+TIER_FLAGS = {"slim"}
+LOCAL_SECTIONS = (
+    ".rodata .rodata.str* .rodata.C.* .rodata.CSWTCH.* "
+    ".rodata._ZL* .text._ZL* .text._ZN12_GLOBAL__N_1*"
+)
 BASE = 0xADB10000
 STEP = 0x10000
 LEN_K = 32
@@ -74,11 +82,16 @@ MEMORY
 def read_tier(app_dir):
     f = app_dir / "tier.txt"
     if not f.exists():
-        return 0
+        return 0, False
     text = re.sub(r'(#|//).*', '', f.read_text()).strip()
-    if not re.fullmatch(r'-?\d+', text) or int(text) not in (-1, *TIERS):
-        sys.exit(f"{f}: expected a single number in {TIERS} or -1, got {text!r}")
-    return int(text)
+    tokens = text.split()
+    if not tokens or not re.fullmatch(r'-?\d+', tokens[0]) or int(tokens[0]) not in (-1, *TIERS):
+        sys.exit(f"{f}: expected a single number in {TIERS} or -1 (optional flags: {sorted(TIER_FLAGS)}), got {text!r}")
+    flags = set(tokens[1:])
+    unknown = flags - TIER_FLAGS
+    if unknown:
+        sys.exit(f"{f}: unknown flag(s) {sorted(unknown)}; allowed: {sorted(TIER_FLAGS)}")
+    return int(tokens[0]), "slim" in flags
 
 
 def find_section_name(app_dir):
@@ -99,7 +112,8 @@ def scan_apps():
         name = find_section_name(d)
         if name in apps:
             sys.exit(f"duplicate section name {name}: {apps[name]['dir']} and {d.name}")
-        apps[name] = {"dir": d.name, "tier": read_tier(d)}
+        tier, slim = read_tier(d)
+        apps[name] = {"dir": d.name, "tier": tier, "slim": slim}
     return apps
 
 
@@ -112,11 +126,13 @@ def generate(tier, order, apps):
     out.append("}\n\nSECTIONS\n{\n")
     blocks = []
     for n in sel:
-        pat = f"*/external/{apps[n]['dir']}/*(*ui*external_app*{n}*);"
+        app_dir = apps[n]["dir"]
+        pat = f"*/external/{app_dir}/*(*ui*external_app*{n}*);"
+        extra = "" if apps[n]["slim"] else f"\n        */external/{app_dir}/*({LOCAL_SECTIONS});"
         blocks.append(
             f"    .external_app_{n} : ALIGN(4) SUBALIGN(4)\n    {{\n"
             f"        KEEP(*(.external_app.app_{n}.application_information));\n"
-            f"        {pat}\n    }} > ram_external_app_{n}\n")
+            f"        {pat}{extra}\n    }} > ram_external_app_{n}\n")
     out.append("\n".join(blocks))
     out.append("}\n")
     return "".join(out), len(sel)
