@@ -910,7 +910,10 @@ void add_apps(NavigationView& nav, BtnGridView& grid, app_location_t loc) {
             grid.add_item({app.displayName, app.iconColor, app.icon,
                            [&nav, &app]() {
                             i2cdev::I2CDevManager::set_autoscan_interval(0); //if i navigate away from any menu, turn off autoscan
-                            nav.release_top_view();
+                            // App launches replace the current app/menu stack. Keeping
+                            // an older app below the menu leaves it alive while the new
+                            // app starts, which can retain hardware and M4 resources.
+                            nav.home(false);
                             nav.push_view(app.viewFactory->produce(nav)); }},
                           true);
         }
