@@ -233,7 +233,7 @@ class SatelliteTxView : public View {
     uint32_t preset_setting{0};
     uint32_t modulation_setting{3};  // BPSK
     uint32_t rate_setting{9600};     // symbol rate
-    uint32_t bitrate_setting{0};     // = rate x bits per symbol; 0 in files from before it
+    uint32_t bitrate_setting{0};     // the picked bitrate, rate_setting is made from it; 0 in files from before it
     uint32_t shape_setting{(uint32_t)Shape::RRC035};
     uint32_t deviation_setting{2400};
     uint32_t framing_setting{(uint32_t)Framing::CcsdsTm};

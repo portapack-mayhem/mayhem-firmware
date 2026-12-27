@@ -331,6 +331,9 @@ bool SatelliteTxView::matches_preset(uint32_t index) const {
 void SatelliteTxView::bind(OptionsField& field, uint32_t& setting) {
     field.on_change = [this, &setting](size_t, OptionsField::value_t v) {
         if (updating) return;
+        // a new shape keeps the bitrate on the screen, not one that only
+        // another modulation could reach
+        if (&setting == &shape_setting) bitrate_setting = rate_setting * bits();
         setting = v;
         changed();
     };
@@ -359,8 +362,8 @@ void SatelliteTxView::rebuild() {
     };
     OptionsField::options_t list;
 
-    // Bitrate = symbol rate x bits per symbol; the nearest bitrate survives
-    // a modulation change
+    // Bitrate = symbol rate x bits per symbol; the one nearest to the picked
+    // bitrate is used
     // a function of the shape too: RRC and Gauss cap the rate (M4 time)
     const uint32_t bps = bits();
     Shape probe = shape();
@@ -372,8 +375,9 @@ void SatelliteTxView::rebuild() {
             if (ok(r, probe, m.flags)) add(list, to_string_dec_uint(r * bps), r * bps);
     }
     const uint32_t old_rate = rate_setting;
-    bitrate_setting = set_list(options_rate, std::move(list), bitrate_setting, true);
-    rate_setting = bitrate_setting / bps;
+    // bitrate_setting stays as picked: AFSK only has 1200, and the way back
+    // from it has to find the old bitrate
+    rate_setting = set_list(options_rate, std::move(list), bitrate_setting, true) / bps;
     list.clear();
 
     // Shaping. FSK: the first two, AFSK the first one, PM and CW Half-cos
@@ -555,7 +559,7 @@ std::string SatelliteTxView::summary_label() const {
                             airtime_ms(l));
     label += bw >= 10000 ? fmt("%k", bw / 1000) : fmt("%", bw);
     if (repeat() > 1) label += fmt(" x%", repeat());
-    const std::string data = fmt(" data %", bitrate_setting / 2);
+    const std::string data = fmt(" data %", rate_setting * bits() / 2);
     if ((l.flags & flag::conv) && label.size() + data.size() <= 30) label += data;
     return label;
 }
@@ -941,7 +945,7 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         // pi/4-DQPSK and 32APSK, which are gone; those two get preset 1.
         const uint32_t m = modulation_setting;
         modulation_setting = (m == 6 || m == 10) ? modulation_count : m - (m > 6) - (m > 10);
-        bitrate_setting = rate_setting * bits();
+        bitrate_setting = rate_setting ? rate_setting * bits() : 9600;
     }
     // a modulation or framing that was removed for space: the first preset
     if (modulation_setting >= modulation_count || !modulation_table[modulation_setting].name[0] || framing_setting == (uint32_t)Framing::RemovedTc ||
@@ -1014,12 +1018,8 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         changed();
     };
     // One handler shape for all the plain option fields: one copy of the code.
-    options_rate.on_change = [this](size_t, OptionsField::value_t v) {
-        if (updating) return;
-        bitrate_setting = v;
-        rate_setting = v / bits();
-        changed();
-    };
+    // rebuild() works out rate_setting: it needs the old one for the deviation
+    bind(options_rate, bitrate_setting);
     bind(options_framing, framing_setting);
     bind(options_coding, coding_setting);
     bind(options_shape, shape_setting);
