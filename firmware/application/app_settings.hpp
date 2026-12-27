@@ -185,6 +185,9 @@ class SettingsManager {
 
     AppSettings& raw() { return settings_; }
 
+    /* Writes the settings file now, the same way the destructor does. */
+    void save();
+
    private:
     std::string_view app_name_;
     AppSettings settings_;
