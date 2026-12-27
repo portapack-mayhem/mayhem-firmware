@@ -73,6 +73,7 @@ class FpvRxProcessor : public BasebandProcessor {
     uint32_t buffers_{0};
     uint32_t since_{0};
     uint32_t missed_base_{0};
+    uint16_t missed_seen_{0};   /* m4_buffer_missed when execute() last looked */
     uint32_t colour_budget_{0}; /* see kColourBudget */
     bool colour_{false};
 

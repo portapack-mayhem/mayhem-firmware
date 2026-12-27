@@ -53,8 +53,12 @@ class AutoTune {
     static constexpr uint8_t kSettle = 4;      /* sets of figures left out after a step */
     static constexpr uint8_t kLostMost = 30;   /* without a picture after a step: take it back */
 
-    /* A new frequency was set: start from it. */
+    /* A new frequency was set: start from it, and from knowing nothing of
+     * the transmitter there. Which way it has its sync was learnt from the
+     * last one, and the two need not agree. */
     FPV_CODE void reset() {
+        sense_ = 1;
+        known_ = false;
         fine_ = 0;
         pending_ = 0;
         stepped_ = 0;

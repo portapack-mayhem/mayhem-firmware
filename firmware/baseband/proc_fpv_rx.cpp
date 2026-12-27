@@ -120,6 +120,13 @@ void FpvRxProcessor::measure(const buffer_c8_t& buffer) {
 
 void FpvRxProcessor::execute(const buffer_c8_t& buffer) {
     const uint32_t t0 = cycles_now();
+    /* A buffer that was not taken in time is gone: this one does not follow
+     * on the one before it. */
+    const uint16_t missed_now = shared_memory.m4_buffer_missed;
+    if (missed_now != missed_seen_) {
+        missed_seen_ = missed_now;
+        decoder_.gap();
+    }
     const bool picture = decoder_.feed(buffer.p, buffer.count, sink);
     measure(buffer);
     const uint32_t used = cycles_now() - t0;

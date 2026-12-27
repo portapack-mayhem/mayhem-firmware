@@ -208,6 +208,19 @@ class VideoDecoder {
         budget_colour_ = budget_colour;
     }
 
+    /* Samples were lost: those of the next feed() do not follow on those of
+     * the last. The samples kept for colour are let go, since they are no
+     * longer where they are counted to be (and the oldest of them is being
+     * written over), and with them the colour of the lines that are waiting
+     * or were cut in two; those cells keep the colour they had. The lines
+     * themselves find their place again as after any other disturbance. */
+    void gap() {
+        blocks_[0].count = 0;
+        blocks_[1].count = 0;
+        jobs_ = 0;
+        gap_fill_ = static_cast<int32_t>(fill_);
+    }
+
     /* samples: I, Q, I, Q ... signed bytes, `count` of them complex, a
      * multiple of 4, at most 2048. For colour they must stay readable, where
      * they are, until two more calls have returned (the M4's sample buffers
@@ -261,6 +274,7 @@ class VideoDecoder {
                     to += 8;
                 }
                 pos_q8_ -= drop << 8;
+                gap_fill_ = gap_fill_ > drop ? gap_fill_ - drop : 0;
             }
         }
         lum_first_ = (sample_count_ >> 2) - static_cast<uint32_t>(fill_);
@@ -361,6 +375,7 @@ class VideoDecoder {
     Block blocks_[3]{}; /* this call's samples and those of the two before */
     uint32_t sample_count_{0};
     uint32_t lum_first_{0}; /* number of the value in lum_[0] */
+    int32_t gap_fill_{0};   /* values in lum_ below this are from before samples were lost: see gap() */
 
     uint32_t taps_burst_[kBurstTaps]; /* cos in the low half, sin in the high */
     uint32_t taps_cell_[kChromaCells * kCellTaps];
@@ -926,6 +941,9 @@ class VideoDecoder {
      * as colour that is not there; such a cell takes the colour of the one
      * before it. Three of the cell's seven values are asked. */
     void chroma_ask(const int32_t at, int8_t* const cells) {
+        /* A line that began before samples were lost is not where its sync
+         * edge says. */
+        if (at < gap_fill_) return;
         Job& job = job_[jobs_++];
         const uint32_t edge = 4 * (lum_first_ + static_cast<uint32_t>(at)); /* in samples */
         job.burst = edge + kBurstAt;
@@ -1136,16 +1154,23 @@ class VideoDecoder {
                  * squared, wanders from line to line by about 1.6 times the
                  * noise's share of it: up to a fifth, full colour; from a
                  * half on, none. */
+                const bool found = chroma_found_ * 2u >= chroma_tried_;
                 float strength = 0.0f;
-                if (chroma_found_ * 2u >= chroma_tried_ && burst_sum_ > 0.0f) {
+                if (found && burst_sum_ > 0.0f) {
                     strength = (0.5f - burst_off_ / burst_sum_) * (1.0f / 0.3f);
                     if (strength > 1.0f) strength = 1.0f;
                     if (strength < 0.0f) strength = 0.0f;
                     burst_usual_ = burst_sum_ / static_cast<float>(chroma_found_);
                 }
-                /* The first field only measures. */
-                if (!measured_) strength = strength_;
-                measured_ = chroma_found_ * 2u >= chroma_tried_;
+                /* The first field with a burst only measures it. A field
+                 * without one counts as no colour, however many follow:
+                 * a camera that goes over to black and white fades to
+                 * grey, and what was learnt of its burst is kept for when
+                 * it comes back. */
+                if (found && !measured_) {
+                    strength = strength_;
+                    measured_ = true;
+                }
                 strength_ += (strength - strength_) * 0.25f;
                 status_.colour = static_cast<uint8_t>(strength_ * 100.0f);
                 if (strength_ < 0.02f && !chroma_blank_) chroma_forget();
