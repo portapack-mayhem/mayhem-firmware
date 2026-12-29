@@ -927,23 +927,17 @@ void TetraRxView::sort_entries() {
 }
 
 void TetraRxView::log_cell_csv(const TetraCellEntry& entry) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"TETRA_SCAN.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,band,freq_mhz,ul_mhz,mcc,mnc,bcc,la,enc,pdu,db\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }

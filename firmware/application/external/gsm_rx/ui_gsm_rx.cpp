@@ -1136,23 +1136,17 @@ void GsmRxView::sort_entries() {
 }
 
 void GsmRxView::log_cell_csv(const GsmCellEntry& entry) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"GSM_SCAN.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,band,arfcn,freq_mhz,mcc,mnc,lac,cid,bsic,rssi_dbm\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }

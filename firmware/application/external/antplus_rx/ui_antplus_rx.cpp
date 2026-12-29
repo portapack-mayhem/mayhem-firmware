@@ -840,23 +840,17 @@ void AntPlusRxView::sort_entries() {
 }
 
 void AntPlusRxView::log_sensor_csv(const AntSensorEntry& e) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"ANTPLUS.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,freq_mhz,ch,dev_id,dev_type,type_name,trans_type,page,value,db,raw_hex\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }
