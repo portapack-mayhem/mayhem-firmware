@@ -694,7 +694,9 @@ std::string BLERxView::build_line_str(BleRecentEntry entry) {
     std::string channelStr = to_string_dec_int(entry.channelNumber) + ",";
 
     std::string lineStr = timestameStr + macAddressStr + nameStr + pduStr + dataStr + hitsStr + dbStr + channelStr;
-    lineStr += pad_string_with_spaces(maxLineLength - lineStr.length());
+    if (lineStr.length() < maxLineLength) {
+        lineStr.resize(maxLineLength, ' ');
+    }
 
     return lineStr;
 }
@@ -738,7 +740,7 @@ bool BLERxView::saveFile(const std::filesystem::path& path) {
         }
     } else {
         // Check file for macAddressStr before adding.
-        char currentLine[maxLineLength];
+        char currentLine[256];
         uint64_t startPos = headerStr.length();
         uint64_t bytesRead = 0;
         uint64_t bytePos = 0;
@@ -759,9 +761,9 @@ bool BLERxView::saveFile(const std::filesystem::path& path) {
 
         // Look for ones found and rewrite.
         do {
-            memset(currentLine, 0, maxLineLength);
+            memset(currentLine, 0, sizeof(currentLine));
 
-            bytesRead = readUntil(*src, currentLine, currentSize, '\n');
+            bytesRead = readUntil(*src, currentLine, sizeof(currentLine), '\n');
 
             if (!bytesRead) {
                 break;
