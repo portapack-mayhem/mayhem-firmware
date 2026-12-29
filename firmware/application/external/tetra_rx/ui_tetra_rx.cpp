@@ -506,7 +506,7 @@ void TetraCellDetailView::update_db(int8_t max_db) {
 }
 
 void TetraCellDetailView::update_counters(uint32_t syn, uint32_t valid, uint32_t h_valid, uint32_t dnb, uint8_t errs) {
-    char buf[34];
+    char buf[64];
     char* p = put_str(buf, "Syn:");
     p = put_uint(p, syn);
     p = put_str(p, " V:");
