@@ -67,8 +67,7 @@ void MorseTXProcessor::on_message(const Message* const p) {
             if (message.fm_delta == 0 && modulation == 1) {
                 fm_delta = 90000;
             } else {
-                uint64_t scale = 0xFFFFFFFFULL;  // 32-bit max
-                fm_delta = (uint32_t)((uint64_t)message.fm_delta * (scale / 1536000));
+                fm_delta = (uint32_t)message.fm_delta * (0xFFFFFFFFUL / 1536000UL);
             }
             break;
         }

@@ -947,23 +947,17 @@ void LteRxView::sort_entries() {
 }
 
 void LteRxView::log_cell_csv(const LteCellEntry& entry) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"LTE_SCAN.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,band,earfcn,freq_mhz,pci,duplex,cp,bw_mhz,tx_ant,sfn,rsrp_dbm,rsrq_db,snr_db\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }

@@ -757,13 +757,13 @@ uint32_t Packet::frame() const {
 uint8_t Packet::getFwVerM20() const {
     size_t pos_fw = 0x43;
     int flen = reader_bi_m.read(0, 8);
-    if (flen != 0x45) {
-        int auxLen = flen - 0x45;
-        if (auxLen < 0) {
-            pos_fw = flen - 2;
-        }
+    if (flen < 2) {
+        return 0;
     }
-    return reader_bi_m.read(pos_fw, 8);
+    if (flen < 0x45) {
+        pos_fw = static_cast<size_t>(flen - 2);
+    }
+    return reader_bi_m.read(pos_fw * 8, 8);
 }
 
 float Packet::get_pressure() const {

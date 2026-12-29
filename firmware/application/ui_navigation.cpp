@@ -793,7 +793,10 @@ void NavigationView::home(bool trigger_update) {
         pop(false);
     }
 
-    if (trigger_update) update_view();
+    if (trigger_update)
+        update_view();
+    else
+        release_top_view();
 }
 
 void NavigationView::display_modal(

@@ -359,6 +359,10 @@ void BtnGridView::on_hide() {
     set_arrow_down_enabled(false);
 }
 
+void BtnGridView::on_before_detach() {
+    clear();
+}
+
 bool BtnGridView::on_key(const KeyEvent key) {
     switch (key) {
         case KeyEvent::Up:

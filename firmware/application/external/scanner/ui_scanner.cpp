@@ -237,10 +237,11 @@ void ScannerView::handle_retune(int64_t freq, uint32_t freq_idx) {
         if (entries.size() > 0)
             field_current_index.set_text(to_string_dec_uint(freq_idx + 1, 3));
 
-        if (freq_idx < entries.size() && entries[freq_idx].description.size() > 1)
-            text_current_desc.set(entries[freq_idx].description);  // Show description from file
-        else
-            text_current_desc.set(loaded_filename());  // Show Scan file name (no description in file)
+        const std::string desc = (freq_idx < entries.size() && entries[freq_idx].description.size() > 1)
+                                     ? entries[freq_idx].description
+                                     : loaded_filename();
+        if (desc != text_current_desc.get())
+            text_current_desc.set(desc);
     }
 }
 

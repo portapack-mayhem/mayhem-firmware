@@ -73,10 +73,10 @@ class LGEView : public View {
     void start_tx();
     void stop_tx();
 
-    void generate_lge_frame(const uint8_t command, std::vector<uint8_t>& data) {
+    void generate_lge_frame(const uint8_t command, ByteBuf& data) {
         generate_lge_frame(command, 0xFFFF, 0xFFFF, data);
     }
-    void generate_lge_frame(const uint8_t command, const uint16_t address_a, const uint16_t address_b, std::vector<uint8_t>& data);
+    void generate_lge_frame(const uint8_t command, const uint16_t address_a, const uint16_t address_b, ByteBuf& data);
     void generate_frame_touche();
     void generate_frame_nickname();
     void generate_frame_team();

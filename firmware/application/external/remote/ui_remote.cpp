@@ -520,9 +520,11 @@ void RemoteAppView::stop() {
     replay_thread_.reset();
     transmitter_model.disable();
     ready_signal_ = false;
+    current_btn_ = nullptr;
 }
 
 void RemoteAppView::new_remote() {
+    stop();
     save_remote();
     init_remote();
     refresh_ui();
@@ -535,6 +537,7 @@ void RemoteAppView::open_remote() {
     auto open_view = nav_.push<FileLoadView>(".REM");
     open_view->push_dir(remotes_dir);
     open_view->on_changed = [this](fs::path path) {
+        stop();
         save_remote();
         load_remote(std::move(path));
         refresh_ui();

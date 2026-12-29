@@ -99,6 +99,7 @@ rtc::RTC dst_adjust_returned_time(rtc::RTC& datetime) {
         if (++day > days_per_month(year, month)) {
             day = 1;
             if (++month > 12) {
+                month = 1;
                 year++;
             }
         }
@@ -169,8 +170,8 @@ void set(rtc::RTC& new_datetime) {
         // Subtract 1 hour from requested time before storing in RTC
         if (hour-- == 0) {
             hour = 23;
-            if (day-- == 0) {
-                if (month-- == 0) {
+            if (--day == 0) {
+                if (--month == 0) {
                     month = 12;
                     year--;
                 }

@@ -61,6 +61,7 @@ class LteRxProcessor : public BasebandProcessor {
 
     volatile lte::SyncState sync_state{lte::SyncState::Searching};
     uint64_t locked_pss_sample{0ULL};
+    uint64_t sfn_frame_sample{0ULL};
     uint16_t locked_pci{0u};
     uint8_t locked_nid2{0u};
     bool locked_tdd{false};

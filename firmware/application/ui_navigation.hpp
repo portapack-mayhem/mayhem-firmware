@@ -129,6 +129,11 @@ class NavigationView : public View {
      * The caller is usually a tile's own on_select, which is destroyed by this call:
      * it must not touch its captures afterwards. */
     void release_top_view();
+    void ensure_view() {
+        if (is_valid() && view() == nullptr) {
+            update_view();
+        }
+    }
     void replace(View* v);
     void pop(bool trigger_update = true);
     void home(bool trigger_update);

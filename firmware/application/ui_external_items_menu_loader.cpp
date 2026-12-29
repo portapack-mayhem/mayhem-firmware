@@ -20,23 +20,30 @@ inline std::filesystem::path external_app_path(const std::string& app_name) {
 
 // Copies the baseband bundled after the app code into m4_code; the file position must be at m4_app_offset.
 bool copy_bundled_baseband(File& app, size_t m4_app_offset, uint32_t& checksum) {
-    for (size_t file_read_index = m4_app_offset;;) {
+    const size_t file_size = app.size();
+    if (m4_app_offset >= file_size)
+        return false;
+    if ((file_size - m4_app_offset) > portapack::memory::map::m4_code.size())
+        return false;
+
+    for (size_t file_read_index = m4_app_offset; file_read_index < file_size;) {
         size_t bytes_to_read = std::filesystem::max_file_block_size;
 
         // not aligned
         if ((file_read_index % std::filesystem::max_file_block_size) != 0)
             bytes_to_read = std::filesystem::max_file_block_size - (file_read_index % std::filesystem::max_file_block_size);
 
-        auto target_memory = reinterpret_cast<void*>(portapack::memory::map::m4_code.base() + file_read_index - m4_app_offset);
+        const size_t remaining = file_size - file_read_index;
+        if (bytes_to_read > remaining)
+            bytes_to_read = remaining;
+
+        auto target_memory = reinterpret_cast<void*>(portapack::memory::map::m4_code.base() + (file_read_index - m4_app_offset));
 
         auto readResult = app.read(target_memory, bytes_to_read);
-        if (!readResult)
+        if (!readResult || readResult.value() != bytes_to_read)
             return false;
 
         checksum += simple_checksum((uint32_t)target_memory, readResult.value());
-
-        if (readResult.value() != bytes_to_read)
-            break;
         file_read_index += readResult.value();
     }
     return true;
@@ -182,11 +189,17 @@ bool reload_bundled_baseband() {
                 gridItem.on_select = [&nav, appInfo, i]() {
                     auto dev2 = (i2cdev::I2cDev_PPmod*)i2cdev::I2CDevManager::get_dev_by_model(I2C_DEVMDL::I2CDECMDL_PPMOD);
                     if (dev2) {
+                        const auto binary_size = appInfo->binary_size;
+                        if (binary_size < sizeof(standalone_application_information_t) ||
+                            binary_size > portapack::memory::map::standalone_app.size()) {
+                            nav.display_modal("Error", "Unable to download app.");
+                            return;
+                        }
                         dev2->lockDevice();
                         // auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.end() - appInfo->binary_size);
-                        auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::local_sram_0.base());
+                        auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.base());
                         uint8_t errorcnt = 0;
-                        for (size_t j = 0; j < appInfo->binary_size; j += 128) {
+                        for (size_t j = 0; j < binary_size; j += 128) {
                             errorcnt = 0;
                             do {
                                 auto segment = dev2->downloadStandaloneApp(i, j);
@@ -196,7 +209,8 @@ bool reload_bundled_baseband() {
                                         break;
                                     }
                                 } else {
-                                    std::copy(segment.begin(), segment.end(), app_image + j);
+                                    const size_t copy_len = std::min<size_t>(segment.size(), binary_size - j);
+                                    std::copy(segment.begin(), segment.begin() + copy_len, app_image + j);
                                     break;
                                 }
                             } while (1);  // when ok, break. when errorcnt > 5, break
@@ -207,7 +221,8 @@ bool reload_bundled_baseband() {
                             }
                         }
 
-                        if (!run_module_app(nav, app_image, appInfo->binary_size)) {
+                        nav.release_top_view();
+                        if (!run_module_app(nav, app_image, binary_size)) {
                             nav.display_modal("Error", "Unable to run downloaded app.");
                         }
                         dev2->unlockDevice();
@@ -342,32 +357,53 @@ bool reload_bundled_baseband() {
     if (openError)
         return false;
 
+    const size_t file_size = app.size();
+    if (file_size < sizeof(application_information_t))
+        return false;
+
     application_information_t application_information = {};
 
     auto readResult = app.read(&application_information, sizeof(application_information_t));
-    if (!readResult)
+    if (!readResult || readResult.value() != sizeof(application_information_t))
         return false;
 
-    app.seek(0);
+    const auto mem_loc = reinterpret_cast<uintptr_t>(application_information.memory_location);
+    const auto m4_base = static_cast<uintptr_t>(portapack::memory::map::m4_code.base());
+    const auto m4_end = static_cast<uintptr_t>(portapack::memory::map::m4_code.end());
+    if (mem_loc < m4_base || mem_loc > m4_end)
+        return false;
+
+    const size_t app_part_size = (application_information.m4_app_offset != 0)
+                                     ? application_information.m4_app_offset
+                                     : file_size;
+    if (app_part_size < sizeof(application_information_t) ||
+        app_part_size > file_size ||
+        app_part_size > (m4_end - mem_loc))
+        return false;
+
+    if (application_information.m4_app_offset != 0) {
+        const size_t bundled_size = file_size - application_information.m4_app_offset;
+        if (bundled_size == 0 || bundled_size > portapack::memory::map::m4_code.size())
+            return false;
+    }
+
+    if (!app.seek(0))
+        return false;
 
     if (application_information.m4_app_offset != 0) {
         // copy application image
-        for (size_t file_read_index = 0; file_read_index < application_information.m4_app_offset; file_read_index += std::filesystem::max_file_block_size) {
-            auto bytes_to_read = std::filesystem::max_file_block_size;
-            if (file_read_index + std::filesystem::max_file_block_size > application_information.m4_app_offset)
-                bytes_to_read = application_information.m4_app_offset - file_read_index;
-
-            if (bytes_to_read == 0)
-                break;
+        for (size_t file_read_index = 0; file_read_index < application_information.m4_app_offset;) {
+            size_t bytes_to_read = std::filesystem::max_file_block_size;
+            const size_t remaining = application_information.m4_app_offset - file_read_index;
+            if (bytes_to_read > remaining)
+                bytes_to_read = remaining;
 
             readResult = app.read(&application_information.memory_location[file_read_index], bytes_to_read);
-            if (!readResult)
+            if (!readResult || readResult.value() != bytes_to_read)
                 return false;
 
             checksum += simple_checksum((uint32_t)&application_information.memory_location[file_read_index], readResult.value());
-
-            if (readResult.value() < std::filesystem::max_file_block_size)
-                break;
+            file_read_index += readResult.value();
         }
 
         // copy baseband image
@@ -375,17 +411,18 @@ bool reload_bundled_baseband() {
             return false;
     } else {
         // copy application image
-        for (size_t file_read_index = 0; file_read_index < 80 * std::filesystem::max_file_block_size; file_read_index += std::filesystem::max_file_block_size) {
-            auto bytes_to_read = std::filesystem::max_file_block_size;
+        for (size_t file_read_index = 0; file_read_index < file_size && file_read_index < portapack::memory::map::m4_code.size();) {
+            size_t bytes_to_read = std::filesystem::max_file_block_size;
+            const size_t remaining = file_size - file_read_index;
+            if (bytes_to_read > remaining)
+                bytes_to_read = remaining;
 
             readResult = app.read(&application_information.memory_location[file_read_index], bytes_to_read);
-            if (!readResult)
+            if (!readResult || readResult.value() != bytes_to_read)
                 return false;
 
             checksum += simple_checksum((uint32_t)&application_information.memory_location[file_read_index], readResult.value());
-
-            if (readResult.value() < std::filesystem::max_file_block_size)
-                break;
+            file_read_index += readResult.value();
         }
     }
 
@@ -413,23 +450,25 @@ bool reload_bundled_baseband() {
     if (openError)
         return false;
 
-    auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::local_sram_0.base());
+    const size_t app_size = app.size();
+    if (app_size < sizeof(standalone_application_information_t) ||
+        app_size > portapack::memory::map::standalone_app.size())
+        return false;
+
+    auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.base());
 
     // read file in 512 byte chunks
-    for (size_t file_read_index = 0; file_read_index < app.size(); file_read_index += std::filesystem::max_file_block_size) {
+    for (size_t file_read_index = 0; file_read_index < app_size; file_read_index += std::filesystem::max_file_block_size) {
         auto bytes_to_read = std::filesystem::max_file_block_size;
-        if (file_read_index + std::filesystem::max_file_block_size > app.size())
-            bytes_to_read = app.size() - file_read_index;
+        if (file_read_index + std::filesystem::max_file_block_size > app_size)
+            bytes_to_read = app_size - file_read_index;
 
         auto readResult = app.read(&app_image[file_read_index], bytes_to_read);
-        if (!readResult)
+        if (!readResult || readResult.value() != bytes_to_read)
             return false;
-
-        if (readResult.value() < std::filesystem::max_file_block_size)
-            break;
     }
 
-    for (size_t file_read_index = 0; file_read_index < app.size() / 4; file_read_index++) {
+    for (size_t file_read_index = 0; file_read_index < app_size / 4; file_read_index++) {
         uint32_t* ptr = reinterpret_cast<uint32_t*>(&app_image[file_read_index * 4]);
 
         if (*ptr >= 0xADB10000 && *ptr < (0xADB10000 + 64 * 1024)) {
@@ -443,6 +482,11 @@ bool reload_bundled_baseband() {
 
 // TODO: implement baseband image support
 /* static */ bool ExternalItemsMenuLoader::run_module_app(ui::NavigationView& nav, uint8_t* app_image, size_t app_size) {
+    if (!app_image ||
+        app_size < sizeof(standalone_application_information_t) ||
+        app_size > portapack::memory::map::standalone_app.size())
+        return false;
+
     for (size_t file_read_index = 0; file_read_index < app_size / 4; file_read_index++) {
         uint32_t* ptr = reinterpret_cast<uint32_t*>(&app_image[file_read_index * 4]);
 

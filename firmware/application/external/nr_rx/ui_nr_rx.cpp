@@ -965,23 +965,17 @@ void NrRxView::sort_entries() {
 }
 
 void NrRxView::log_cell_csv(const NrCellEntry& entry) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"NR_SCAN.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,band,gscn,freq_mhz,nrarfcn,pci,scs_khz,ssb_idx,sfn,k_ssb,coreset0,ss0,rsrp_dbm,rsrq_db,sinr_db\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }

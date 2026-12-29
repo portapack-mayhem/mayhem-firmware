@@ -184,39 +184,37 @@ uint16_t greatest_power_of_2_less_or_equal(uint16_t x) {
     return p;
 }
 
-uint16_t smod(int32_t a, uint16_t m) {
-    int32_t r = a % static_cast<int32_t>(m);
+uint16_t smod_1based(int32_t a, uint16_t m) {
+    int32_t r = (a - 1) % static_cast<int32_t>(m);
     if (r < 0) {
         r += static_cast<int32_t>(m);
     }
-    return static_cast<uint16_t>(r);
+    return static_cast<uint16_t>(r + 1);
 }
 
 void decode_range_w_list(const uint16_t* w, size_t w_count, uint16_t orig_range, uint16_t f0, bool has_f0, NeighborList& out) {
     if (has_f0) {
         add_neighbor_unique(out, f0);
     }
+    const uint16_t range_base = static_cast<uint16_t>(orig_range + 1u);
     for (size_t k = 1; k <= w_count; ++k) {
         if (w[k - 1] == 0u) {
             continue;
         }
         size_t idx = k;
+        uint16_t j = greatest_power_of_2_less_or_equal(static_cast<uint16_t>(idx));
         uint16_t n = w[idx - 1];
         while (idx > 1u) {
-            const uint16_t g = greatest_power_of_2_less_or_equal(static_cast<uint16_t>(idx));
-            const uint16_t range = static_cast<uint16_t>(orig_range / g);
-            if (idx & 1u) {
-                const uint16_t parent = static_cast<uint16_t>(idx >> 1);
-                const uint16_t base = w[parent - 1];
-                const int32_t half = static_cast<int32_t>((range - 1u) >> 1);
-                n = static_cast<uint16_t>(smod(static_cast<int32_t>(base) + static_cast<int32_t>(n) - 1 - half, range) + 1u);
-                idx = parent;
+            const uint16_t mod = static_cast<uint16_t>((static_cast<uint32_t>(range_base) << 1) / j - 1u);
+            if ((idx << 1) < (3u * j)) {
+                idx -= (j >> 1);
+                const int32_t offset = static_cast<int32_t>(range_base / j);
+                n = smod_1based(static_cast<int32_t>(n) + static_cast<int32_t>(w[idx - 1]) - offset, mod);
             } else {
-                const uint16_t parent = static_cast<uint16_t>(idx >> 1);
-                const uint16_t base = w[parent - 1];
-                n = static_cast<uint16_t>(smod(static_cast<int32_t>(base) + static_cast<int32_t>(n) - 1, range) + 1u);
-                idx = parent;
+                idx -= j;
+                n = smod_1based(static_cast<int32_t>(n) + static_cast<int32_t>(w[idx - 1]), mod);
             }
+            j >>= 1;
         }
         if (has_f0) {
             add_neighbor_unique(out, static_cast<uint16_t>((f0 + n) & 1023u));
@@ -261,8 +259,8 @@ void parse_ba_list(const uint8_t bytes[16], uint8_t si_type, NeighborList& out) 
     uint16_t w[28]{};
     size_t w_count = 0u;
 
-    if ((b0 & 0x0Cu) == 0x00u) {
-        BitReader br{bytes, 128u, 6u};
+    if ((b0 & 0x08u) == 0x00u) {
+        BitReader br{bytes, 128u, 5u};
         const uint16_t f0_flag = br.read(1u);
         if (f0_flag) {
             add_neighbor_unique(out, 0u);

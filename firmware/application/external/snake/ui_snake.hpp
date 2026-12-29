@@ -98,8 +98,8 @@ class SnakeView : public View {
     NavigationView& nav_;
     Painter painter{};
 
-    std::vector<int> snake_x{};  //[GRID_WIDTH * GRID_HEIGHT];
-    std::vector<int> snake_y{};  //[GRID_WIDTH * GRID_HEIGHT];
+    std::unique_ptr<int16_t[]> snake_x{};  //[GRID_WIDTH * GRID_HEIGHT];
+    std::unique_ptr<int16_t[]> snake_y{};  //[GRID_WIDTH * GRID_HEIGHT];
     int snake_length = 1;
     int snake_dx = 1;
     int snake_dy = 0;

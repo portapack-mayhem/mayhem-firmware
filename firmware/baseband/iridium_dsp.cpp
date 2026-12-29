@@ -147,7 +147,7 @@ int32_t estimate_cfo_lag(const complex16_t* buf, size_t start, size_t len, size_
     }
     const int32_t ang16 = fast_atan2_deg16(cim, cre);
     const int32_t max_hz = static_cast<int32_t>(kDecimFs / (2u * lag));
-    return (ang16 * max_hz) >> 15;
+    return static_cast<int32_t>((static_cast<int64_t>(ang16) * max_hz) >> 15);
 }
 
 bool try_parse_ira_96(const uint8_t* bits96,

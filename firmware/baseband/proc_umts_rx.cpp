@@ -477,6 +477,8 @@ void UmtsRxProcessor::process_cpich(uint16_t gen) {
     low_cpich_frames = 0u;
     bch_report_div = 0u;
 
+    umts::init_frame_code(locked_psc, scratch.bch.frame_code);
+
     const uint64_t now = sample_idx + 2048u;
     const uint32_t diff32 = (now > frame_anchor_sample)
                                 ? static_cast<uint32_t>((now - frame_anchor_sample) & 0xFFFFFFFFULL)
@@ -501,8 +503,7 @@ void UmtsRxProcessor::process_bch_slot(uint16_t gen, uint8_t ping_idx, uint8_t s
         umts::kSamplesPerSlot,
         dc_i_q4,
         dc_q_q4,
-        locked_psc,
-        slot_idx,
+        scratch.bch.frame_code + static_cast<size_t>(slot_idx) * 160u,
         cfo_hz,
         use_sttd,
         (slot_idx == 0u),
