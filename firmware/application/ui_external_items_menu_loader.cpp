@@ -195,9 +195,15 @@ bool reload_bundled_baseband() {
                             nav.display_modal("Error", "Unable to download app.");
                             return;
                         }
+                        const size_t aligned_size = (binary_size + 15U) & ~size_t{15U};
+                        if (aligned_size > portapack::memory::map::standalone_app.size()) {
+                            nav.display_modal("Error", "Unable to download app.");
+                            return;
+                        }
                         dev2->lockDevice();
-                        // auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.end() - appInfo->binary_size);
-                        auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.base());
+                        // Load at the top of standalone_app (below shared_memory on HackRF One)
+                        // so the lower part of local_sram_0 remains free for a standalone M4 baseband's RAM.
+                        auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.end() - aligned_size);
                         uint8_t errorcnt = 0;
                         for (size_t j = 0; j < binary_size; j += 128) {
                             errorcnt = 0;
@@ -442,7 +448,6 @@ bool reload_bundled_baseband() {
     return true;
 }
 
-// TODO: implement baseband image support
 /* static */ bool ExternalItemsMenuLoader::run_standalone_app(ui::NavigationView& nav, std::filesystem::path filePath) {
     File app;
 
@@ -451,11 +456,15 @@ bool reload_bundled_baseband() {
         return false;
 
     const size_t app_size = app.size();
+    const size_t aligned_size = (app_size + 15U) & ~size_t{15U};
     if (app_size < sizeof(standalone_application_information_t) ||
-        app_size > portapack::memory::map::standalone_app.size())
+        aligned_size > portapack::memory::map::standalone_app.size())
         return false;
 
-    auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.base());
+    // Load at the top of standalone_app (below shared_memory on HackRF One)
+    // so the lower part of local_sram_0 remains available as M4 RAM when
+    // the standalone app loads a custom baseband image.
+    auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.end() - aligned_size);
 
     // read file in 512 byte chunks
     for (size_t file_read_index = 0; file_read_index < app_size; file_read_index += std::filesystem::max_file_block_size) {
@@ -476,11 +485,11 @@ bool reload_bundled_baseband() {
         }
     }
 
+    m4_set_bundled_reloader(nullptr);
     nav.push<StandaloneView>(app_image);
     return true;
 }
 
-// TODO: implement baseband image support
 /* static */ bool ExternalItemsMenuLoader::run_module_app(ui::NavigationView& nav, uint8_t* app_image, size_t app_size) {
     if (!app_image ||
         app_size < sizeof(standalone_application_information_t) ||
@@ -495,6 +504,7 @@ bool reload_bundled_baseband() {
         }
     }
 
+    m4_set_bundled_reloader(nullptr);
     nav.push<StandaloneView>(app_image);
     return true;
 }

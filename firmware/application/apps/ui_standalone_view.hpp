@@ -52,8 +52,13 @@ class StandaloneView : public View {
     void on_before_detach() override;
 
     void frame_sync();
+    void baseband_event();
 
     void exit();
+
+    uint8_t* app_image() const {
+        return &_app_image;
+    }
 
    private:
     bool initialized = false;

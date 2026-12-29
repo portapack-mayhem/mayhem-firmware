@@ -58,14 +58,20 @@ using namespace gpio_control;
 
 static int delayed_error = 0;
 
+static void (*volatile standalone_bb_callback)() = nullptr;
+
 extern "C" {
 
 CH_IRQ_HANDLER(M4Core_IRQHandler) {
     CH_IRQ_PROLOGUE();
 
     chSysLockFromIsr();
-    BufferExchange::handle_isr();
-    EventDispatcher::check_fifo_isr();
+    if (standalone_bb_callback) {
+        EventDispatcher::events_flag_isr(EVT_MASK_STANDALONE_BB);
+    } else {
+        BufferExchange::handle_isr();
+        EventDispatcher::check_fifo_isr();
+    }
     chSysUnlockFromIsr();
 
     creg::m4txevent::clear();
@@ -141,6 +147,12 @@ void EventDispatcher::set_chords_suppressed(const bool suppressed) {
         chords_suppressed++;
     else if (chords_suppressed > 0)
         chords_suppressed--;
+}
+
+void EventDispatcher::set_standalone_baseband_callback(void (*callback)()) {
+    chSysLock();
+    standalone_bb_callback = callback;
+    chSysUnlock();
 }
 
 void EventDispatcher::set_display_sleep(const bool sleep) {
@@ -356,6 +368,13 @@ void EventDispatcher::dispatch(const eventmask_t events) {
 
     if (events & EVT_MASK_APPLICATION) {
         handle_application_queue();
+    }
+
+    if (events & EVT_MASK_STANDALONE_BB) {
+        auto cb = standalone_bb_callback;
+        if (cb) {
+            cb();
+        }
     }
 
     if (events & EVT_MASK_LOCAL) {
