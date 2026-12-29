@@ -12,6 +12,7 @@
 #include "ui_navigation.hpp"
 #include "ui_widget.hpp"
 #include "ui_receiver.hpp"
+#include "ui_transmitter.hpp"
 #include "ui_fileman.hpp"
 #include "app_settings.hpp"
 #include "radio_state.hpp"
@@ -193,7 +194,6 @@ class SatelliteTxView : public View {
     void status(const char* text);
     bool load_file(const std::filesystem::path& path);
     void pick_payload();
-    void update_hint();
     std::string payload_label() const;
     std::string summary_label() const;
 
@@ -219,8 +219,8 @@ class SatelliteTxView : public View {
 
     NavigationView& nav_;
 
-    // Saved between runs. The radio model is not (NO_RF below): start_tx()
-    // sets frequency, gain and amp itself. The defaults are those of the
+    // Saved between runs. The radio model is not (NO_RF below): every
+    // start is at gain 0 with the amp off. The defaults are those of the
     // first preset.
     uint32_t preset_setting{0};
     uint32_t modulation_setting{3};  // BPSK
@@ -232,7 +232,6 @@ class SatelliteTxView : public View {
     uint32_t coding_setting{(uint32_t)Coding::Rs};
     uint32_t scrambler_setting{1};  // 0 none, 1 the framing's own, 2 CCSDS, 3 G3RUH
     uint32_t line_setting{(uint32_t)LineCode::NrzL};
-    uint32_t gain_setting{0};    // not saved: every start is at 0
     uint32_t repeat_setting{1};  // 0 = continuous, never saved
     rf::Frequency frequency_setting{default_frequency};
     std::string payload{"hello from HackRF"};
@@ -284,7 +283,6 @@ class SatelliteTxView : public View {
     // what went out with the last TX, for the timeout and the "TX done" line
     uint32_t tx_start_ms{0};
     uint32_t tx_airtime_ms{0};
-    uint8_t tx_gain_db{0};
     bool ready{false};
     bool updating{false};  // rebuilding option lists: ignore their on_change
     Widget* return_focus{nullptr};
@@ -308,30 +306,29 @@ class SatelliteTxView : public View {
     // opens the Data frame screen; shows the worst state in its colour
     Button button_frame{{0 * 8, 80, 30 * 8, 18}, "", false};
 
-    FrequencyField field_frequency{{10 * 8, 100}, {1000000, 6000000000}};
+    OptionsField options_payload{{8 * 8, 100}, 4, {}};
+    NumberField field_repeat{{27 * 8, 100}, 2, {0, 20}, 1, ' ', false};
 
-    OptionsField options_payload{{8 * 8, 120}, 4, {}};
-    NumberField field_repeat{{27 * 8, 120}, 2, {0, 20}, 1, ' ', false};
-
-    Button button_payload{{0 * 8, 140, 30 * 8, 20}, "", false};
-
-    NumberField field_gain{{5 * 8, 162}, 2, {0, 47}, 1, ' ', false};
-    Checkbox check_amp{{12 * 8, 162}, 6, "RF amp", true};
+    Button button_payload{{0 * 8, 120, 30 * 8, 20}, "", false};
 
     // opens the Doppler screen: green on, red off, grey where the
     // modulation has none
-    Button button_doppler{{21 * 8, 162, 8 * 8, 18}, "Doppler", false};
+    Button button_doppler{{0 * 8, 144, 30 * 8, 18}, "", false};
 
     // bits, airtime, occupied bandwidth
-    Text text_summary{{0 * 8, 182, 30 * 8, 16}};
+    Text text_summary{{0 * 8, 168, 30 * 8, 16}};
 
-    Button button_tx{{7 * 8, 202, 16 * 8, 22}, "TX", false};
+    ProgressBar tx_progress{{1 * 8, 190, 28 * 8, 4}};
 
-    ProgressBar tx_progress{{1 * 8, 226, 28 * 8, 4}};
+    Text text_status{{0 * 8, 200, 30 * 8, 16}, "ready"};
 
-    Text text_status{{0 * 8, 232, 30 * 8, 16}, "ready"};
+    Text text_hint{{0 * 8, 220, 30 * 8, 16}, "Satellite modulation lab tool"};
 
-    Text text_hint{{0 * 8, 248, 30 * 8, 16}};
+    // frequency, step, gain, amp and START, as in the other TX apps
+    TransmitterView tx_view{
+        (int16_t)UI_POS_Y_BOTTOM(4),
+        25000,
+        0};
 
     MessageHandlerRegistration message_handler_tx_progress{
         Message::ID::TXProgress,

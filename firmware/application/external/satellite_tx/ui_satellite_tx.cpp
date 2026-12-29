@@ -553,16 +553,10 @@ std::string SatelliteTxView::summary_label() const {
     return label;
 }
 
-void SatelliteTxView::update_hint() {
-    text_hint.set(check_amp.value() ? "RF AMP ON: use attenuator" : "Satellite modulation lab tool");
-}
-
 void SatelliteTxView::refresh(bool keep_status) {
     if (!ready || tx_active) return;
-    update_hint();
 
     const satcore::Link l = link();
-    frequency_setting = field_frequency.value();
     stream_bits = build_stream();
     repeat_from = satcore::repeat_from_bits((Framing)framing_setting, frame_params());
 
@@ -576,6 +570,7 @@ void SatelliteTxView::refresh(bool keep_status) {
     button_frame.set_style(frame_screen ? level_style(level) : theme->fg_dark);
     const bool can = can_doppler();
     button_doppler.set_focusable(can);
+    button_doppler.set_text("Doppler: " + (can ? row_value(Row::Mode) : std::string{"n/a"}));
     // yellow: a mode is set but nothing goes out (LEO without continuous TX,
     // Linear with offset and drift 0)
     button_doppler.set_style(!can ? theme->fg_dark : (l.doppler ? theme->fg_green : (doppler_mode ? theme->fg_yellow : theme->fg_red)));
@@ -618,7 +613,6 @@ void SatelliteTxView::start_tx() {
     const satcore::Link l = link();
     if (satcore::check_link(l) != LinkError::None || stream_bits == 0 || (sends_file() && payload_file.empty())) return;
 
-    const rf::Frequency frequency = field_frequency.value();
     const bool cont = continuous();
     // continuous: timed as the whole 15 minutes
     const uint32_t airtime = cont ? continuous_cap_ms : airtime_ms(l);
@@ -627,10 +621,7 @@ void SatelliteTxView::start_tx() {
         return;
     }
 
-    // Don't trust whatever the last app left in the radio model.
-    transmitter_model.set_target_frequency(frequency);
-    transmitter_model.set_rf_amp(check_amp.value());
-    transmitter_model.set_tx_gain((uint8_t)gain_setting);
+    // frequency, gain and amp are in the model already: tx_view sets them
     transmitter_model.set_sampling_rate(sampling_rate);
     transmitter_model.set_baseband_bandwidth(1750000);
     transmitter_model.enable();
@@ -646,11 +637,9 @@ void SatelliteTxView::start_tx() {
     tx_answered = false;
     tx_start_ms = now;
     tx_airtime_ms = airtime;
-    tx_gain_db = transmitter_model.tx_gain();
-    button_tx.set_text("STOP");
-    // what the radio really got - Mayhem's global settings can still cut the
-    // gain down or keep the amp off
-    text_status.set("TX " + to_string_short_freq(frequency) + fmt(" % dB", transmitter_model.tx_gain()) + (transmitter_model.rf_amp() ? " +amp" : ""));
+    tx_view.set_transmitting(true);
+    // the bar shows the frequency and the gain, also when they change now
+    text_status.set(cont ? std::string{"TX continuous"} : fmt("TX, % ms", airtime));
 
     // Channel bit errors keep off the preamble and the first sync word.
     const uint8_t e = error_setting;
@@ -668,7 +657,7 @@ void SatelliteTxView::stop_tx() {
     transmitter_model.disable();
     baseband::set_satellite_tx_config(SatelliteTxConfigureMessage{0, 0, 0, 0, 0, 0, 0, 0});
     tx_active = false;
-    button_tx.set_text("TX");
+    tx_view.set_transmitting(false);
     frame_count++;
 }
 
@@ -692,7 +681,7 @@ void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool d
     else if (error_setting)
         text_status.set(fmt("TX done, % bits flipped", progress_value));
     else
-        text_status.set(fmt("TX done, % ms, % dB", tx_airtime_ms, tx_gain_db));
+        text_status.set(fmt("TX done, % ms", tx_airtime_ms));
 }
 
 // The baseband's "done" can be lost in a full queue. Never stay keyed up
@@ -778,11 +767,8 @@ void SatelliteTxView::paint(Painter& painter) {
         {15, 40, "Shape"},
         {0, 60, "Frame"},
         {16, 60, "Code"},
-        {0, 100, "Frequency"},
-        {0, 120, "Payload"},
-        {20, 120, "Repeat"},
-        {0, 162, "Gain"},
-        {8, 162, "dB"},
+        {0, 100, "Payload"},
+        {20, 100, "Repeat"},
     };
     const auto* theme = Theme::getInstance();
     for (const Label& l : labels)
@@ -804,18 +790,15 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
                   &options_framing,
                   &options_coding,
                   &button_frame,
-                  &field_frequency,
                   &options_payload,
                   &field_repeat,
                   &button_payload,
-                  &field_gain,
-                  &check_amp,
                   &button_doppler,
                   &text_summary,
-                  &button_tx,
                   &tx_progress,
                   &text_status,
-                  &text_hint});
+                  &text_hint,
+                  &tx_view});
 
     OptionsField::options_t list;
     for (uint8_t i = 0; i < preset_count; i++) add(list, presets[i].name, i);
@@ -858,16 +841,14 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     if (payload_source == 1 && !load_file(payload_file)) payload_source = 0;
     options_payload.set_selected_index(payload_source, false);
 
-    field_frequency.set_allow_digit_mode(true);
-    field_frequency.set_step(25000);
-    field_frequency.set_value(frequency_setting);
+    // tx_view shows what is in the model
+    transmitter_model.set_target_frequency(frequency_setting);
+    transmitter_model.set_tx_gain(0);
+    transmitter_model.set_rf_amp(false);
 
     // continuous is never saved, see the destructor
     if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
     field_repeat.set_value(repeat_setting, false);
-    field_gain.on_change = [this](int32_t v) {
-        gain_setting = v;
-    };
 
     field_repeat.on_change = [this](int32_t v) {
         repeat_setting = v;
@@ -914,15 +895,12 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         deviation_setting = v;
         changed();
     };
-    field_frequency.on_change = [this](rf::Frequency) {
-        refresh();
-    };
-    field_frequency.on_edit = [this]() {
+    tx_view.on_edit_frequency = [this]() {
         if (tx_active) return;
-        return_focus = &field_frequency;  // not the TX button: a second press would transmit
-        auto keypad = nav_.push<FrequencyKeypadView>(field_frequency.value());
-        keypad->on_changed = [this](rf::Frequency f) {
-            field_frequency.set_value(f);
+        return_focus = context().focus_manager().focus_widget();  // the frequency field, not START
+        auto keypad = nav_.push<FrequencyKeypadView>(transmitter_model.target_frequency());
+        keypad->on_changed = [](rf::Frequency f) {
+            transmitter_model.set_target_frequency(f);  // tx_view reads it when it shows again
         };
     };
 
@@ -931,23 +909,18 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         refresh();
     };
 
-    check_amp.on_select = [this](Checkbox&, bool) {
-        update_hint();
-    };
-
     button_payload.on_select = [this](Button&) {
         if (tx_active || !uses_payload()) return;
         pick_payload();
     };
 
-    button_tx.on_select = [this](Button&) {
-        if (tx_active) {
-            stop_tx();
-            refresh(true);
-            status("stopped");
-            return;
-        }
+    tx_view.on_start = [this]() {
         start_tx();
+    };
+    tx_view.on_stop = [this]() {
+        stop_tx();
+        refresh(true);
+        status("stopped");
     };
 
     ready = true;
@@ -966,6 +939,7 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
 // What a settings file may hold. A profile with red settings is not kept:
 // the next start sends a valid frame.
 void SatelliteTxView::clean_for_file() {
+    frequency_setting = transmitter_model.target_frequency();
     if (profile_setting < satcore::profile_count && !(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);
     if (row_level(Row::Sync) == corrupted) sync_setting.clear();  // red, even when typed by hand
     if (!repeat_setting) repeat_setting = 1;                      // continuous: never by surprise
@@ -987,15 +961,14 @@ void SatelliteTxView::save_now() {
 }
 
 SatelliteTxView::~SatelliteTxView() {
-    clean_for_file();  // before settings_ writes the file
-    transmitter_model.disable();
+    clean_for_file();                     // before settings_ writes the file
     transmitter_model.set_rf_amp(false);  // don't leave it on for the next app
-    baseband::shutdown();
+    // tx_view stops the radio and the baseband
 }
 
 void SatelliteTxView::focus() {
     // Back from the keypad or the payload editor: stay where the user was.
-    // Never the TX button by default, so a stray OK does not transmit.
+    // Never the START button by default, so a stray OK does not transmit.
     if (return_focus) {
         // The Data frame screen and the text keyboard edit the settings in
         // place, also when the user leaves with Back.
@@ -1008,8 +981,8 @@ void SatelliteTxView::focus() {
 }
 
 // Mayhem moves the focus to the nearest widget by a distance score, and the
-// full-width buttons beat the narrow fields beside them: Payload, Repeat,
-// Gain and RF amp could not be reached with the arrows. The children are
+// full-width buttons beat the narrow fields beside them: Payload and Repeat
+// could not be reached with the arrows. The children are
 // added in reading order, so walk them instead: left and right to the next
 // field, up and down to the nearest field of the next row.
 bool SatelliteTxView::on_key(const KeyEvent key) {
@@ -1038,8 +1011,9 @@ bool SatelliteTxView::on_key(const KeyEvent key) {
         pick->focus();
         return true;
     }
-    // before the first field Mayhem goes on to the back button
-    return step > 0;
+    // Mayhem goes on: to the back button before the first field, to tx_view
+    // after the last one
+    return false;
 }
 
 // The encoder on the Frame button steps the profile, as on the Data frame screen.
