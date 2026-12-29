@@ -34,6 +34,7 @@
 #include "mathdef.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <inttypes.h>
 #include "portapack.hpp"
@@ -414,11 +415,19 @@ class GeoMapBase : public Widget {
     /* Pan the view by a screen-pixel delta (drag the map following the finger). */
     void pan(int dx, int dy);
 
+    static bool is_valid_lat_lon(float lat, float lon) {
+        return std::isfinite(lat) && std::isfinite(lon) &&
+               lat >= -90.0f && lat <= 90.0f &&
+               lon >= -180.0f && lon <= 180.0f;
+    }
+
     /* The followed item's real position. Normally it sits under the centre marker, but
      * while the user free-pans (manual_panning) the centre marker is replaced by the pan
      * crosshair, so this is drawn at its geo position instead - otherwise the followed
      * station/aircraft/sonde would vanish the moment you pan away from centre. */
     void set_tracked_marker(float lat, float lon, uint16_t angle) {
+        if (!is_valid_lat_lon(lat, lon))
+            return;
         // While free-panning the marker is drawn at its geo position; if it moves or its
         // label changes (e.g. ADS-B sets the callsign via update_tag() first), the map
         // under its old pixels must be repainted or it leaves a trail (paint() only clears

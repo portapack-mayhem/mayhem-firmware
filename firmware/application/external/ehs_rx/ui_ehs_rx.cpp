@@ -822,23 +822,17 @@ void EhsRxView::sort_entries() {
 }
 
 void EhsRxView::log_aircraft_csv(const EhsAircraft& ac) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"EHS_WX.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHdr[] =
             "timestamp,icao,callsign,alt_ft,mcp_ft,qnh_hpa,gs_kt,tas_kt,ias_kt,mach,hdg,trk,roll,vr_fpm,oat_c,wind_dir,wind_kt,src,acas_sl,acas_ara,acas_thr\r\n";
         f.write(kHdr, sizeof(kHdr) - 1u);

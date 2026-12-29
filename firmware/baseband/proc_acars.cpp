@@ -97,8 +97,9 @@ void ACARSProcessor::consume_sample(float in) {
     dc_x1 = in;
     dc_y1 = y;
 
-    // Mix down to baseband with the carrier NCO.
-    nco *= nco_step;
+    // Mix down to baseband with the carrier NCO (avoid libgcc __mulsc3).
+    nco = {nco.real() * nco_step.real() - nco.imag() * nco_step.imag(),
+           nco.real() * nco_step.imag() + nco.imag() * nco_step.real()};
     if (++renorm >= 1024) {
         renorm = 0;
         const float m = std::abs(nco);

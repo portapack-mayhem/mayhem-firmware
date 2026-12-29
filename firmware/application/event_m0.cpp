@@ -551,6 +551,10 @@ ui::Widget* EventDispatcher::getFocusedWidget() {
 void EventDispatcher::handle_lcd_frame_sync(bool screen_on) {
     bool waiting_for_frame = this->waiting_for_frame;
 
+    if (auto* nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view()) {
+        nav->ensure_view();
+    }
+
     DisplayFrameSyncMessage message;  // send framesync msg all the time, bc some apps relay on it
     message_map.send(&message);
     if (screen_on) {  // only draw when screen is on

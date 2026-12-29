@@ -158,6 +158,8 @@ void GeoPos::set_speed(int32_t speed) {
 }
 
 void GeoPos::set_lat(float lat) {
+    if (!std::isfinite(lat) || lat < -90.0f || lat > 90.0f)
+        return;
     bool south = lat < 0;
     float magnitude = south ? -lat : lat;
     field_lat_hemisphere.set_by_value(south ? 1 : 0);
@@ -167,6 +169,8 @@ void GeoPos::set_lat(float lat) {
 }
 
 void GeoPos::set_lon(float lon) {
+    if (!std::isfinite(lon) || lon < -180.0f || lon > 180.0f)
+        return;
     bool west = lon < 0;
     float magnitude = west ? -lon : lon;
     field_lon_hemisphere.set_by_value(west ? 1 : 0);
@@ -553,6 +557,9 @@ ui::Point GeoMapBase::item_rect_pixel(GeoMarker& item) {
 }
 
 ui::Point GeoMapBase::geo_to_pixel(float lat, float lon) {
+    if (!is_valid_lat_lon(lat, lon)) {
+        return {INT16_MIN, INT16_MIN};
+    }
     if (!use_osm) {
         const auto r = screen_rect();
         const auto geomap_rect_half_width = r.width() / 2;
@@ -585,6 +592,14 @@ ui::Point GeoMapBase::geo_to_pixel(float lat, float lon) {
     // osm calculation
     double y = lat_to_pixel_y_tile(lat, map_osm_real_zoom) - viewport_top_left_py;
     double x = lon_to_pixel_x_tile(lon, map_osm_real_zoom) - viewport_top_left_px;
+    if (x > 32767.0)
+        x = 32767.0;
+    else if (x < -32768.0)
+        x = -32768.0;
+    if (y > 32767.0)
+        y = 32767.0;
+    else if (y < -32768.0)
+        y = -32768.0;
     return {(int16_t)x, (int16_t)y};
 }
 
@@ -599,6 +614,8 @@ static double zoom_scale(int zoom) {
 }
 
 int GeoMapBase::lon2tile(double lon, int zoom) {
+    if (lon > 179.9999) lon = 179.9999;
+    if (lon < -180.0) lon = -180.0;
     return (int)floor((lon + 180.0) / 360.0 * zoom_scale(zoom));
 }
 
@@ -609,6 +626,8 @@ int GeoMapBase::lon2tile(double lon, int zoom) {
  * @return The Y-coordinate of the tile.
  */
 int GeoMapBase::lat2tile(double lat, int zoom) {
+    if (lat > 85.05) lat = 85.05;
+    if (lat < -85.05) lat = -85.05;
     // Convert latitude from degrees to radians for trigonometric functions
     double lat_rad = lat * M_PI / 180.0;
     // Perform the Mercator projection calculation
@@ -644,6 +663,10 @@ uint8_t GeoMapBase::find_osm_file_tile() {
 // Converts latitude/longitude to pixel coordinates in binary map file.
 // (Note that when map_zoom==1, one pixel in map file corresponds to 1 pixel on screen)
 GeoPoint GeoMapBase::lat_lon_to_map_pixel(float lat, float lon) {
+    if (lat > 85.05f) lat = 85.05f;
+    if (lat < -85.05f) lat = -85.05f;
+    if (lon > 180.0f) lon = 180.0f;
+    if (lon < -180.0f) lon = -180.0f;
     // Using WGS 84/Pseudo-Mercator projection
     float x = (map_width * (lon + 180) / 360);
 
@@ -687,10 +710,14 @@ double GeoMapBase::tile_pixel_y_to_lat(int y, int zoom) {
 }
 
 double GeoMapBase::lon_to_pixel_x_tile(double lon, int zoom) {
+    if (lon > 180.0) lon = 180.0;
+    if (lon < -180.0) lon = -180.0;
     return ((lon + 180.0) / 360.0) * zoom_scale(zoom) * TILE_SIZE;
 }
 
 double GeoMapBase::lat_to_pixel_y_tile(double lat, int zoom) {
+    if (lat > 85.05) lat = 85.05;
+    if (lat < -85.05) lat = -85.05;
     double lat_rad = lat * M_PI / 180.0;
     double sin_lat = sin(lat_rad);
     return ((1.0 - log((1.0 + sin_lat) / (1.0 - sin_lat)) / (2.0 * M_PI)) / 2.0) * zoom_scale(zoom) * TILE_SIZE;
@@ -926,6 +953,8 @@ bool GeoMapBase::on_touch(const TouchEvent event) {
 }
 
 void GeoMapBase::move(const float lon, const float lat) {
+    if (!is_valid_lat_lon(lat, lon))
+        return;
     const auto r = screen_rect();
     bool is_changed = (lon_ != lon || lat_ != lat);
     lon_ = lon;
@@ -941,7 +970,8 @@ void GeoMapBase::move(const float lon, const float lat) {
         y_pos = mapPoint.y;
 
         // Scale calculation
-        float km_per_deg_lon = cos(lat * pi / 180) * 111.321;  // 111.321 km/deg longitude at equator, and 0 km at poles
+        float clamped_lat = (lat > 85.05f) ? 85.05f : ((lat < -85.05f) ? -85.05f : lat);
+        float km_per_deg_lon = cos(clamped_lat * pi / 180) * 111.321;  // 111.321 km/deg longitude at equator, and 0 km at poles
         pixels_per_km = (map_width / 360.0f) / km_per_deg_lon;
     } else {
         if (is_changed) {
@@ -1083,7 +1113,7 @@ void GeoMapBase::draw_marker(Painter& painter, const ui::Point itemPoint, const 
 }
 
 void GeoMapBase::draw_mypos(Painter& painter) {
-    if ((my_pos.lat < INVALID_LAT_LON) && (my_pos.lon < INVALID_LAT_LON))
+    if (is_valid_lat_lon(my_pos.lat, my_pos.lon))
         draw_marker_item(painter, my_pos, Color::yellow());
 }
 
@@ -1092,6 +1122,8 @@ void GeoMapBase::clear_markers() {
 }
 
 MapMarkerStored GeoMapBase::store_marker(GeoMarker& marker) {
+    if (!is_valid_lat_lon(marker.lat, marker.lon))
+        return MARKER_NOT_STORED;
     const auto r = screen_rect();
     MapMarkerStored ret;
     // Check if it could be on screen
@@ -1123,6 +1155,8 @@ MapMarkerStored GeoMapBase::store_marker(GeoMarker& marker) {
 }
 
 void GeoMapBase::update_my_position(float lat, float lon, int32_t altitude) {
+    if (!is_valid_lat_lon(lat, lon))
+        return;
     bool is_changed = (my_pos.lat != lat) || (my_pos.lon != lon);
     my_pos.lat = lat;
     my_pos.lon = lon;
@@ -1158,6 +1192,8 @@ void GeoMapView::update_my_orientation(uint16_t angle, bool refresh) {
 }
 
 void GeoMapView::update_position(float lat, float lon, uint16_t angle, int32_t altitude, int32_t speed) {
+    if (!GeoMapBase::is_valid_lat_lon(lat, lon))
+        return;
     // Keep the followed item drawable at its real position even while free-panning.
     geomap.set_tracked_marker(lat, lon, angle);
     if (geomap.manual_panning()) {
@@ -1209,13 +1245,16 @@ void GeoMapView::setup() {
     };
 
     geomap.on_move = [this](float move_x, float move_y, bool absolute) {
-        if (absolute) {
-            lon_ = move_x;
-            lat_ = move_y;
-        } else {
-            lon_ += move_x;
-            lat_ += move_y;
-        }
+        if (!std::isfinite(move_x) || !std::isfinite(move_y))
+            return;
+        float next_lon = absolute ? move_x : (lon_ + move_x);
+        float next_lat = absolute ? move_y : (lat_ + move_y);
+        if (next_lon > 180.0f) next_lon = 180.0f;
+        if (next_lon < -180.0f) next_lon = -180.0f;
+        if (next_lat > 90.0f) next_lat = 90.0f;
+        if (next_lat < -90.0f) next_lat = -90.0f;
+        lon_ = next_lon;
+        lat_ = next_lat;
 
         // Stupid hack to avoid an event loop
         geopos.set_report_change(false);
@@ -1248,8 +1287,8 @@ GeoMapView::GeoMapView(
       altitude_(altitude),
       altitude_unit_(altitude_unit),
       speed_unit_(speed_unit),
-      lat_(lat),
-      lon_(lon),
+      lat_(GeoMapBase::is_valid_lat_lon(lat, lon) ? lat : 0.0f),
+      lon_(GeoMapBase::is_valid_lat_lon(lat, lon) ? lon : 0.0f),
       angle_(angle),
       on_close_(on_close) {
     mode_ = DISPLAY;
@@ -1282,8 +1321,8 @@ GeoMapView::GeoMapView(
       altitude_(altitude),
       altitude_unit_(altitude_unit),
       speed_unit_(speed_unit),
-      lat_(lat),
-      lon_(lon) {
+      lat_(GeoMapBase::is_valid_lat_lon(lat, lon) ? lat : 0.0f),
+      lon_(GeoMapBase::is_valid_lat_lon(lat, lon) ? lon : 0.0f) {
     mode_ = PROMPT;
 
     add_child(&geopos);

@@ -126,6 +126,33 @@ __attribute__((used)) void* _realloc_r(struct _reent*, void* ptr, size_t size) {
 } /* extern "C" */
 #endif
 
+#if defined(LPC43XX_M4)
+// Newlib's public log10f/logf/powf wrap the IEEE-754 single-precision routines
+// in software-double errno/matherr checks, pulling __aeabi_d* and _impure_data
+// into M4 images even under -fno-math-errno. Override them here (linked before
+// -lm) so M4 callers automatically use the lean routines; --gc-sections drops
+// any wrapper an image does not call.
+extern "C" {
+
+float __ieee754_log10f(float x);
+float __ieee754_logf(float x);
+float __ieee754_powf(float x, float y);
+
+float log10f(float x) {
+    return __ieee754_log10f(x);
+}
+
+float logf(float x) {
+    return __ieee754_logf(x);
+}
+
+float powf(float x, float y) {
+    return __ieee754_powf(x, y);
+}
+
+} /* extern "C" */
+#endif
+
 extern uint8_t __heap_base__[];
 extern uint8_t __heap_end__[];
 

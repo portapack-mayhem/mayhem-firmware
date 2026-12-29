@@ -489,23 +489,17 @@ void WifiRxView::sort_entries() {
 }
 
 void WifiRxView::log_ap_csv(const WifiApEntry& e) {
-    ensure_directory(logs_dir);
     const auto path = logs_dir / u"WIFI_BEACON.CSV";
-
-    bool write_header = false;
-    {
-        File probe;
-        if (probe.open(path).is_valid()) {
-            write_header = true;
-        }
-    }
 
     File f;
     if (f.append(path).is_valid()) {
-        return;
+        ensure_directory(logs_dir);
+        if (f.append(path).is_valid()) {
+            return;
+        }
     }
 
-    if (write_header) {
+    if (f.size() == 0u) {
         static constexpr char kHeader[] = "timestamp,ch,freq_mhz,bssid,ssid,security,rssi_db,beacon_int\r\n";
         f.write(kHeader, sizeof(kHeader) - 1u);
     }

@@ -139,6 +139,9 @@ void gf2_mat_mul(uint32_t out[18], const uint32_t a[18], const uint32_t b[18]) {
 }
 
 uint32_t lfsr_jump(uint32_t init_st, uint32_t steps, bool is_y) {
+    if (steps == 0u) {
+        return init_st;
+    }
     uint32_t base[18];
     uint32_t res[18];
     for (uint32_t i = 0u; i < 18u; ++i) {
@@ -169,11 +172,204 @@ inline int8_t clamp_s8(int32_t v) {
     return static_cast<int8_t>(v);
 }
 
-inline uint8_t parity9(uint32_t x) {
+constexpr uint8_t parity9(uint32_t x) {
     x ^= x >> 4;
     x ^= x >> 2;
     x ^= x >> 1;
     return static_cast<uint8_t>((x ^ (x >> 8)) & 1u);
+}
+
+// Precomputed branch-metric LUT index (c0<<1)|c1 for Viterbi states s=0..127.
+struct VitCodeTable {
+    uint8_t v[128];
+};
+
+constexpr VitCodeTable make_vit_code_table() {
+    VitCodeTable t{};
+    for (uint32_t s = 0u; s < 128u; ++s) {
+        const uint32_t p0 = s << 1;
+        t.v[s] = static_cast<uint8_t>((parity9(p0 & 0x171u) << 1) | parity9(p0 & 0x1EBu));
+    }
+    return t;
+}
+
+constexpr VitCodeTable kVitCode = make_vit_code_table();
+
+// Packed int16x2 (+1/-1) sign pairs for 2-bit scrambling indices (bit0=chip0, bit1=chip1).
+constexpr uint32_t kSignPair[4] = {
+    0x00010001u,  // (+1, +1)
+    0x0001FFFFu,  // (-1, +1)
+    0xFFFF0001u,  // (+1, -1)
+    0xFFFFFFFFu,  // (-1, -1)
+};
+
+inline __attribute__((always_inline)) uint32_t load_u32_unaligned(const void* p) {
+    uint32_t v;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+inline __attribute__((always_inline)) uint32_t simd_pkhbt16(uint32_t a, uint32_t b) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("pkhbt %0, %1, %2, lsl #16" : "=r"(r) : "r"(a), "r"(b));
+    return r;
+#else
+    return (a & 0xFFFFu) | ((b & 0xFFFFu) << 16);
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_pkhtb16(uint32_t a, uint32_t b) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("pkhtb %0, %1, %2, asr #16" : "=r"(r) : "r"(a), "r"(b));
+    return r;
+#else
+    return (a & 0xFFFF0000u) | (b >> 16);
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_sxtb16_0(uint32_t w) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("sxtb16 %0, %1" : "=r"(r) : "r"(w));
+    return r;
+#else
+    const uint16_t lo = static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>(w & 0xFFu)));
+    const uint16_t hi = static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>((w >> 16) & 0xFFu)));
+    return static_cast<uint32_t>(lo) | (static_cast<uint32_t>(hi) << 16);
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_sxtb16_8(uint32_t w) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("sxtb16 %0, %1, ror #8" : "=r"(r) : "r"(w));
+    return r;
+#else
+    const uint16_t lo = static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>((w >> 8) & 0xFFu)));
+    const uint16_t hi = static_cast<uint16_t>(static_cast<int16_t>(static_cast<int8_t>((w >> 24) & 0xFFu)));
+    return static_cast<uint32_t>(lo) | (static_cast<uint32_t>(hi) << 16);
+#endif
+}
+
+inline __attribute__((always_inline)) int32_t simd_smlad(uint32_t a, uint32_t b, int32_t acc) {
+#if defined(__ARM_FEATURE_SIMD32)
+    int32_t r;
+    asm("smlad %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
+    return r;
+#else
+    const int32_t a0 = static_cast<int16_t>(a & 0xFFFFu);
+    const int32_t a1 = static_cast<int16_t>(a >> 16);
+    const int32_t b0 = static_cast<int16_t>(b & 0xFFFFu);
+    const int32_t b1 = static_cast<int16_t>(b >> 16);
+    return acc + a0 * b0 + a1 * b1;
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_sadd16(uint32_t a, uint32_t b) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("sadd16 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b) : "cc");
+    return r;
+#else
+    const uint16_t lo = static_cast<uint16_t>(static_cast<int16_t>(a & 0xFFFFu) + static_cast<int16_t>(b & 0xFFFFu));
+    const uint16_t hi = static_cast<uint16_t>(static_cast<int16_t>(a >> 16) + static_cast<int16_t>(b >> 16));
+    return static_cast<uint32_t>(lo) | (static_cast<uint32_t>(hi) << 16);
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_ssub16(uint32_t a, uint32_t b) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t r;
+    asm("ssub16 %0, %1, %2" : "=r"(r) : "r"(a), "r"(b) : "cc");
+    return r;
+#else
+    const uint16_t lo = static_cast<uint16_t>(static_cast<int16_t>(a & 0xFFFFu) - static_cast<int16_t>(b & 0xFFFFu));
+    const uint16_t hi = static_cast<uint16_t>(static_cast<int16_t>(a >> 16) - static_cast<int16_t>(b >> 16));
+    return static_cast<uint32_t>(lo) | (static_cast<uint32_t>(hi) << 16);
+#endif
+}
+
+inline __attribute__((always_inline)) void simd_max16_ge(uint32_t m0, uint32_t m1, uint32_t& best, uint32_t& ge) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t diff;
+    asm("ssub16 %2, %3, %4\n\t"
+        "sel    %0, %3, %4\n\t"
+        "mrs    %1, apsr"
+        : "=&r"(best), "=&r"(ge), "=&r"(diff)
+        : "r"(m0), "r"(m1)
+        : "cc");
+#else
+    const int16_t a0 = static_cast<int16_t>(m0 & 0xFFFFu);
+    const int16_t a1 = static_cast<int16_t>(m0 >> 16);
+    const int16_t b0 = static_cast<int16_t>(m1 & 0xFFFFu);
+    const int16_t b1 = static_cast<int16_t>(m1 >> 16);
+    const uint16_t r0 = static_cast<uint16_t>((a0 >= b0) ? a0 : b0);
+    const uint16_t r1 = static_cast<uint16_t>((a1 >= b1) ? a1 : b1);
+    best = static_cast<uint32_t>(r0) | (static_cast<uint32_t>(r1) << 16);
+    ge = ((a0 >= b0) ? (3u << 16) : 0u) | ((a1 >= b1) ? (3u << 18) : 0u);
+#endif
+}
+
+inline __attribute__((always_inline)) uint32_t simd_max16(uint32_t a, uint32_t b) {
+#if defined(__ARM_FEATURE_SIMD32)
+    uint32_t best;
+    uint32_t diff;
+    asm("ssub16 %1, %2, %3\n\t"
+        "sel    %0, %2, %3"
+        : "=&r"(best), "=&r"(diff)
+        : "r"(a), "r"(b)
+        : "cc");
+    return best;
+#else
+    const int16_t a0 = static_cast<int16_t>(a & 0xFFFFu);
+    const int16_t a1 = static_cast<int16_t>(a >> 16);
+    const int16_t b0 = static_cast<int16_t>(b & 0xFFFFu);
+    const int16_t b1 = static_cast<int16_t>(b >> 16);
+    const uint16_t r0 = static_cast<uint16_t>((a0 >= b0) ? a0 : b0);
+    const uint16_t r1 = static_cast<uint16_t>((a1 >= b1) ? a1 : b1);
+    return static_cast<uint32_t>(r0) | (static_cast<uint32_t>(r1) << 16);
+#endif
+}
+
+// Despread 16 chips at stride 2 samples (sp[0], sp[2], ..., sp[30]) using packed
+// scrambling word `code` (bits 0..15 = bi, bits 16..31 = bq). Bit-identical to
+// per-chip ((real<<4)-dc_q4) despreading.
+inline __attribute__((always_inline)) void despread16_simd(const complex8_t* sp,
+                                                           uint32_t code,
+                                                           int16_t dc_i_q4,
+                                                           int16_t dc_q_q4,
+                                                           int32_t& ti,
+                                                           int32_t& tq) {
+    uint32_t bi = code & 0xFFFFu;
+    uint32_t bq = code >> 16;
+    const int32_t si_sum = 16 - 2 * __builtin_popcount(bi);
+    const int32_t sq_sum = 16 - 2 * __builtin_popcount(bq);
+
+    int32_t raw_i = 0;
+    int32_t raw_q = 0;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(sp);
+    for (uint32_t pair = 0u; pair < 8u; ++pair) {
+        const uint32_t w0 = load_u32_unaligned(p);
+        const uint32_t w1 = load_u32_unaligned(p + 4u);
+        p += 8u;
+        const uint32_t lo = simd_pkhbt16(w0, w1);
+        const uint32_t xi = simd_sxtb16_0(lo);
+        const uint32_t xq = simd_sxtb16_8(lo);
+        const uint32_t si = kSignPair[bi & 3u];
+        const uint32_t sq = kSignPair[bq & 3u];
+        const uint32_t neg_sq = kSignPair[(bq & 3u) ^ 3u];
+        raw_i = simd_smlad(xi, si, raw_i);
+        raw_i = simd_smlad(xq, sq, raw_i);
+        raw_q = simd_smlad(xq, si, raw_q);
+        raw_q = simd_smlad(xi, neg_sq, raw_q);
+        bi >>= 2;
+        bq >>= 2;
+    }
+
+    ti = (raw_i << 4) - dc_i_q4 * si_sum - dc_q_q4 * sq_sum;
+    tq = (raw_q << 4) - dc_q_q4 * si_sum + dc_i_q4 * sq_sum;
 }
 
 uint16_t crc16_ccitt_bits(const uint8_t* bits, size_t count) {
@@ -495,6 +691,28 @@ void GoldGen::step_chip(uint8_t& bi, uint8_t& bq) {
     yq = step_y_once(yq);
 }
 
+void init_frame_code(uint16_t psc, uint32_t* code_2400) {
+    GoldGen gold{};
+    gold.init(psc, 0u);
+    uint32_t xi = gold.xi;
+    uint32_t xq = gold.xq;
+    uint32_t yi = gold.yi;
+    uint32_t yq = gold.yq;
+    for (uint32_t w = 0u; w < kSlotsPerFrame * 160u; ++w) {
+        uint32_t bi_mask = 0u;
+        uint32_t bq_mask = 0u;
+        for (uint32_t c = 0u; c < 16u; ++c) {
+            bi_mask |= ((xi ^ yi) & 1u) << c;
+            bq_mask |= ((xq ^ yq) & 1u) << c;
+            xi = step_x_once(xi);
+            xq = step_x_once(xq);
+            yi = step_y_once(yi);
+            yq = step_y_once(yq);
+        }
+        code_2400[w] = bi_mask | (bq_mask << 16);
+    }
+}
+
 void RrcState::reset() {
     for (uint8_t i = 0u; i < 3u; ++i) {
         sib[i].bit_len = 0u;
@@ -526,27 +744,27 @@ void psch_accumulate_2slots(const complex8_t* samples,
         return;
     }
 
+    const int32_t dc_i_bias = static_cast<int32_t>(dc_i_q4) << 2;
+    const int32_t dc_q_bias = static_cast<int32_t>(dc_q_q4) << 2;
+
     for (size_t sl = 0u; sl < n_slots; ++sl) {
         const complex8_t* base = samples + sl * kSamplesPerSlot;
         for (uint32_t phase = 0u; phase < 2u; ++phase) {
             constexpr uint32_t kInnerLen = kChipsPerSlot + kHeaderChips;
             for (uint32_t c = 0u; c < kInnerLen; ++c) {
-                int32_t si = 0;
-                int32_t sq = 0;
                 const complex8_t* p = base + phase + (c << 1);
-                for (uint32_t m = 0u; m < 16u; ++m) {
-                    const int32_t ri = (static_cast<int32_t>(p[m << 1].real()) << 4) - dc_i_q4;
-                    const int32_t rq = (static_cast<int32_t>(p[m << 1].imag()) << 4) - dc_q_q4;
-                    if (kA16[m] > 0) {
-                        si += ri;
-                        sq += rq;
-                    } else {
-                        si -= ri;
-                        sq -= rq;
-                    }
-                }
-                inner_i[c] = static_cast<int16_t>(si >> 5);
-                inner_q[c] = static_cast<int16_t>(sq >> 5);
+                const int32_t raw_i =
+                    static_cast<int32_t>(p[0].real()) + p[2].real() + p[4].real() + p[6].real() +
+                    p[8].real() + p[10].real() - p[12].real() - p[14].real() +
+                    p[16].real() - p[18].real() + p[20].real() - p[22].real() +
+                    p[24].real() - p[26].real() - p[28].real() + p[30].real();
+                const int32_t raw_q =
+                    static_cast<int32_t>(p[0].imag()) + p[2].imag() + p[4].imag() + p[6].imag() +
+                    p[8].imag() + p[10].imag() - p[12].imag() - p[14].imag() +
+                    p[16].imag() - p[18].imag() + p[20].imag() - p[22].imag() +
+                    p[24].imag() - p[26].imag() - p[28].imag() + p[30].imag();
+                inner_i[c] = static_cast<int16_t>(((raw_i << 4) - dc_i_bias) >> 5);
+                inner_q[c] = static_cast<int16_t>(((raw_q << 4) - dc_q_bias) >> 5);
             }
 
             for (uint32_t c = 0u; c < kChipsPerSlot; ++c) {
@@ -920,18 +1138,20 @@ CpichResult detect_cpich_psc(const complex8_t* two_slots,
                 int32_t acc_i = 0;
                 int32_t acc_q = 0;
                 for (uint8_t sb = 0u; sb < 16u; ++sb) {
-                    int32_t ti = 0;
-                    int32_t tq = 0;
+                    uint32_t bi_mask = 0u;
+                    uint32_t bq_mask = 0u;
                     for (uint8_t c = 0u; c < 16u; ++c) {
                         uint8_t gbi = 0u;
                         uint8_t gbq = 0u;
                         gold.step_chip(gbi, gbq);
-                        const uint32_t idx = ((static_cast<uint32_t>(sb) << 4) + c) << 1;
-                        const int32_t ri = (static_cast<int32_t>(sp[idx].real()) << 4) - dc_i_q4;
-                        const int32_t rq = (static_cast<int32_t>(sp[idx].imag()) << 4) - dc_q_q4;
-                        ti += (gbi ? -ri : ri) + (gbq ? -rq : rq);
-                        tq += (gbi ? -rq : rq) - (gbq ? -ri : ri);
+                        bi_mask |= static_cast<uint32_t>(gbi) << c;
+                        bq_mask |= static_cast<uint32_t>(gbq) << c;
                     }
+                    int32_t ti = 0;
+                    int32_t tq = 0;
+                    despread16_simd(sp + (static_cast<size_t>(sb) << 5),
+                                    bi_mask | (bq_mask << 16),
+                                    dc_i_q4, dc_q_q4, ti, tq);
                     const int32_t cs = cos_q14(phase);
                     const int32_t sn = sin_q14(phase);
                     phase = static_cast<uint16_t>(phase + dphase_per_16);
@@ -1013,25 +1233,21 @@ CpichResult detect_cpich_psc(const complex8_t* two_slots,
     return res;
 }
 
-void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
-                             size_t num_samples,
-                             int16_t dc_i_q4,
-                             int16_t dc_q_q4,
-                             uint16_t psc,
-                             uint8_t slot_idx,
-                             int16_t cfo_hz,
-                             bool use_sttd,
-                             bool check_early_late,
-                             int8_t* out_18_llrs,
-                             int8_t rssi_dbm,
-                             SlotDemodMetrics& metrics) {
+__attribute__((optimize("O3"))) void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
+                                                             size_t num_samples,
+                                                             int16_t dc_i_q4,
+                                                             int16_t dc_q_q4,
+                                                             const uint32_t* slot_code_160,
+                                                             int16_t cfo_hz,
+                                                             bool use_sttd,
+                                                             bool check_early_late,
+                                                             int8_t* out_18_llrs,
+                                                             int8_t rssi_dbm,
+                                                             SlotDemodMetrics& metrics) {
     if (num_samples < kSamplesPerSlot) {
         std::memset(out_18_llrs, 0, 18u);
         return;
     }
-
-    GoldGen gold{};
-    gold.init(psc, static_cast<uint32_t>(slot_idx) * kChipsPerSlot);
 
     const int32_t dphase_per_16 = (static_cast<int32_t>(cfo_hz) * 273) / 1000;
     uint16_t phase = 0u;
@@ -1047,50 +1263,32 @@ void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
     int32_t late_q = 0;
     uint32_t chip_pwr_acc = 0u;
 
+    const uint32_t* code_p = slot_code_160;
     for (uint8_t sym = 0u; sym < 10u; ++sym) {
         int32_t a_i = 0;
         int32_t a_q = 0;
         int32_t b_i = 0;
         int32_t b_q = 0;
         const complex8_t* sp = slot_samples + static_cast<size_t>(sym) * 512u;
+        const bool do_el = check_early_late && (sym < 4u);
 
         for (uint8_t sb = 0u; sb < 16u; ++sb) {
+            const uint32_t code = *code_p++;
+            const complex8_t* sbp = sp + (static_cast<size_t>(sb) << 5);
+
+            // Power samples at c == 0 and c == 8 (matches original (c & 7u) == 0u).
+            {
+                const int32_t r0i = (static_cast<int32_t>(sbp[0].real()) << 4) - dc_i_q4;
+                const int32_t r0q = (static_cast<int32_t>(sbp[0].imag()) << 4) - dc_q_q4;
+                const int32_t r8i = (static_cast<int32_t>(sbp[16].real()) << 4) - dc_i_q4;
+                const int32_t r8q = (static_cast<int32_t>(sbp[16].imag()) << 4) - dc_q_q4;
+                chip_pwr_acc += static_cast<uint32_t>((r0i * r0i + r0q * r0q) >> 8);
+                chip_pwr_acc += static_cast<uint32_t>((r8i * r8i + r8q * r8q) >> 8);
+            }
+
             int32_t ti = 0;
             int32_t tq = 0;
-            int32_t eti = 0;
-            int32_t etq = 0;
-            int32_t lti = 0;
-            int32_t ltq = 0;
-            for (uint8_t c = 0u; c < 16u; ++c) {
-                uint8_t bi = 0u;
-                uint8_t bq = 0u;
-                gold.step_chip(bi, bq);
-
-                const size_t sidx = ((static_cast<size_t>(sb) << 4) + c) << 1;
-                const int32_t ri = (static_cast<int32_t>(sp[sidx].real()) << 4) - dc_i_q4;
-                const int32_t rq = (static_cast<int32_t>(sp[sidx].imag()) << 4) - dc_q_q4;
-                if ((c & 7u) == 0u) {
-                    chip_pwr_acc += static_cast<uint32_t>((ri * ri + rq * rq) >> 8);
-                }
-
-                ti += (bi ? -ri : ri) + (bq ? -rq : rq);
-                tq += (bi ? -rq : rq) - (bq ? -ri : ri);
-
-                if (check_early_late && sym < 4u) {
-                    if (sidx > 0u) {
-                        const int32_t ei = (static_cast<int32_t>(sp[sidx - 1u].real()) << 4) - dc_i_q4;
-                        const int32_t eq = (static_cast<int32_t>(sp[sidx - 1u].imag()) << 4) - dc_q_q4;
-                        eti += (bi ? -ei : ei) + (bq ? -eq : eq);
-                        etq += (bi ? -eq : eq) - (bq ? -ei : ei);
-                    }
-                    if (sidx + 1u < 512u) {
-                        const int32_t li = (static_cast<int32_t>(sp[sidx + 1u].real()) << 4) - dc_i_q4;
-                        const int32_t lq = (static_cast<int32_t>(sp[sidx + 1u].imag()) << 4) - dc_q_q4;
-                        lti += (bi ? -li : li) + (bq ? -lq : lq);
-                        ltq += (bi ? -lq : lq) - (bq ? -li : li);
-                    }
-                }
-            }
+            despread16_simd(sbp, code, dc_i_q4, dc_q_q4, ti, tq);
 
             const int32_t cs = cos_q14(phase);
             const int32_t sn = sin_q14(phase);
@@ -1105,11 +1303,35 @@ void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
                 b_i += rre;
                 b_q += rim;
             }
-            if (check_early_late && sym < 4u) {
-                early_i += (eti * cs + etq * sn) >> 14;
-                early_q += (etq * cs - eti * sn) >> 14;
+
+            if (do_el) {
+                int32_t lti = 0;
+                int32_t ltq = 0;
+                // Late samples are at sbp[1], sbp[3], ..., sbp[31] (all < 512).
+                despread16_simd(sbp + 1u, code, dc_i_q4, dc_q_q4, lti, ltq);
                 late_i += (lti * cs + ltq * sn) >> 14;
                 late_q += (ltq * cs - lti * sn) >> 14;
+
+                int32_t eti = 0;
+                int32_t etq = 0;
+                if (sb > 0u) {
+                    // Early samples are at sbp[-1], sbp[1], ..., sbp[29] (all valid).
+                    despread16_simd(sbp - 1u, code, dc_i_q4, dc_q_q4, eti, etq);
+                } else {
+                    // sb == 0: sidx == 0 is skipped (chips 1..15 at sbp[1], sbp[3], ..., sbp[29]).
+                    uint32_t bi = (code & 0xFFFFu) >> 1;
+                    uint32_t bq = (code >> 17);
+                    for (uint8_t c = 1u; c < 16u; ++c) {
+                        const int32_t ei = (static_cast<int32_t>(sbp[(static_cast<size_t>(c) << 1) - 1u].real()) << 4) - dc_i_q4;
+                        const int32_t eq = (static_cast<int32_t>(sbp[(static_cast<size_t>(c) << 1) - 1u].imag()) << 4) - dc_q_q4;
+                        eti += ((bi & 1u) ? -ei : ei) + ((bq & 1u) ? -eq : eq);
+                        etq += ((bi & 1u) ? -eq : eq) - ((bq & 1u) ? -ei : ei);
+                        bi >>= 1;
+                        bq >>= 1;
+                    }
+                }
+                early_i += (eti * cs + etq * sn) >> 14;
+                early_q += (etq * cs - eti * sn) >> 14;
             }
         }
 
@@ -1265,7 +1487,7 @@ void ViterbiState::start(const int8_t* frame0_270, const int8_t* frame1_270) {
     running = true;
 }
 
-void ViterbiState::run_steps(uint16_t count) {
+__attribute__((optimize("O3"))) void ViterbiState::run_steps(uint16_t count) {
     if (!running) {
         return;
     }
@@ -1275,53 +1497,63 @@ void ViterbiState::run_steps(uint16_t count) {
     }
 
     for (uint16_t t = step; t < end; ++t) {
-        const int16_t* prev = pm[cur_buf];
-        int16_t* next = pm[cur_buf ^ 1u];
+        const uint32_t* prev32 = reinterpret_cast<const uint32_t*>(pm[cur_buf]);
+        uint32_t* next32 = reinterpret_cast<uint32_t*>(pm[cur_buf ^ 1u]);
         uint32_t* tbr = tb[t];
-        std::memset(tbr, 0, 8u * sizeof(uint32_t));
 
         const int16_t l0 = tti_llrs[t << 1];
         const int16_t l1 = tti_llrs[(t << 1) + 1u];
-        const int16_t b_lut[4] = {
-            static_cast<int16_t>(l0 + l1),
-            static_cast<int16_t>(l0 - l1),
-            static_cast<int16_t>(-l0 + l1),
-            static_cast<int16_t>(-l0 - l1),
+        const uint16_t b_lut[4] = {
+            static_cast<uint16_t>(static_cast<int16_t>(l0 + l1)),
+            static_cast<uint16_t>(static_cast<int16_t>(l0 - l1)),
+            static_cast<uint16_t>(static_cast<int16_t>(-l0 + l1)),
+            static_cast<uint16_t>(static_cast<int16_t>(-l0 - l1)),
         };
 
-        int16_t max_m = -30000;
-        for (uint32_t s = 0u; s < 128u; ++s) {
-            const uint32_t p0 = s << 1;
-            const uint32_t p1 = p0 | 1u;
-            const uint8_t c0 = parity9(p0 & 0x171u);
-            const uint8_t c1 = parity9(p0 & 0x1EBu);
-            const int16_t bm = b_lut[(c0 << 1) | c1];
+        uint32_t max_pair = 0x8AD08AD0u;  // (-30000, -30000)
+        for (uint32_t w = 0u; w < 4u; ++w) {
+            uint32_t tb0 = 0u;
+            uint32_t tb1 = 0u;
+            const uint32_t s_base = w << 5;
+            for (uint32_t k = 0u; k < 32u; k += 2u) {
+                const uint32_t s = s_base + k;
+                const uint32_t pp0 = prev32[s];
+                const uint32_t pp1 = prev32[s + 1u];
+                const uint32_t even = simd_pkhbt16(pp0, pp1);
+                const uint32_t odd = simd_pkhtb16(pp1, pp0);
 
-            const int16_t m00 = static_cast<int16_t>(prev[p0] + bm);
-            const int16_t m10 = static_cast<int16_t>(prev[p1] - bm);
-            if (m00 >= m10) {
-                next[s] = m00;
-            } else {
-                next[s] = m10;
-                tbr[s >> 5] |= 1u << (s & 31u);
-            }
-            if (next[s] > max_m) max_m = next[s];
+                const uint32_t bm_pair = simd_pkhbt16(b_lut[kVitCode.v[s]], b_lut[kVitCode.v[s + 1u]]);
 
-            const uint32_t s1 = s + 128u;
-            const int16_t m01 = static_cast<int16_t>(prev[p0] - bm);
-            const int16_t m11 = static_cast<int16_t>(prev[p1] + bm);
-            if (m01 >= m11) {
-                next[s1] = m01;
-            } else {
-                next[s1] = m11;
-                tbr[s1 >> 5] |= 1u << (s1 & 31u);
+                const uint32_t m00 = simd_sadd16(even, bm_pair);
+                const uint32_t m10 = simd_ssub16(odd, bm_pair);
+                uint32_t best0;
+                uint32_t ge0;
+                simd_max16_ge(m00, m10, best0, ge0);
+                next32[s >> 1] = best0;
+                max_pair = simd_max16(max_pair, best0);
+                const uint32_t d0 = (((~ge0) >> 16) & 1u) | (((~ge0) >> 17) & 2u);
+                tb0 |= d0 << k;
+
+                const uint32_t m01 = simd_ssub16(even, bm_pair);
+                const uint32_t m11 = simd_sadd16(odd, bm_pair);
+                uint32_t best1;
+                uint32_t ge1;
+                simd_max16_ge(m01, m11, best1, ge1);
+                next32[(s >> 1) + 64u] = best1;
+                max_pair = simd_max16(max_pair, best1);
+                const uint32_t d1 = (((~ge1) >> 16) & 1u) | (((~ge1) >> 17) & 2u);
+                tb1 |= d1 << k;
             }
-            if (next[s1] > max_m) max_m = next[s1];
+            tbr[w] = tb0;
+            tbr[w + 4u] = tb1;
         }
 
-        if (max_m > 16000) {
-            for (uint32_t s = 0u; s < 256u; ++s) {
-                next[s] = static_cast<int16_t>(next[s] - 16000);
+        const int16_t mx0 = static_cast<int16_t>(max_pair & 0xFFFFu);
+        const int16_t mx1 = static_cast<int16_t>(max_pair >> 16);
+        if (mx0 > 16000 || mx1 > 16000) {
+            constexpr uint32_t kNorm = 0x3E803E80u;  // (16000, 16000)
+            for (uint32_t i = 0u; i < 128u; ++i) {
+                next32[i] = simd_ssub16(next32[i], kNorm);
             }
         }
         cur_buf ^= 1u;

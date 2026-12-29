@@ -223,12 +223,11 @@ uint32_t FlipperPlayThread::run() {
                     if (proto == FLIPPER_PROTO_RAW) {
                         auto data = read_flipper_raw_next_data(f);
                         if (!data.is_valid()) {
-                            ((int32_t*)prefill_buffer->data())[c] = endsignals[++readall];
+                            readall = 1;
                         } else {
                             read_result = data.value();
-                            ((int32_t*)prefill_buffer->data())[c] = read_result;
+                            ((int32_t*)prefill_buffer->data())[c++] = read_result;
                         }
-                        c++;
 
                     } else {  // BINRAW
                         auto data = read_flipper_binraw_next_data(f);
@@ -243,9 +242,7 @@ uint32_t FlipperPlayThread::run() {
                         }
                     }
                 } else {
-                    ((int32_t*)prefill_buffer->data())[c] = endsignals[readall];
-                    if (readall == 1) readall++;
-                    c++;
+                    ((int32_t*)prefill_buffer->data())[c++] = (readall <= 2) ? endsignals[readall++] : -133469;
                 }
             }
             prefill_buffer->set_size(config.read_size);
@@ -254,7 +251,7 @@ uint32_t FlipperPlayThread::run() {
     };
     if (chThdShouldTerminate()) return TERMINATED;
     baseband::set_fifo_data(nullptr);
-    if (readall) return END_OF_FILE;
+    if (readall == 3) return END_OF_FILE;
 
     while (!chThdShouldTerminate()) {
         auto buffer = exchange.get();

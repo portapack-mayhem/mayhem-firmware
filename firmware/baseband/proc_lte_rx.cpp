@@ -73,6 +73,7 @@ void LteRxProcessor::reset_worker_state() {
     job_ready = false;
     sync_state = lte::SyncState::Searching;
     locked_pss_sample = 0ULL;
+    sfn_frame_sample = 0ULL;
     locked_pci = 0u;
     locked_nid2 = 0u;
     locked_tdd = false;
@@ -194,6 +195,7 @@ void LteRxProcessor::process_acquire(uint16_t gen) {
         cell_info.sfn = pbch.sfn;
         cell_info.flags |= lte::CellInfo::kFlagValidMib;
         live_sfn = pbch.sfn;
+        sfn_frame_sample = (sss.subframe == 0u) ? locked_pss_sample : (locked_pss_sample - lte::kHalfFrameSamples);
         sync_state = lte::SyncState::MibLock;
     }
 
@@ -232,6 +234,8 @@ void LteRxProcessor::process_track(uint16_t gen) {
             cfo_hz = pss.cfo_hz;
             pss_quality = pss.quality;
             locked_pss_sample = cap_actual_start + static_cast<uint64_t>(pss.peak_pos);
+            const uint64_t frame_sample =
+                (sss.subframe == 0u) ? locked_pss_sample : (locked_pss_sample - lte::kHalfFrameSamples);
 
             lte::CrsMetrics crs{};
             lte::PbchResult pbch{};
@@ -266,13 +270,20 @@ void LteRxProcessor::process_track(uint16_t gen) {
                 cell_info.sfn = pbch.sfn;
                 cell_info.flags |= lte::CellInfo::kFlagValidMib;
                 live_sfn = pbch.sfn;
+                sfn_frame_sample = frame_sample;
                 sync_state = lte::SyncState::MibLock;
                 if (first_mib) {
                     should_push = true;
                 }
             } else if ((cell_info.flags & lte::CellInfo::kFlagValidMib) != 0u) {
-                live_sfn = static_cast<uint16_t>((live_sfn + 2u) & 0x3FFu);
-                cell_info.sfn = live_sfn;
+                if (frame_sample >= sfn_frame_sample) {
+                    const uint64_t delta = frame_sample - sfn_frame_sample;
+                    const uint32_t elapsed_frames = static_cast<uint32_t>(
+                        (delta + (lte::kFrameSamples / 2u)) / lte::kFrameSamples);
+                    live_sfn = static_cast<uint16_t>((live_sfn + elapsed_frames) & 0x3FFu);
+                    cell_info.sfn = live_sfn;
+                }
+                sfn_frame_sample = frame_sample;
             }
 
             ++track_report_div;

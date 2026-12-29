@@ -89,9 +89,10 @@ void BreakoutView::init_game() {
     brick_colors[4] = Purple;
 
     // Initialize bricks array
-    bricks.resize(BRICK_ROWS);
     for (int i = 0; i < BRICK_ROWS; i++) {
-        bricks[i].resize(BRICK_COLS);
+        for (int j = 0; j < 12; j++) {
+            bricks[i][j] = false;
+        }
     }
 
     init_level();
