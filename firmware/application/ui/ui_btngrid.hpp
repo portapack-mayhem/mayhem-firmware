@@ -84,6 +84,7 @@ class BtnGridView : public View {
     void on_blur() override;
     void on_show() override;
     void on_hide() override;
+    void on_before_detach() override;
     bool on_key(const KeyEvent event) override;
     bool on_encoder(const EncoderEvent event) override;
     bool blacklisted_app(GridItem new_item);

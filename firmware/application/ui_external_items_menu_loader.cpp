@@ -207,7 +207,9 @@ bool reload_bundled_baseband() {
                             }
                         }
 
-                        if (!run_module_app(nav, app_image, appInfo->binary_size)) {
+                        const auto binary_size = appInfo->binary_size;
+                        nav.release_top_view();
+                        if (!run_module_app(nav, app_image, binary_size)) {
                             nav.display_modal("Error", "Unable to run downloaded app.");
                         }
                         dev2->unlockDevice();
