@@ -564,6 +564,48 @@ set(MODE_CPPSRC
 )
 DeclareTargets(POSK bintstream)
 
+### SSTV RX
+
+set(MODE_CPPSRC
+	proc_sstvrx.cpp
+)
+DeclareTargets(PSRX sstvrx)
+
+### RDSRX
+
+set(MODE_CPPSRC
+    proc_rds_rx.cpp
+)
+DeclareTargets(PRRD rds_rx)
+
+### Sub-GHz chat Rx
+
+set(MODE_CPPSRC
+	proc_subghz_chat.cpp
+	cc1101_decoder.cpp
+)
+DeclareTargets(PCHT subghz_chat)
+
+### FLEX RX
+
+set(MODE_CPPSRC
+	proc_flex.cpp
+)
+DeclareTargets(PFLX flex)
+
+### Wi-Fi 802.11b RX
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
+set(MODE_CPPSRC
+	proc_wifi_rx.cpp
+	wifi_dsp.cpp
+)
+DeclareTargets(PWIF wifi_rx)
+set(MODE_FLAGS "-O3")
+
 
 
 ###### AFTER THIS LINE ALL LISTED BASEBANDS WILL BE EXTERNAL ON TIER 0, 1, but will be internal on T2
@@ -586,6 +628,147 @@ set(MODE_CPPSRC
 	proc_protoview.cpp
 )
 DeclareTargets(PPVW protoview)
+
+### Tetra Rx
+
+set(MODE_CPPSRC
+	proc_tetra.cpp
+)
+DeclareTargets(PTET tetra_rx)
+
+### Spectrum painter
+
+set(MODE_CPPSRC
+	proc_spectrum_painter.cpp
+)
+DeclareTargets(PSPT spectrum_painter)
+
+### Signal generator
+
+set(MODE_CPPSRC
+	proc_siggen.cpp
+)
+DeclareTargets(PSIG siggen)
+
+### WeFax Rx
+
+set(MODE_CPPSRC
+	proc_wefaxrx.cpp
+)
+DeclareTargets(PWFX wefaxrx)
+
+### Spectrum Analyzer
+
+set(MODE_CPPSRC
+	proc_spec_an.cpp
+	spec_an_engine.cpp
+)
+DeclareTargets(PSAN spec_an)
+
+### FT8 RX
+
+set(MODE_CPPSRC
+	proc_ft8_rx.cpp
+	ft8_lib/constants.c
+	ft8_lib/crc.c
+	ft8_lib/decode.c
+	ft8_portapack.c
+	ft8_lib/ldpc.c
+	ft8_lib/message.c
+	ft8_lib/text.c
+)
+# The decoder plus its tables sit close to the 32k external app ceiling, so this image is
+# built for size rather than speed. message.c sets LOG_LEVEL, which makes ft8_lib's
+# debug.h reach for fprintf; defining LOG_PRINTF empty keeps stdio out of the image and
+# leaves the vendored header byte-identical to upstream.
+set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
+DeclareTargets(PFT8 ft8_rx)
+set(MODE_FLAGS "-O3")
+
+### Horus RX
+
+set(MODE_CPPSRC
+	proc_horus_rx.cpp
+	horus/horus_demod.cpp
+	horus/horus_frame.cpp
+)
+DeclareTargets(PHRS horus_rx)
+
+### VDL2 Rx
+
+set(MODE_CPPSRC
+	proc_vdl2.cpp
+	vdl2_decoder.cpp
+)
+DeclareTargets(PVDL vdl2_rx)
+
+### TEMPEST Monitor RX
+
+set(MODE_FLAGS "-O3 -falign-functions=2 -fmerge-all-constants")
+
+set(MODE_CPPSRC
+	proc_tempest_rx.cpp
+)
+DeclareTargets(PTMP tempest_rx)
+set(MODE_FLAGS "-O3")
+
+### GSM RX / LTE RX / Iridium IRA RX / 5G NR RX / 3G UMTS RX / Analog FPV video RX / ANT+ RX / ANT+ TX
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
+set(MODE_CPPSRC
+	proc_gsm_rx.cpp
+	gsm_l1_l2_l3.cpp
+)
+DeclareTargets(PGSM gsm_rx)
+
+set(MODE_CPPSRC
+	proc_lte_rx.cpp
+	lte_dsp.cpp
+)
+DeclareTargets(PLTE lte_rx)
+
+set(MODE_CPPSRC
+	proc_iridium_rx.cpp
+	iridium_dsp.cpp
+)
+DeclareTargets(PIRA iridium_rx)
+
+set(MODE_CPPSRC
+	proc_nr_rx.cpp
+	nr_dsp.cpp
+)
+DeclareTargets(PNR5 nr_rx)
+
+set(MODE_CPPSRC
+	proc_umts_rx.cpp
+	umts_dsp.cpp
+)
+DeclareTargets(PUMT umts_rx)
+
+### Analog FPV video RX
+#
+# External app image (fpv_rx). The decoder is fpv_video.hpp, which also builds on a PC.
+
+set(MODE_CPPSRC
+	proc_fpv_rx.cpp
+)
+DeclareTargets(PFPV fpv_rx)
+
+set(MODE_CPPSRC
+	proc_antplus_rx.cpp
+	antplus_dsp.cpp
+)
+DeclareTargets(PANT antplus_rx)
+
+set(MODE_CPPSRC
+	proc_antplus_tx.cpp
+)
+DeclareTargets(PANX antplus_tx)
+
+set(MODE_FLAGS "-O3")
 
 
 
@@ -616,13 +799,6 @@ set(MODE_CPPSRC
 	proc_vor_rx.cpp
 )
 DeclareTargets(PVRX vor_rx)
-
-### FLEX RX
-
-set(MODE_CPPSRC
-	proc_flex.cpp
-)
-DeclareTargets(PFLX flex)
 
 ### ACARS RX
 
@@ -684,13 +860,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PGPS gps_sim)
 
-### Spectrum painter
-
-set(MODE_CPPSRC
-	proc_spectrum_painter.cpp
-)
-DeclareTargets(PSPT spectrum_painter)
-
 ### Test
 
 set(MODE_CPPSRC
@@ -715,38 +884,12 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PSTX sstvtx)
 
-### SSTV RX
-
-set(MODE_CPPSRC
-	proc_sstvrx.cpp
-)
-DeclareTargets(PSRX sstvrx)
-
 ### TPMS
 
 set(MODE_CPPSRC
 	proc_tpms.cpp
 )
 DeclareTargets(PTPM tpms)
-
-
-
-
-### Signal generator
-
-set(MODE_CPPSRC
-	proc_siggen.cpp
-)
-DeclareTargets(PSIG siggen)
-
-
-### WeFax Rx
-
-set(MODE_CPPSRC
-	proc_wefaxrx.cpp
-)
-DeclareTargets(PWFX wefaxrx)
-
 
 ### NoaaApt Rx
 
@@ -831,57 +974,12 @@ set(MODE_CPPSRC
 )
 DeclareTargets(HUNT signal_hunter)
 
-### RDSRX
-
-set(MODE_CPPSRC
-    proc_rds_rx.cpp
-)
-DeclareTargets(PRRD rds_rx)
-
-
-
 ### Time Sink
 
 set(MODE_CPPSRC
 	proc_time_sink.cpp
 )
 DeclareTargets(PTSK time_sink)
-
-### Spectrum Analyzer
-
-set(MODE_CPPSRC
-	proc_spec_an.cpp
-	spec_an_engine.cpp
-)
-DeclareTargets(PSAN spec_an)
-
-
-### Tetra Rx
-
-set(MODE_CPPSRC
-	proc_tetra.cpp
-)
-DeclareTargets(PTET tetra_rx)
-
-### FT8 RX
-
-set(MODE_CPPSRC
-	proc_ft8_rx.cpp
-	ft8_lib/constants.c
-	ft8_lib/crc.c
-	ft8_lib/decode.c
-	ft8_portapack.c
-	ft8_lib/ldpc.c
-	ft8_lib/message.c
-	ft8_lib/text.c
-)
-# The decoder plus its tables sit close to the 32k external app ceiling, so this image is
-# built for size rather than speed. message.c sets LOG_LEVEL, which makes ft8_lib's
-# debug.h reach for fprintf; defining LOG_PRINTF empty keeps stdio out of the image and
-# leaves the vendored header byte-identical to upstream.
-set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
-DeclareTargets(PFT8 ft8_rx)
-set(MODE_FLAGS "-O3")
 
 ### WSPR RX
 
@@ -909,15 +1007,6 @@ target_compile_definitions(baseband_wspr_rx.elf PRIVATE WSPR_RX_EARLY_REPORTS)
 # Reserve RAM for the 16 KiB capture DMA buffer and the other startup
 # allocations. FEC runs on its own stack. Only WSPR uses this process stack size.
 target_link_options(baseband_wspr_rx.elf PRIVATE "LINKER:--defsym,__process_stack_size__=0x400")
-
-### Horus RX
-
-set(MODE_CPPSRC
-	proc_horus_rx.cpp
-	horus/horus_demod.cpp
-	horus/horus_frame.cpp
-)
-DeclareTargets(PHRS horus_rx)
 
 ### DAB Rx
 #
@@ -966,22 +1055,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PWMB wmbus_rx)
 
-### VDL2 Rx
-
-set(MODE_CPPSRC
-	proc_vdl2.cpp
-	vdl2_decoder.cpp
-)
-DeclareTargets(PVDL vdl2_rx)
-
-### Sub-GHz chat Rx
-
-set(MODE_CPPSRC
-	proc_subghz_chat.cpp
-	cc1101_decoder.cpp
-)
-DeclareTargets(PCHT subghz_chat)
-
 ### Meteor LRPT Rx
 
 set(MODE_CPPSRC
@@ -990,88 +1063,16 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PLRP lrpt_rx)
 
-### GSM RX
+### Wi-Fi 802.11b TX
 
 if(NOT BOARD STREQUAL "PRALINE")
 	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
 endif()
 
 set(MODE_CPPSRC
-	proc_gsm_rx.cpp
-	gsm_l1_l2_l3.cpp
-)
-DeclareTargets(PGSM gsm_rx)
-
-### LTE RX
-
-set(MODE_CPPSRC
-	proc_lte_rx.cpp
-	lte_dsp.cpp
-)
-DeclareTargets(PLTE lte_rx)
-
-### Iridium IRA RX
-
-set(MODE_CPPSRC
-	proc_iridium_rx.cpp
-	iridium_dsp.cpp
-)
-DeclareTargets(PIRA iridium_rx)
-
-### 5G NR RX
-
-set(MODE_CPPSRC
-	proc_nr_rx.cpp
-	nr_dsp.cpp
-)
-DeclareTargets(PNR5 nr_rx)
-
-### 3G UMTS RX
-
-set(MODE_CPPSRC
-	proc_umts_rx.cpp
-	umts_dsp.cpp
-)
-DeclareTargets(PUMT umts_rx)
-
-### Wi-Fi 802.11b RX
-
-set(MODE_CPPSRC
-	proc_wifi_rx.cpp
-	wifi_dsp.cpp
-)
-DeclareTargets(PWIF wifi_rx)
-
-### Analog FPV video RX
-#
-# External app image (fpv_rx). The decoder is fpv_video.hpp, which also builds on a PC.
-
-set(MODE_CPPSRC
-	proc_fpv_rx.cpp
-)
-DeclareTargets(PFPV fpv_rx)
-
-### Wi-Fi 802.11b TX
-
-set(MODE_CPPSRC
 	proc_wifi_tx.cpp
 )
 DeclareTargets(PWFT wifi_tx)
-
-### ANT+ RX
-
-set(MODE_CPPSRC
-	proc_antplus_rx.cpp
-	antplus_dsp.cpp
-)
-DeclareTargets(PANT antplus_rx)
-
-### ANT+ TX
-
-set(MODE_CPPSRC
-	proc_antplus_tx.cpp
-)
-DeclareTargets(PANX antplus_tx)
 
 ### PAL / NTSC TV TX
 
@@ -1081,13 +1082,6 @@ set(MODE_CPPSRC
 	proc_tv_tx.cpp
 )
 DeclareTargets(PTVX tv_tx)
-
-### TEMPEST Monitor RX
-
-set(MODE_CPPSRC
-	proc_tempest_rx.cpp
-)
-DeclareTargets(PTMP tempest_rx)
 
 ### GPS L1 C/A Real-Time TX
 
