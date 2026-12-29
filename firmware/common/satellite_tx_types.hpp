@@ -92,7 +92,7 @@ inline constexpr int32_t max_doppler_offset_hz = 50000;
 inline constexpr int32_t max_doppler_drift_hz_s = 2000;
 inline constexpr uint16_t doppler_mods = 1 << (int)Mod::FSK | 1 << (int)Mod::AFSK | 1 << (int)Mod::PM;  // bit = Mod
 
-// Continuous TX (CUSTOM region only, the app checks that): the same frame
+// Continuous TX (Repeat 0 in the app): the same frame
 // plays back to back until Stop, at most max_continuous_s. Doppler may then
 // follow a LEO pass of pass_s seconds instead of offset + drift.
 enum class TxMode : uint8_t {

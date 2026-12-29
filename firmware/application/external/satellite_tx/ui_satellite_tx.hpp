@@ -18,7 +18,6 @@
 #include "transmitter_model.hpp"
 
 #include "satcore.hpp"
-#include "tx_guard.hpp"
 
 #include <string>
 
@@ -171,14 +170,11 @@ class SatelliteTxView : public View {
     uint8_t flags() const;
     uint8_t bits() const;  // per symbol
     satcore::Link link() const;
-    guard::Sweep sweep(rf::Frequency frequency, const satcore::Link& l) const;
-    uint8_t region_index() const;
-    bool lab_region() const;
     bool uses_payload() const;
     bool sends_file() const;  // file payload selected and the framing uses it
     uint32_t repeat() const;
     uint32_t airtime_ms(const satcore::Link& l) const;
-    bool continuous() const;        // Repeat 0, CUSTOM only
+    bool continuous() const;        // Repeat 0
     size_t payload_length() const;  // bytes of the payload in the frame
 
     void apply_preset(uint32_t index);
@@ -194,11 +190,9 @@ class SatelliteTxView : public View {
     void save_now();
     void on_tx_progress(const uint32_t progress, const bool done);
     void check_tx_timeout();
-    void show_verdict(guard::Verdict verdict);
     void status(const char* text);
     bool load_file(const std::filesystem::path& path);
     void pick_payload();
-    void update_gain_range();
     void update_hint();
     std::string payload_label() const;
     std::string summary_label() const;
@@ -226,10 +220,8 @@ class SatelliteTxView : public View {
     NavigationView& nav_;
 
     // Saved between runs. The radio model is not (NO_RF below): start_tx()
-    // sets frequency, gain and amp itself, and clamps the gain again. The
-    // defaults are those of the first preset.
-    uint32_t region_setting{0};         // index into guard::regions, not saved
-    std::string region_name{"CUSTOM"};  // saved: indexes move when the table changes
+    // sets frequency, gain and amp itself. The defaults are those of the
+    // first preset.
     uint32_t preset_setting{0};
     uint32_t modulation_setting{3};  // BPSK
     uint32_t rate_setting{9600};     // symbol rate
@@ -277,7 +269,6 @@ class SatelliteTxView : public View {
         sampling_rate};
     app_settings::SettingsManager settings_{"tx_satellite", app_settings::Mode::NO_RF, bindings()};
 
-    guard::TxAccount account_{};
     uint8_t file_data[file_payload_max]{};
     size_t file_len{0};
     uint32_t file_size{0};
@@ -302,53 +293,45 @@ class SatelliteTxView : public View {
     // 240 x 304 (the screen minus the title bar).
     // The field labels are drawn by paint() from a table in the .cpp.
 
-    OptionsField options_region{{8 * 8, 0}, 8, {}};
+    OptionsField options_preset{{7 * 8, 0}, 22, {}};
+    OptionsField options_modulation{{4 * 8, 20}, 10, {}};
+    Text text_deviation_label{{15 * 8, 20, 3 * 8, 16}};
+    NumberField field_deviation{{19 * 8, 20}, 6, {100, 200000}, 100, ' ', false};
+    Text text_deviation_unit{{26 * 8, 20, 4 * 8, 16}};
 
-    // CUSTOM has no band to stay in
-    Text text_region_tag{{17 * 8, 0, 10 * 8, 16}};
+    OptionsField options_rate{{8 * 8, 40}, 6, {}};  // bit/s
+    OptionsField options_shape{{21 * 8, 40}, 9, {}};
 
-    OptionsField options_preset{{7 * 8, 20}, 22, {}};
-    OptionsField options_modulation{{4 * 8, 40}, 10, {}};
-    Text text_deviation_label{{15 * 8, 40, 3 * 8, 16}};
-    NumberField field_deviation{{19 * 8, 40}, 6, {100, 200000}, 100, ' ', false};
-    Text text_deviation_unit{{26 * 8, 40, 4 * 8, 16}};
-
-    OptionsField options_rate{{8 * 8, 60}, 6, {}};  // bit/s
-    OptionsField options_shape{{21 * 8, 60}, 9, {}};
-
-    OptionsField options_framing{{6 * 8, 80}, 8, {}};
-    OptionsField options_coding{{21 * 8, 80}, 9, {}};
+    OptionsField options_framing{{6 * 8, 60}, 8, {}};
+    OptionsField options_coding{{21 * 8, 60}, 9, {}};
 
     // opens the Data frame screen; shows the worst state in its colour
-    Button button_frame{{0 * 8, 100, 30 * 8, 18}, "", false};
+    Button button_frame{{0 * 8, 80, 30 * 8, 18}, "", false};
 
-    FrequencyField field_frequency{{10 * 8, 120}, {1000000, 6000000000}};
+    FrequencyField field_frequency{{10 * 8, 100}, {1000000, 6000000000}};
 
-    // why the frequency stopped, or why TX will refuse it
-    Text text_frequency_tag{{21 * 8, 120, 8 * 8, 16}};
+    OptionsField options_payload{{8 * 8, 120}, 4, {}};
+    NumberField field_repeat{{27 * 8, 120}, 2, {0, 20}, 1, ' ', false};
 
-    OptionsField options_payload{{8 * 8, 140}, 4, {}};
-    NumberField field_repeat{{27 * 8, 140}, 2, {1, 20}, 1, ' ', false};
+    Button button_payload{{0 * 8, 140, 30 * 8, 20}, "", false};
 
-    Button button_payload{{0 * 8, 160, 30 * 8, 20}, "", false};
-
-    NumberField field_gain{{5 * 8, 182}, 2, {0, 0}, 1, ' ', false};
-    Checkbox check_amp{{12 * 8, 182}, 6, "RF amp", true};
+    NumberField field_gain{{5 * 8, 162}, 2, {0, 47}, 1, ' ', false};
+    Checkbox check_amp{{12 * 8, 162}, 6, "RF amp", true};
 
     // opens the Doppler screen: green on, red off, grey where the
     // modulation has none
-    Button button_doppler{{21 * 8, 182, 8 * 8, 18}, "Doppler", false};
+    Button button_doppler{{21 * 8, 162, 8 * 8, 18}, "Doppler", false};
 
     // bits, airtime, occupied bandwidth
-    Text text_summary{{0 * 8, 202, 30 * 8, 16}};
+    Text text_summary{{0 * 8, 182, 30 * 8, 16}};
 
-    Button button_tx{{7 * 8, 222, 16 * 8, 22}, "TX", false};
+    Button button_tx{{7 * 8, 202, 16 * 8, 22}, "TX", false};
 
-    ProgressBar tx_progress{{1 * 8, 246, 28 * 8, 4}};
+    ProgressBar tx_progress{{1 * 8, 226, 28 * 8, 4}};
 
-    Text text_status{{0 * 8, 252, 30 * 8, 16}, "ready"};
+    Text text_status{{0 * 8, 232, 30 * 8, 16}, "ready"};
 
-    Text text_hint{{0 * 8, 268, 30 * 8, 16}};
+    Text text_hint{{0 * 8, 248, 30 * 8, 16}};
 
     MessageHandlerRegistration message_handler_tx_progress{
         Message::ID::TXProgress,

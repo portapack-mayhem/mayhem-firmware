@@ -81,20 +81,17 @@ const char* const level_words[] = {"standard", "custom", "non-standard", "CORRUP
 const char* const outcome_words[] = {"expect: decode", "expect: edge", "expect: reject", "expect: reject (no FEC)"};
 static_assert(sizeof(row_labels) / sizeof(row_labels[0]) == (size_t)Row::COUNT, "a label per row");
 
-constexpr uint8_t find_region(const char* name) {
-    for (uint8_t i = 0; i < guard::region_count; i++) {
-        size_t k = 0;
-        while (name[k] != 0 && guard::regions[i].name[k] == name[k]) k++;
-        if (name[k] == 0 && guard::regions[i].name[k] == 0) return i;
-    }
-    return guard::region_count;
-}
+constexpr uint32_t airtime_cap_ms = ::satellite_tx::max_airtime_s * 1000;  // the baseband checks the same caps
+constexpr uint32_t continuous_cap_ms = ::satellite_tx::max_continuous_s * 1000;
 
-static_assert(guard::airtime_cap_ms == ::satellite_tx::max_airtime_s * 1000, "the baseband checks the same cap");
+// The app stops the radio itself this long after the burst should have
+// ended, in case the baseband's "done" message never arrives.
+constexpr uint32_t tx_timeout_margin_ms = 500;
 
-// a fresh install, and a settings file with an unknown region, land here
-constexpr uint8_t fallback_region = find_region("CUSTOM");
-static_assert(fallback_region < guard::region_count, "CUSTOM is missing from the region table");
+// The baseband answers a setup it takes with a TXProgress from its first
+// buffer. No answer for a second: it refused, and the radio would only
+// carry silence until the timeout above (15 min in continuous TX).
+constexpr uint32_t tx_answer_ms = 1000;
 
 bool is_fsk(Mod m) {
     return m == Mod::FSK;
@@ -268,14 +265,6 @@ satcore::Link SatelliteTxView::link() const {
                                                              : doppler_mode == doppler_leo && continuous() && doppler_setting)};
 }
 
-uint8_t SatelliteTxView::region_index() const {
-    return region_setting < guard::region_count ? (uint8_t)region_setting : fallback_region;
-}
-
-bool SatelliteTxView::lab_region() const {
-    return guard::regions[region_index()].lab;
-}
-
 bool SatelliteTxView::uses_payload() const {
     const Framing f = (Framing)framing_setting;
     return f != Framing::Carrier && !is_prbs(f);
@@ -294,7 +283,7 @@ uint32_t SatelliteTxView::airtime_ms(const satcore::Link& l) const {
 }
 
 bool SatelliteTxView::continuous() const {
-    return !repeat_setting && lab_region();
+    return !repeat_setting;
 }
 
 size_t SatelliteTxView::payload_length() const {
@@ -564,20 +553,8 @@ std::string SatelliteTxView::summary_label() const {
     return label;
 }
 
-// The gain range follows the region: lower ERP limit, lower cap. So does
-// Repeat: 0 (continuous) only in CUSTOM.
-void SatelliteTxView::update_gain_range() {
-    const uint8_t cap = guard::tx_gain_cap_db(region_index());
-    if (gain_setting > cap) gain_setting = cap;
-    field_gain.set_range(0, cap);
-    field_gain.set_value(gain_setting, false);
-    field_repeat.set_range(!lab_region(), 20);  // clamps a 0 up to 1
-    repeat_setting = field_repeat.value();
-}
-
 void SatelliteTxView::update_hint() {
     text_hint.set(check_amp.value() ? "RF AMP ON: use attenuator" : "Satellite modulation lab tool");
-    text_region_tag.set(lab_region() ? "unlimited" : "");
 }
 
 void SatelliteTxView::refresh(bool keep_status) {
@@ -585,24 +562,9 @@ void SatelliteTxView::refresh(bool keep_status) {
     update_hint();
 
     const satcore::Link l = link();
-    const rf::Frequency frequency = field_frequency.value();
-    const uint8_t region = region_index();
+    frequency_setting = field_frequency.value();
     stream_bits = build_stream();
     repeat_from = satcore::repeat_from_bits((Framing)framing_setting, frame_params());
-    const guard::Sweep sw = sweep(frequency, l);
-    const guard::Verdict verdict = guard::check_frequency(sw.freq_hz, sw.bw_hz, region);
-
-    // Outside the region's bands: pull it back in, with all of the Doppler
-    // walk. A denied frequency inside a band (CUSTOM) stays as typed and only
-    // gets refused.
-    if (verdict != guard::Verdict::Allowed && guard::clamp_to_region(sw.freq_hz, sw.bw_hz, region) != sw.freq_hz) {
-        // calls refresh() again through on_change
-        field_frequency.set_value(guard::snap_to_region(sw.freq_hz, sw.bw_hz, region) - (sw.freq_hz - frequency));
-        text_frequency_tag.set("LIMIT");
-        return;
-    }
-    text_frequency_tag.set(verdict == guard::Verdict::Denied ? "BLOCKED" : "");
-    frequency_setting = frequency;
 
     text_summary.set(summary_label());
     const Level level = frame_level();
@@ -633,8 +595,6 @@ void SatelliteTxView::refresh(bool keep_status) {
         status("REFUSED: rate too low");
     else if (error != LinkError::None)
         status("REFUSED: invalid settings");
-    else if (verdict != guard::Verdict::Allowed)
-        show_verdict(verdict);
     else if (sends_file() && payload_file.empty())
         status("pick a file first");
     else if (stream_bits == 0 && uses_payload() && payload_length() == 0)
@@ -643,33 +603,6 @@ void SatelliteTxView::refresh(bool keep_status) {
         status("REFUSED: frame too long");
     else
         status("ready");
-}
-
-// The span the carrier walks during the TX, with the signal around it. A
-// pass stays within +-peak: checked as a walk from -peak to +peak. A drift
-// walks for the burst, or the whole 15 minutes of a continuous TX, and stops
-// at the range limit as the baseband does.
-guard::Sweep SatelliteTxView::sweep(rf::Frequency frequency, const satcore::Link& l) const {
-    int32_t from = l.doppler ? (int32_t)doppler_setting : 0;
-    int32_t to = from;
-    if (doppler_mode == doppler_leo) {
-        from = -to;
-    } else if (l.doppler) {
-        uint32_t ms = continuous() ? guard::continuous_cap_ms : airtime_ms(l);
-        if (ms > guard::continuous_cap_ms) ms = guard::continuous_cap_ms;  // 2000 Hz/s x 900 s still fits 32 bits
-        to = limit(from + (int32_t)drift_setting * (int32_t)ms / 1000, ::satellite_tx::max_doppler_offset_hz, 1);
-    }
-    return guard::sweep(frequency, satcore::occupied_bw_hz(l), from, to - from, 1000);
-}
-
-void SatelliteTxView::show_verdict(guard::Verdict verdict) {
-    static const char* const reasons[] = {"ready", "REFUSED: bad region", "REFUSED: protected band",
-                                          "REFUSED: outside region band", "REFUSED: bandwidth > class", "",
-                                          "REFUSED: duty-cycle limit"};
-    if (verdict == guard::Verdict::TooLong)
-        text_status.set(fmt("REFUSED: max % ms per TX", guard::max_tx_ms(region_index())));
-    else
-        status(reasons[(uint8_t)verdict <= 6 ? (uint8_t)verdict : 1]);
 }
 
 // One call site per message instead of a std::string built at each.
@@ -685,42 +618,23 @@ void SatelliteTxView::start_tx() {
     const satcore::Link l = link();
     if (satcore::check_link(l) != LinkError::None || stream_bits == 0 || (sends_file() && payload_file.empty())) return;
 
-    const uint8_t region = region_index();
     const rf::Frequency frequency = field_frequency.value();
     const bool cont = continuous();
-    // continuous: charged and timed as the whole 15 minutes
-    const uint32_t airtime = cont ? guard::continuous_cap_ms : airtime_ms(l);
-
-    const guard::Sweep sw = sweep(frequency, l);
-    const guard::Verdict verdict = guard::check_tx(sw.freq_hz, sw.bw_hz, region, airtime, cont);
-    if (verdict != guard::Verdict::Allowed) {
-        show_verdict(verdict);
+    // continuous: timed as the whole 15 minutes
+    const uint32_t airtime = cont ? continuous_cap_ms : airtime_ms(l);
+    if (!cont && airtime > airtime_cap_ms) {
+        status("REFUSED: max 60 s per TX");
         return;
     }
-
-    const uint32_t now = chTimeNow();  // CH_FREQUENCY is 1000: ticks are ms
-    const uint32_t wait = account_.wait_ms(now, airtime, region);
-    if (wait != 0) {
-        // either the hourly duty budget is spent or the region wants a pause
-        // between bursts (US/CA 433)
-        if (wait >= 120000)
-            text_status.set(fmt("REFUSED: wait % min", (wait + 59999) / 60000));
-        else
-            text_status.set(fmt("REFUSED: wait % s", (wait + 999) / 1000));
-        return;
-    }
-    // charged before the baseband accepts: a refused burst costs budget, never the other way
-    account_.add(now, airtime, region);
 
     // Don't trust whatever the last app left in the radio model.
     transmitter_model.set_target_frequency(frequency);
-    transmitter_model.set_rf_amp(false);
-    if (check_amp.value() && lab_region()) transmitter_model.set_rf_amp(true);
-    const uint8_t cap = guard::tx_gain_cap_db(region);
-    transmitter_model.set_tx_gain(gain_setting > cap ? cap : (uint8_t)gain_setting);
+    transmitter_model.set_rf_amp(check_amp.value());
+    transmitter_model.set_tx_gain((uint8_t)gain_setting);
     transmitter_model.set_sampling_rate(sampling_rate);
     transmitter_model.set_baseband_bandwidth(1750000);
     transmitter_model.enable();
+    const uint32_t now = chTimeNow();  // CH_FREQUENCY is 1000: ticks are ms
 
     const uint32_t total_bits = stream_bits + (stream_bits - repeat_from) * (repeat() - 1);
     // continuous: no bit notices, the bar shows the time against the cap
@@ -753,7 +667,6 @@ void SatelliteTxView::start_tx() {
 void SatelliteTxView::stop_tx() {
     transmitter_model.disable();
     baseband::set_satellite_tx_config(SatelliteTxConfigureMessage{0, 0, 0, 0, 0, 0, 0, 0});
-    account_.end(chTimeNow());  // a STOP gives back the time not sent
     tx_active = false;
     button_tx.set_text("TX");
     frame_count++;
@@ -783,13 +696,13 @@ void SatelliteTxView::on_tx_progress(const uint32_t progress_value, const bool d
 }
 
 // The baseband's "done" can be lost in a full queue. Never stay keyed up
-// much past the airtime the burst was allowed.
+// much past the airtime of the burst.
 void SatelliteTxView::check_tx_timeout() {
     if (!tx_active) return;
-    const uint32_t now = chTimeNow();
-    if (tx_continuous) tx_progress.set_value((now - tx_start_ms) / 1000);  // seconds against the cap
-    const bool refused = guard::tx_unanswered(now, tx_start_ms, tx_answered);
-    if (!refused && !guard::tx_overdue(now, tx_start_ms, tx_airtime_ms)) return;
+    const uint32_t elapsed = chTimeNow() - tx_start_ms;
+    if (tx_continuous) tx_progress.set_value(elapsed / 1000);  // seconds against the cap
+    const bool refused = !tx_answered && elapsed >= tx_answer_ms;
+    if (!refused && elapsed < tx_airtime_ms + tx_timeout_margin_ms) return;
     stop_tx();
     refresh(true);
     status(refused ? "TX stopped: baseband refused" : "TX stopped: baseband silent");
@@ -834,7 +747,6 @@ SettingBindings SatelliteTxView::bindings() {
         std::string SatelliteTxView::*value;
     };
     static const Text texts[] = {
-        {"region", &SatelliteTxView::region_name},
         {"payload", &SatelliteTxView::payload},
         {"payload_file", &SatelliteTxView::payload_file},
         {"sync_word", &SatelliteTxView::sync_setting},
@@ -860,18 +772,17 @@ void SatelliteTxView::paint(Painter& painter) {
         const char* text;
     };
     static const Label labels[] = {
-        {0, 0, "Region"},
-        {0, 20, "Preset"},
-        {0, 40, "Mod"},
-        {0, 60, "Bitrate"},
-        {15, 60, "Shape"},
-        {0, 80, "Frame"},
-        {16, 80, "Code"},
-        {0, 120, "Frequency"},
-        {0, 140, "Payload"},
-        {20, 140, "Repeat"},
-        {0, 182, "Gain"},
-        {8, 182, "dB"},
+        {0, 0, "Preset"},
+        {0, 20, "Mod"},
+        {0, 40, "Bitrate"},
+        {15, 40, "Shape"},
+        {0, 60, "Frame"},
+        {16, 60, "Code"},
+        {0, 100, "Frequency"},
+        {0, 120, "Payload"},
+        {20, 120, "Repeat"},
+        {0, 162, "Gain"},
+        {8, 162, "dB"},
     };
     const auto* theme = Theme::getInstance();
     for (const Label& l : labels)
@@ -883,9 +794,7 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_satellite_tx);
 
-    add_children({&options_region,
-                  &text_region_tag,
-                  &options_preset,
+    add_children({&options_preset,
                   &options_modulation,
                   &text_deviation_label,
                   &field_deviation,
@@ -896,7 +805,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
                   &options_coding,
                   &button_frame,
                   &field_frequency,
-                  &text_frequency_tag,
                   &options_payload,
                   &field_repeat,
                   &button_payload,
@@ -910,9 +818,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
                   &text_hint});
 
     OptionsField::options_t list;
-    for (uint8_t i = 0; i < guard::region_count; i++) add(list, guard::regions[i].name, i);
-    options_region.set_options(std::move(list));
-    list.clear();
     for (uint8_t i = 0; i < preset_count; i++) add(list, presets[i].name, i);
     add(list, "Custom", custom_preset);
     options_preset.set_options(std::move(list));
@@ -928,18 +833,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     // Whatever the settings file says, it goes through the same checks as a
     // change on the screen. Old files only have "profile", which is ignored.
     if (payload.size() > payload_max) payload.resize(payload_max);
-    // A name the table no longer has (CABLE, a corrupt file) lands on CUSTOM.
-    bool region_found = false;
-    for (uint8_t i = 0; i < guard::region_count; i++) {
-        if (region_name == guard::regions[i].name) {
-            region_setting = i;
-            region_found = true;
-        }
-    }
-    if (!region_found) {
-        region_setting = fallback_region;
-        region_name = guard::regions[fallback_region].name;
-    }
     if (!bitrate_setting) {
         // A file from before "bitrate": its modulation numbers still count
         // pi/4-DQPSK and 32APSK, which are gone; those two get preset 1.
@@ -957,28 +850,21 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     if (shape_setting == (uint32_t)Shape::RRC020 || shape_setting == (uint32_t)Shape::RRC050) shape_setting = (uint32_t)Shape::RRC035;
     frame_framing = framing_setting;
     check_frame_settings();
-    options_region.set_selected_index(region_index(), false);
     options_modulation.set_by_value(modulation_setting);
 
     text_hint.set_style(Theme::getInstance()->fg_yellow);
-    text_region_tag.set_style(Theme::getInstance()->fg_yellow);
-    text_frequency_tag.set_style(Theme::getInstance()->fg_red);
 
     if (payload_source > 1) payload_source = 0;
     if (payload_source == 1 && !load_file(payload_file)) payload_source = 0;
     options_payload.set_selected_index(payload_source, false);
 
-    // Digit editing is fine: whatever gets typed, refresh() pulls it back into
-    // the region band.
     field_frequency.set_allow_digit_mode(true);
     field_frequency.set_step(25000);
     field_frequency.set_value(frequency_setting);
 
-    // continuous is never saved, see the destructor; before
-    // update_gain_range(), which reads Repeat back from the field
+    // continuous is never saved, see the destructor
     if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
     field_repeat.set_value(repeat_setting, false);
-    update_gain_range();
     field_gain.on_change = [this](int32_t v) {
         gain_setting = v;
     };
@@ -988,17 +874,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         refresh();
     };
 
-    options_region.on_change = [this](size_t index, OptionsField::value_t) {
-        // The radio still has the old region's frequency, gain and amp.
-        const bool stopped = tx_active;
-        if (stopped) stop_tx();
-        region_setting = index;
-        region_name = guard::regions[region_index()].name;
-        update_gain_range();
-        if (!lab_region()) check_amp.set_value(false);
-        refresh();
-        if (stopped) status("TX stopped: region changed");
-    };
     options_preset.on_change = [this](size_t, OptionsField::value_t v) {
         if (updating || (uint32_t)v >= preset_count) return;  // "Custom" keeps the fields
         apply_preset(v);
@@ -1056,12 +931,7 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
         refresh();
     };
 
-    check_amp.on_select = [this](Checkbox&, bool on) {
-        if (on && !lab_region()) {
-            check_amp.set_value(false);
-            status("RF amp: CUSTOM region only");
-            return;
-        }
+    check_amp.on_select = [this](Checkbox&, bool) {
         update_hint();
     };
 
@@ -1308,8 +1178,8 @@ std::string SatelliteTxView::row_value(Row row) const {
         case Row::Scrambler:
             return scrambler_names[(int)fp.scrambler];
         case Row::Mode:
-            // what LEO is missing: Repeat 0, which only CUSTOM offers
-            if (doppler_mode == doppler_leo) return continuous() ? "LEO pass" : (lab_region() ? "LEO: Repeat 0" : "LEO: CUSTOM only");
+            // what LEO is missing: Repeat 0
+            if (doppler_mode == doppler_leo) return continuous() ? "LEO pass" : "LEO: Repeat 0";
             return doppler_mode == doppler_linear ? "Linear" : "Off";
         case Row::Doppler:
             return signed_text((int32_t)doppler_setting, true);
