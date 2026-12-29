@@ -336,6 +336,7 @@ void BleRecentEntryDetailView::paint(Painter& painter) {
 
     uint8_t type[total_data_lines];
     uint8_t length[total_data_lines];
+    uint8_t count[total_data_lines];
     uint8_t data[total_data_lines][40];
 
     int currentByte = 0;
@@ -350,13 +351,19 @@ void BleRecentEntryDetailView::paint(Painter& painter) {
         case SCAN_RSP:
         case ADV_SCAN_IND: {
             ADV_PDU_PAYLOAD_TYPE_0_2_4_6* advertiseData = (ADV_PDU_PAYLOAD_TYPE_0_2_4_6*)entry_.packetData.data;
+            const int dataLen = std::min<int>(entry_.packetData.dataLen, sizeof(entry_.packetData.data));
 
-            for (currentByte = 0; (currentByte < entry_.packetData.dataLen) && (currentPacket < total_data_lines);) {
+            for (currentByte = 0; (currentByte < dataLen) && (currentPacket < total_data_lines);) {
                 length[currentPacket] = advertiseData->Data[currentByte++];
-                type[currentPacket] = advertiseData->Data[currentByte++];
+                type[currentPacket] = (currentByte < dataLen) ? advertiseData->Data[currentByte++] : 0;
 
-                // Subtract 1 because type is part of the length.
-                for (i = 0; i < length[currentPacket] - 1; i++) {
+                // Subtract 1 because type is part of the length, and clamp to bytes really present.
+                const int want = static_cast<int>(length[currentPacket]) - 1;
+                const int avail = dataLen - currentByte;
+                const int n = std::max(0, std::min(want, avail));
+                count[currentPacket] = static_cast<uint8_t>(n);
+
+                for (i = 0; i < n; i++) {
                     data[currentPacket][i] = advertiseData->Data[currentByte++];
                 }
 
@@ -364,11 +371,11 @@ void BleRecentEntryDetailView::paint(Painter& painter) {
             }
 
             for (i = 0; i < currentPacket; i++) {
-                uint8_t number_data_lines = ceil((float)(length[i] - 1) / 10.0);
+                const uint8_t number_data_lines = (count[i] + 9u) / 10u;
                 uint8_t current_line = 0;
                 std::array<std::string, total_data_lines> data_strings{};
 
-                for (j = 0; (j < (number_data_lines * 10)) && (j < length[i] - 1); j++) {
+                for (j = 0; (j < (number_data_lines * 10)) && (j < count[i]); j++) {
                     if ((j / 10) != current_line) {
                         current_line++;
                     }
