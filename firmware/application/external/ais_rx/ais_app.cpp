@@ -497,7 +497,7 @@ void AISAppView::on_packet(const ais::Packet& packet) {
     recent_entries_view.set_dirty();
 
     // TODO: Crude hack, should be a more formal listener arrangement...
-    if (entry.key() == recent_entry_detail_view.entry().key()) {
+    if (!recent_entry_detail_view.hidden() && entry.key() == recent_entry_detail_view.entry().key()) {
         recent_entry_detail_view.set_entry(entry);
         recent_entry_detail_view.update_position();
     }
