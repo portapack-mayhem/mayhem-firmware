@@ -27,7 +27,6 @@
 #include "audio.hpp"
 #include "ch.h"
 
-
 namespace ui::external_app::metronome {
 
 class MetronomeView : public View {
@@ -143,8 +142,8 @@ class MetronomeTapTempoView : public View {
     NavigationView& nav_;
 
     uint16_t bpm_{0};
-    uint16_t bpm_when_entered_{0};          // this pass from MetronomeView and need to restore if user cancel
-    uint16_t bpms_[4]{0};  // take average for recent taps to debounce
+    uint16_t bpm_when_entered_{0};  // this pass from MetronomeView and need to restore if user cancel
+    uint16_t bpms_[4]{0};           // take average for recent taps to debounce
     uint8_t bpms_count_{1};
     uint32_t last_tap_time{0};
 
