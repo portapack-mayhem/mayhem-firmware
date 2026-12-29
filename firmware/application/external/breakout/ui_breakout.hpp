@@ -18,7 +18,6 @@
 #include "random.hpp"
 #include "lpc43xx_cpp.hpp"
 #include "ui_widget.hpp"
-#include <vector>
 
 namespace ui::external_app::breakout {
 
@@ -154,7 +153,7 @@ class BreakoutView : public View {
     bool gameover_blink_state = true;
     uint32_t gameover_blink_counter = 0;
 
-    std::vector<std::vector<bool>> bricks;
+    bool bricks[BRICK_ROWS][12]{};
     int brick_colors[BRICK_ROWS];
 
     bool game_update_callback = false;

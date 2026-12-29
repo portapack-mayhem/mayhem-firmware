@@ -271,17 +271,21 @@ void MetronomeTapTempoView::on_tap(Painter& painter) {
             uint16_t this_time_bpm = 60000 / interval_ms;
 
             if (this_time_bpm > 0 && this_time_bpm < 400) {
-                bpms_deque.push_back(this_time_bpm);
-                if (bpms_deque.size() > 4) {  // one bar length cuz most music tempo is quarter note as 1 beat
-                    bpms_deque.pop_front();
+                if (bpms_count_ < 4) {
+                    bpms_[bpms_count_++] = this_time_bpm;
+                } else {  // one bar length cuz most music tempo is quarter note as 1 beat
+                    bpms_[0] = bpms_[1];
+                    bpms_[1] = bpms_[2];
+                    bpms_[2] = bpms_[3];
+                    bpms_[3] = this_time_bpm;
                 }
 
                 // avg
                 uint32_t sum = 0;
-                for (auto& bpm : bpms_deque) {
-                    sum += bpm;
+                for (uint8_t i = 0; i < bpms_count_; ++i) {
+                    sum += bpms_[i];
                 }
-                bpm_ = sum / bpms_deque.size();
+                bpm_ = sum / bpms_count_;
 
                 if (on_apply) {
                     on_apply(bpm_);

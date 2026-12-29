@@ -47,8 +47,8 @@ LGEView::~LGEView() {
     baseband::shutdown();
 }
 
-void LGEView::generate_lge_frame(const uint8_t command, const uint16_t address_a, const uint16_t address_b, std::vector<uint8_t>& data) {
-    std::array<uint8_t, 5> header = {
+void LGEView::generate_lge_frame(const uint8_t command, const uint16_t address_a, const uint16_t address_b, ByteBuf& data) {
+    const uint8_t header[5] = {
         command,
         (uint8_t)(address_a & 255),
         (uint8_t)(address_a >> 8),
@@ -56,7 +56,7 @@ void LGEView::generate_lge_frame(const uint8_t command, const uint16_t address_a
         (uint8_t)(address_b >> 8),
     };
 
-    data.insert(data.begin(), header.begin(), header.end());
+    data.prepend(header, sizeof(header));
 
     frame_size = rfm69.gen_frame(data);
 
@@ -67,7 +67,7 @@ void LGEView::generate_lge_frame(const uint8_t command, const uint16_t address_a
 void LGEView::generate_frame_touche() {
     // 0001.89s
     // 0D 96 02 12 0E 00 46 28 01 45 27 01 44 23 66 30
-    std::vector<uint8_t> data{0x46, 0x28, 0x01, 0x45, 0x27, 0x01, 0x44, 0x23};
+    ByteBuf data{0x46, 0x28, 0x01, 0x45, 0x27, 0x01, 0x44, 0x23};
 
     console.write("\n" STR_COLOR_LIGHT_GREY "Touche:");
     generate_lge_frame(0x96, (field_player.value() << 8) | field_room.value(), 0x0001, data);
@@ -78,9 +78,8 @@ void LGEView::generate_frame_nickname() {
     // 30 02 1A 00 19 00 FF 00 02 19 42 52 45 42 49 53 20 00 00 00 00 00 00 00 00 00
     // 04 01 B0 04 7F 1F 11 33 40 1F 22 01 07 00 00 01 07 00 00 63 05 00 00 99 A2
 
-    std::vector<uint8_t> data{};
-    std::array<uint8_t, 3> data_header = {0xFF, 0x00, 0x02};
-    std::array<uint8_t, 22> data_footer = {
+    ByteBuf data{0xFF, 0x00, 0x02};
+    const uint8_t data_footer[22] = {
         0x01, 0xB0, 0x04, 0x7F,
         0x1F, 0x11, 0x33, 0x40,
         0x1F, 0x22, 0x01, 0x07,
@@ -91,8 +90,6 @@ void LGEView::generate_frame_nickname() {
 
     // data_header[2] = field_room.value();	// ?
     // data_footer[0] = field_room.value();	// ?
-
-    data.insert(data.begin(), data_header.begin(), data_header.end());
 
     data.push_back(field_player.value());
 
@@ -109,7 +106,7 @@ void LGEView::generate_frame_nickname() {
 
     data.push_back(field_team.value());
 
-    data.insert(data.end(), data_footer.begin(), data_footer.end());
+    data.append(data_footer, sizeof(data_footer));
 
     console.write("\n" STR_COLOR_YELLOW "Set nickname:");
 
@@ -122,11 +119,8 @@ void LGEView::generate_frame_team() {
     // 02 56 45 52 54 45 00 00 00 00 00 00 00 00 00 00 00 01 03 42 4C 45 55 45 00 00
     // 00 00 00 00 00 00 00 00 00 02 43 29
 
-    std::vector<uint8_t> data{};
-    std::array<uint8_t, 2> data_header = {0x02, 0x01};
+    ByteBuf data{0x02, 0x01};
     uint32_t c;
-
-    data.insert(data.begin(), data_header.begin(), data_header.end());
 
     data.push_back(field_team.value());
 
@@ -152,11 +146,8 @@ void LGEView::generate_frame_broadcast_nickname() {
     // 07 50 4F 4E 45 59 20 00 00 00 00 00 00 00 00 00 00 05 1B 41 42 42 59 20 00 00
     // 00 00 00 00 00 00 00 00 00 04 0A 02
 
-    std::vector<uint8_t> data{};
-    std::array<uint8_t, 2> data_header = {0x02, 0x01};
+    ByteBuf data{0x02, 0x01};
     uint32_t c;
-
-    data.insert(data.begin(), data_header.begin(), data_header.end());
 
     data.push_back(field_player.value());
 
@@ -181,7 +172,7 @@ void LGEView::generate_frame_broadcast_nickname() {
 void LGEView::generate_frame_start() {
     // 0166.13s:
     // 0A 05 FF FF FF FF 02 EC FF FF FF A3 35
-    std::vector<uint8_t> data{0x02, 0xEC, 0xFF, 0xFF, 0xFF};
+    ByteBuf data{0x02, 0xEC, 0xFF, 0xFF, 0xFF};
 
     // data[0] = field_room.value();	// ?
 
@@ -190,7 +181,7 @@ void LGEView::generate_frame_start() {
 }
 
 void LGEView::generate_frame_gameover() {
-    std::vector<uint8_t> data{(uint8_t)field_room.value()};
+    ByteBuf data{(uint8_t)field_room.value()};
 
     console.write("\n" STR_COLOR_RED "Gameover:");
     generate_lge_frame(0x0D, data);
@@ -214,7 +205,7 @@ void LGEView::generate_frame_collier() {
     uint8_t checksum = 0;
     uint8_t id = (uint8_t)field_id.value();
 
-    std::vector<uint8_t> data{
+    ByteBuf data{
         id,
         flags,
         (uint8_t)field_room.value(),

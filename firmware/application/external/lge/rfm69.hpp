@@ -23,12 +23,54 @@
 #ifndef __RFM69_H__
 #define __RFM69_H__
 
+#include <cstddef>
 #include <cstdint>
-#include <vector>
+#include <cstring>
+#include <initializer_list>
 
 #include "utility.hpp"
 
 namespace ui::external_app::lge {
+
+struct ByteBuf {
+    static constexpr size_t kCapacity = 256;
+    uint8_t buf[kCapacity]{};
+    size_t len{0};
+
+    ByteBuf() = default;
+    ByteBuf(std::initializer_list<uint8_t> init) {
+        for (uint8_t v : init) push_back(v);
+    }
+
+    uint8_t* data() { return buf; }
+    const uint8_t* data() const { return buf; }
+    size_t size() const { return len; }
+    uint8_t* begin() { return buf; }
+    uint8_t* end() { return buf + len; }
+    const uint8_t* begin() const { return buf; }
+    const uint8_t* end() const { return buf + len; }
+
+    void push_back(uint8_t v) {
+        if (len < kCapacity) buf[len++] = v;
+    }
+
+    void append(const uint8_t* src, size_t n) {
+        if (len + n > kCapacity) n = kCapacity - len;
+        memcpy(buf + len, src, n);
+        len += n;
+    }
+
+    void prepend(const uint8_t* src, size_t n) {
+        if (len + n > kCapacity) return;
+        memmove(buf + n, buf, len);
+        memcpy(buf, src, n);
+        len += n;
+    }
+
+    void prepend_byte(uint8_t v) {
+        prepend(&v, 1);
+    }
+};
 
 class RFM69 {
    public:
@@ -47,7 +89,7 @@ class RFM69 {
         num_preamble_ = num_preamble;
     };
 
-    uint32_t gen_frame(std::vector<uint8_t>& payload);
+    uint32_t gen_frame(ByteBuf& payload);
 
    private:
     uint8_t num_preamble_{5};

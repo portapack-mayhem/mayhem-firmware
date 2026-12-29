@@ -57,8 +57,8 @@ void SnakeView::init_game() {
     GAME_AREA_HEIGHT = (SCREEN_HEIGHT - INFO_BAR_HEIGHT - 2);
     GRID_WIDTH = ((SCREEN_WIDTH - 2) / SNAKE_SIZE);
     GRID_HEIGHT = (GAME_AREA_HEIGHT / SNAKE_SIZE);
-    snake_x.resize(GRID_WIDTH * GRID_HEIGHT);
-    snake_y.resize(GRID_WIDTH * GRID_HEIGHT);
+    snake_x = std::make_unique<int16_t[]>(GRID_WIDTH * GRID_HEIGHT);
+    snake_y = std::make_unique<int16_t[]>(GRID_WIDTH * GRID_HEIGHT);
     snake_x[0] = GRID_WIDTH / 2;
     snake_y[0] = GRID_HEIGHT / 2;
     snake_length = 1;

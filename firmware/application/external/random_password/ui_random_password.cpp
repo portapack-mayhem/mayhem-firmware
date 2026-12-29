@@ -210,17 +210,19 @@ void RandomPasswordView::on_data(uint32_t value, bool is_data) {
         seed = static_cast<unsigned int>(value);
         text_seed.set(to_string_dec_uint(check_show_seeds.value() ? seed : 0));
 
-        /// v feed deque
-        seeds_deque.push_back(value);
-        if (seeds_deque.size() > MAX_DIGITS * 2) {
-            seeds_deque.pop_front();
+        /// v feed seed ring buffer
+        if (seeds_count_ < kSeedCap) {
+            seeds_[(seeds_head_ + seeds_count_) % kSeedCap] = value;
+            ++seeds_count_;
+        } else {
+            seeds_[seeds_head_] = value;
+            seeds_head_ = (seeds_head_ + 1) % kSeedCap;
         }
+        ///^ feed seed ring buffer
 
-        ///^ feed deque
+        progressbar.set_value(seeds_count_);
 
-        progressbar.set_value(seeds_deque.size());
-
-        if (flooding && seeds_deque.size() >= MAX_DIGITS * 2) {
+        if (flooding && seeds_count_ >= kSeedCap) {
             new_password();
         }
 
@@ -231,7 +233,8 @@ void RandomPasswordView::on_data(uint32_t value, bool is_data) {
 }
 
 void RandomPasswordView::clean_buffer() {
-    seeds_deque.clear();
+    seeds_head_ = 0;
+    seeds_count_ = 0;
 }
 
 void RandomPasswordView::on_freqchg(int64_t freq) {
@@ -260,7 +263,7 @@ bool RandomPasswordView::isdigit(char c) {
 }
 
 void RandomPasswordView::new_password() {
-    if (seeds_deque.size() < MAX_DIGITS * 2) {
+    if (seeds_count_ < kSeedCap) {
         seeds_buffer_not_full = true;
         text_generated_passwd.set("wait seeds buffer full");
         text_char_type_hints.set("then press generate");
@@ -296,9 +299,9 @@ void RandomPasswordView::new_password() {
 
     /// roll worker
     for (int i = 0; i < password_length * 2; i += 2) {
-        unsigned int seed = seeds_deque[i];
+        unsigned int seed = seed_at(i);
         srand(seed);
-        uint8_t rollnum = (uint8_t)(seeds_deque[i + 1] % 128);
+        uint8_t rollnum = (uint8_t)(seed_at(i + 1) % 128);
         uint8_t nu = 0;
         for (uint8_t o = 0; o < rollnum; ++o) nu = rand();
         nu++;
@@ -391,8 +394,8 @@ void RandomPasswordView::paint_password_hints() {
 
 std::string RandomPasswordView::generate_log_line() {
     std::string seeds_set = "";
-    for (unsigned int seed : seeds_deque) {
-        seeds_set += to_string_dec_uint(seed);
+    for (uint8_t i = 0; i < seeds_count_; ++i) {
+        seeds_set += to_string_dec_uint(seed_at(i));
         seeds_set += " ";
     }
     std::string line = "\npassword=" + password +
