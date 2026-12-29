@@ -55,8 +55,6 @@ using namespace sstv;
 
 namespace ui::external_app::sstvrx {
 
-#define FMR_BTNGRID_TOP 60
-
 #if SSTVRX_ENABLE_LOGGER
 class SstvRxLogger {
    public:
