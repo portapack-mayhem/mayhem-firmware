@@ -193,6 +193,22 @@ static bool standalone_radio_tx = false;
 static bool standalone_audio_active = false;
 static uint32_t standalone_rx_sample_rate = 0;
 static uint32_t standalone_rx_bandwidth = 0;
+static size_t standalone_bundled_bb_size = 0;
+static uint32_t standalone_bundled_bb_hdr[4] = {};
+
+void standalone_set_bundled_baseband(size_t bb_size) {
+    standalone_bundled_bb_size = bb_size;
+    if (bb_size >= 16U) {
+        const auto* m4 = reinterpret_cast<const uint32_t*>(portapack::memory::map::m4_code.base());
+        for (size_t i = 0; i < 4U; ++i) {
+            standalone_bundled_bb_hdr[i] = m4[i];
+        }
+    }
+}
+
+void standalone_clear_bundled_baseband() {
+    standalone_bundled_bb_size = 0;
+}
 
 static void on_standalone_baseband_event() {
     if (standaloneView != nullptr) {
@@ -245,51 +261,75 @@ static void ext_baseband_stop() {
 }
 
 static bool ext_baseband_start_file(const char* path, void* user_ipc, size_t user_ipc_size) {
-    if (!path || path[0] == '\0' || standaloneView == nullptr) {
+    if (standaloneView == nullptr) {
         return false;
     }
     if (standalone_bb_running || baseband::is_image_running()) {
         return false;
     }
 
-    // Convert ASCII/UTF-8 path into FatFS TCHAR without heap allocation.
-    TCHAR wpath[128];
-    size_t path_len = 0;
-    while (path[path_len] != '\0' && path_len < (sizeof(wpath) / sizeof(wpath[0]) - 1)) {
-        wpath[path_len] = static_cast<TCHAR>(static_cast<unsigned char>(path[path_len]));
-        ++path_len;
-    }
-    if (path[path_len] != '\0') {
-        return false;
-    }
-    wpath[path_len] = 0;
-
-    FIL fp;
-    if (f_open(&fp, wpath, FA_READ) != FR_OK) {
-        return false;
-    }
-
-    const size_t file_size = static_cast<size_t>(f_size(&fp));
-    if (file_size < 0x40U || file_size > portapack::memory::map::m4_code.size()) {
-        f_close(&fp);
-        return false;
-    }
-
-    auto* dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
-    alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
-    size_t offset = 0;
-    while (offset < file_size) {
-        const UINT chunk = static_cast<UINT>(
-            std::min<size_t>(std::filesystem::max_file_block_size, file_size - offset));
-        UINT bytes_read = 0;
-        if (f_read(&fp, sector_buf, chunk, &bytes_read) != FR_OK || bytes_read != chunk) {
-            f_close(&fp);
+    bool use_bundled = (path == nullptr || path[0] == '\0');
+    if (!use_bundled) {
+        // Convert ASCII/UTF-8 path into FatFS TCHAR without heap allocation.
+        TCHAR wpath[128];
+        size_t path_len = 0;
+        while (path[path_len] != '\0' && path_len < (sizeof(wpath) / sizeof(wpath[0]) - 1)) {
+            wpath[path_len] = static_cast<TCHAR>(static_cast<unsigned char>(path[path_len]));
+            ++path_len;
+        }
+        if (path[path_len] != '\0') {
             return false;
         }
-        memcpy(dst + offset, sector_buf, bytes_read);
-        offset += bytes_read;
+        wpath[path_len] = 0;
+
+        FIL fp;
+        if (f_open(&fp, wpath, FA_READ) != FR_OK) {
+            // Fall back to embedded .ppbb when app was loaded as a single-file bundle
+            // (from SD card without separate .ppbb, or over I2C with no SD card).
+            if (standalone_bundled_bb_size >= 0x40U) {
+                use_bundled = true;
+            } else {
+                return false;
+            }
+        } else {
+            const size_t file_size = static_cast<size_t>(f_size(&fp));
+            if (file_size < 0x40U || file_size > portapack::memory::map::m4_code.size()) {
+                f_close(&fp);
+                return false;
+            }
+
+            auto* dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
+            alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
+            size_t offset = 0;
+            while (offset < file_size) {
+                const UINT chunk = static_cast<UINT>(
+                    std::min<size_t>(std::filesystem::max_file_block_size, file_size - offset));
+                UINT bytes_read = 0;
+                if (f_read(&fp, sector_buf, chunk, &bytes_read) != FR_OK || bytes_read != chunk) {
+                    f_close(&fp);
+                    return false;
+                }
+                memcpy(dst + offset, sector_buf, bytes_read);
+                offset += bytes_read;
+            }
+            f_close(&fp);
+            // SD load replaced m4_code, so invalidate any previously staged bundle.
+            standalone_bundled_bb_size = 0;
+        }
     }
-    f_close(&fp);
+
+    if (use_bundled) {
+        if (standalone_bundled_bb_size < 0x40U ||
+            standalone_bundled_bb_size > portapack::memory::map::m4_code.size()) {
+            return false;
+        }
+        // Restore first 16 bytes in case a previous hard stop installed halt_m4_with_stub().
+        auto* m4 = reinterpret_cast<volatile uint32_t*>(portapack::memory::map::m4_code.base());
+        for (size_t i = 0; i < 4U; ++i) {
+            m4[i] = standalone_bundled_bb_hdr[i];
+        }
+        __DMB();
+    }
 
     const auto* hdr_words = reinterpret_cast<const uint32_t*>(portapack::memory::map::m4_code.base());
     const uint32_t magic = hdr_words[STANDALONE_BASEBAND_MAGIC_VECTOR_OFFSET / 4U];
@@ -701,6 +741,7 @@ void StandaloneView::on_after_attach() {
 void StandaloneView::on_before_detach() {
     get_application_information()->shutdown();
     standalone_cleanup_hardware();
+    standalone_clear_bundled_baseband();
     standaloneView = nullptr;
     context().focus_manager().clearMirror();
 }

@@ -159,6 +159,12 @@ inline bool run_image(const char* ppbb_path, IPC& ipc) {
     return run_image(ppbb_path, &ipc, sizeof(IPC));
 }
 
+// Launch the .ppbb embedded inside this single-file bundled .ppmp (works from SD and I2C).
+template <typename IPC>
+inline bool run_image(IPC& ipc) {
+    return run_image(nullptr, &ipc, sizeof(IPC));
+}
+
 inline void shutdown() {
     if (_api && _api->baseband_stop) {
         _api->baseband_stop();

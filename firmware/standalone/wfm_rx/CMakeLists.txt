@@ -24,10 +24,10 @@ if(NOT EXISTS "${sdk}/common/standalone_app.hpp")
     message(FATAL_ERROR "Set MAYHEM_ROOT to a Mayhem source checkout")
 endif()
 
-# --- 1. Cortex-M0 Standalone WFM Receiver UI (.ppmp) ---
+# --- 1. Cortex-M0 Standalone WFM Receiver UI (raw M0 binary) ---
 include("${sdk}/standalone/common/ui/standalone_app.cmake")
-add_standalone_app(wfm_rx_app
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppmp"
+add_standalone_app(wfm_rx_m0
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.m0.bin"
     SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/wfm_rx_view.cpp"
@@ -50,5 +50,17 @@ add_standalone_baseband(wfm_rx_bb
         "${sdk}/common/dsp_iir.cpp"
     INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}"
     FLASH_SIZE 40k
-    RAM_SIZE 56k
+    RAM_SIZE 36k
 )
+
+# --- 3. Single-file self-contained bundle (wfm_rx.ppmp = M0 + M4 + PPBB trailer) ---
+add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppmp"
+    COMMAND python3 "${sdk}/standalone/common/baseband/bundle_ppmp.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.m0.bin"
+        "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppbb"
+        "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppmp"
+    DEPENDS wfm_rx_m0 wfm_rx_bb "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.m0.bin" "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppbb"
+    VERBATIM
+)
+add_custom_target(wfm_rx_app ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/wfm_rx.ppmp")

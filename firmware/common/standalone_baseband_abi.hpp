@@ -81,4 +81,20 @@ struct standalone_radio_config_t {
     uint8_t reserved[2];
 };
 
+// Optional 16-byte trailer appended at the very end of a single-file .ppmp
+// bundle that embeds a Cortex-M4 .ppbb image (works from SD card and I2C):
+//   [0 .. app_size)                       M0 .ppmp image
+//   [app_size .. bb_offset)               zero pad (128-byte aligned)
+//   [bb_offset .. bb_offset + bb_size)    M4 .ppbb raw binary
+//   [bb_offset + bb_size .. total - 16)   zero pad (total size 128-byte aligned)
+//   [total - 16 .. total)                 standalone_bundle_trailer_t
+constexpr uint32_t STANDALONE_BUNDLE_TRAILER_MAGIC = STANDALONE_BASEBAND_MAGIC;  // "PPBB"
+
+struct standalone_bundle_trailer_t {
+    uint32_t app_size;   // Exact M0 .ppmp size in bytes
+    uint32_t bb_offset;  // Byte offset of embedded .ppbb (>= app_size, 4/128-byte aligned)
+    uint32_t bb_size;    // Exact M4 .ppbb size in bytes
+    uint32_t magic;      // STANDALONE_BUNDLE_TRAILER_MAGIC ("PPBB")
+};
+
 #endif /* __STANDALONE_BASEBAND_ABI_H__ */

@@ -102,9 +102,9 @@ WfmRxView::WfmRxView(Context& context, const Rect parent_rect)
     ipc_.stereo_en = stereo_en_ ? 1U : 0U;
     ipc_.config_seq = 1U;
 
-    if (!baseband::run_image(kBasebandPath, ipc_)) {
+    if (!baseband::run_image(ipc_)) {
         text_bb_status.set_style(Theme::getInstance()->fg_red);
-        text_bb_status.set("BB ERR: /APPS/wfm_rx.ppbb");
+        text_bb_status.set("BB ERR: wfm_rx baseband");
         return;
     }
 

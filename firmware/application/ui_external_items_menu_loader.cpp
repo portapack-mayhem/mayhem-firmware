@@ -3,6 +3,7 @@
 #include "sd_card.hpp"
 #include "file_path.hpp"
 #include "ui_standalone_view.hpp"
+#include "baseband_api.hpp"
 
 #include "i2cdevmanager.hpp"
 #include "i2cdev_ppmod.hpp"
@@ -13,6 +14,26 @@ namespace ui {
 namespace {
 std::string bundled_app_name;
 size_t bundled_offset = 0;
+
+bool is_valid_bundle_trailer(const standalone_bundle_trailer_t& t, size_t total_size) {
+    if (t.magic != STANDALONE_BUNDLE_TRAILER_MAGIC) return false;
+    if (t.app_size < sizeof(standalone_application_information_t)) return false;
+    if (t.bb_offset < t.app_size || (t.bb_offset - t.app_size) >= 128U || (t.bb_offset & 3U) != 0U) return false;
+    if (t.bb_size < 0x40U || t.bb_size > portapack::memory::map::m4_code.size()) return false;
+    if (t.bb_offset > total_size || t.bb_size > (total_size - t.bb_offset)) return false;
+    const size_t min_total = t.bb_offset + t.bb_size + sizeof(standalone_bundle_trailer_t);
+    return (min_total <= total_size) && ((total_size - min_total) < 128U);
+}
+
+void relocate_standalone_app(uint8_t* app_image, size_t app_size) {
+    const uint32_t max_reloc = 0xADB10000U + static_cast<uint32_t>(portapack::memory::map::standalone_app.size());
+    for (size_t i = 0; i < app_size / 4U; ++i) {
+        uint32_t* ptr = reinterpret_cast<uint32_t*>(&app_image[i * 4U]);
+        if (*ptr >= 0xADB10000U && *ptr < max_reloc) {
+            *ptr = *ptr - 0xADB10000U + reinterpret_cast<uint32_t>(app_image);
+        }
+    }
+}
 
 inline std::filesystem::path external_app_path(const std::string& app_name) {
     return apps_dir / std::filesystem::path{app_name + ".ppma"};
@@ -190,52 +211,99 @@ bool reload_bundled_baseband() {
                     auto dev2 = (i2cdev::I2cDev_PPmod*)i2cdev::I2CDevManager::get_dev_by_model(I2C_DEVMDL::I2CDECMDL_PPMOD);
                     if (dev2) {
                         const auto binary_size = appInfo->binary_size;
+                        const size_t max_bundle_size =
+                            portapack::memory::map::standalone_app.size() +
+                            portapack::memory::map::m4_code.size() + 256U;
                         if (binary_size < sizeof(standalone_application_information_t) ||
-                            binary_size > portapack::memory::map::standalone_app.size()) {
+                            binary_size > max_bundle_size) {
                             nav.display_modal("Error", "Unable to download app.");
                             return;
                         }
+
+                        auto fetch_block = [&](size_t block_offset, std::vector<uint8_t>& out) -> bool {
+                            for (uint8_t err = 0; err <= 5; ++err) {
+                                out = dev2->downloadStandaloneApp(i, block_offset);
+                                if (out.size() == 128U) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        };
+
+                        dev2->lockDevice();
+
+                        // Detect optional 16-byte PPBB bundle trailer in the final 128-byte block.
+                        bool has_bundle = false;
+                        standalone_bundle_trailer_t trailer{};
+                        if (appInfo->header_version >= 5U && binary_size >= 128U && (binary_size % 128U) == 0U) {
+                            std::vector<uint8_t> last_block;
+                            if (!fetch_block(binary_size - 128U, last_block)) {
+                                nav.display_modal("Error", "Unable to download app.");
+                                dev2->unlockDevice();
+                                return;
+                            }
+                            memcpy(&trailer, last_block.data() + (128U - sizeof(trailer)), sizeof(trailer));
+                            has_bundle = is_valid_bundle_trailer(trailer, binary_size);
+                        }
+
+                        const size_t app_size = has_bundle ? trailer.app_size : binary_size;
                         const bool high_load = (appInfo->header_version >= 5U);
                         const size_t aligned_size = high_load
-                                                        ? ((binary_size + 511U) & ~size_t{511U})
-                                                        : binary_size;
-                        if (aligned_size > portapack::memory::map::standalone_app.size()) {
+                                                        ? ((app_size + 511U) & ~size_t{511U})
+                                                        : app_size;
+                        if (app_size > portapack::memory::map::standalone_app.size() ||
+                            aligned_size > portapack::memory::map::standalone_app.size()) {
                             nav.display_modal("Error", "Unable to download app.");
+                            dev2->unlockDevice();
                             return;
                         }
-                        dev2->lockDevice();
-                        // Legacy apps (< v5) load at standalone_app.base() (0x10000000) for full compatibility.
+
+                        // Legacy apps (< v5) load at standalone_app.base() (0x10000000).
                         // v5+ apps load 512-byte aligned at the top of standalone_app so lower local_sram_0
                         // remains free for a standalone M4 baseband's RAM.
                         auto app_image = reinterpret_cast<uint8_t*>(
                             high_load
                                 ? (portapack::memory::map::standalone_app.end() - aligned_size)
                                 : portapack::memory::map::standalone_app.base());
-                        uint8_t errorcnt = 0;
-                        for (size_t j = 0; j < binary_size; j += 128) {
-                            errorcnt = 0;
-                            do {
-                                auto segment = dev2->downloadStandaloneApp(i, j);
-                                if (segment.size() != 128) {
-                                    errorcnt++;
-                                    if (errorcnt > 5) {
-                                        break;
-                                    }
-                                } else {
-                                    const size_t copy_len = std::min<size_t>(segment.size(), binary_size - j);
-                                    std::copy(segment.begin(), segment.begin() + copy_len, app_image + j);
-                                    break;
-                                }
-                            } while (1);  // when ok, break. when errorcnt > 5, break
-                            if (errorcnt > 5) {
+
+                        std::vector<uint8_t> segment;
+                        for (size_t j = 0; j < app_size; j += 128U) {
+                            if (!fetch_block(j, segment)) {
                                 nav.display_modal("Error", "Unable to download app.");
                                 dev2->unlockDevice();
                                 return;
                             }
+                            const size_t copy_len = std::min<size_t>(segment.size(), app_size - j);
+                            memcpy(app_image + j, segment.data(), copy_len);
+                        }
+
+                        if (has_bundle) {
+                            // Stream embedded M4 baseband directly into m4_code (Bank 2) — zero Bank 1 overhead.
+                            baseband::shutdown();
+                            auto* m4_dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
+                            size_t copied = 0;
+                            while (copied < trailer.bb_size) {
+                                const size_t src_off = trailer.bb_offset + copied;
+                                const size_t blk_off = src_off & ~size_t{127U};
+                                const size_t in_blk = src_off - blk_off;
+                                if (!fetch_block(blk_off, segment)) {
+                                    standalone_clear_bundled_baseband();
+                                    nav.display_modal("Error", "Unable to download app.");
+                                    dev2->unlockDevice();
+                                    return;
+                                }
+                                const size_t chunk = std::min<size_t>(128U - in_blk, trailer.bb_size - copied);
+                                memcpy(m4_dst + copied, segment.data() + in_blk, chunk);
+                                copied += chunk;
+                            }
+                            standalone_set_bundled_baseband(trailer.bb_size);
+                        } else {
+                            standalone_clear_bundled_baseband();
                         }
 
                         nav.release_top_view();
-                        if (!run_module_app(nav, app_image, binary_size)) {
+                        if (!run_module_app(nav, app_image, app_size)) {
+                            standalone_clear_bundled_baseband();
                             nav.display_modal("Error", "Unable to run downloaded app.");
                         }
                         dev2->unlockDevice();
@@ -462,16 +530,34 @@ bool reload_bundled_baseband() {
     if (openError)
         return false;
 
-    const size_t app_size = app.size();
-    if (app_size < sizeof(standalone_application_information_t) ||
-        app_size > portapack::memory::map::standalone_app.size())
+    const size_t total_size = app.size();
+    const size_t max_bundle_size =
+        portapack::memory::map::standalone_app.size() +
+        portapack::memory::map::m4_code.size() + 256U;
+    if (total_size < sizeof(standalone_application_information_t) ||
+        total_size > max_bundle_size)
         return false;
 
     uint32_t header_version = 0;
     auto hdrRead = app.read(&header_version, sizeof(header_version));
     if (!hdrRead || hdrRead.value() != sizeof(header_version))
         return false;
-    if (!app.seek(0))
+
+    // Detect optional 16-byte PPBB bundle trailer at end of file.
+    bool has_bundle = false;
+    standalone_bundle_trailer_t trailer{};
+    if (header_version >= 5U &&
+        total_size >= sizeof(standalone_application_information_t) + sizeof(trailer)) {
+        if (app.seek(total_size - sizeof(trailer))) {
+            auto trRead = app.read(&trailer, sizeof(trailer));
+            if (trRead && trRead.value() == sizeof(trailer)) {
+                has_bundle = is_valid_bundle_trailer(trailer, total_size);
+            }
+        }
+    }
+
+    const size_t app_size = has_bundle ? trailer.app_size : total_size;
+    if (app_size > portapack::memory::map::standalone_app.size())
         return false;
 
     // Legacy standalone apps (< v5, e.g. Pac-Man, DigitalRain, CW Studio) cannot
@@ -490,14 +576,14 @@ bool reload_bundled_baseband() {
             ? (portapack::memory::map::standalone_app.end() - aligned_size)
             : portapack::memory::map::standalone_app.base());
 
+    if (!app.seek(0))
+        return false;
+
     // Read through an AHB SRAM bounce buffer so SDMMC IDMAC never DMAs directly
     // into Local SRAM or across Local SRAM sub-bank boundaries.
     alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
     for (size_t file_read_index = 0; file_read_index < app_size; file_read_index += std::filesystem::max_file_block_size) {
-        auto bytes_to_read = std::filesystem::max_file_block_size;
-        if (file_read_index + std::filesystem::max_file_block_size > app_size)
-            bytes_to_read = app_size - file_read_index;
-
+        const size_t bytes_to_read = std::min<size_t>(std::filesystem::max_file_block_size, app_size - file_read_index);
         auto readResult = app.read(sector_buf, bytes_to_read);
         if (!readResult || readResult.value() != bytes_to_read)
             return false;
@@ -505,12 +591,28 @@ bool reload_bundled_baseband() {
         memcpy(&app_image[file_read_index], sector_buf, bytes_to_read);
     }
 
-    for (size_t file_read_index = 0; file_read_index < app_size / 4; file_read_index++) {
-        uint32_t* ptr = reinterpret_cast<uint32_t*>(&app_image[file_read_index * 4]);
+    relocate_standalone_app(app_image, app_size);
 
-        if (*ptr >= 0xADB10000 && *ptr < (0xADB10000 + 64 * 1024)) {
-            *ptr = *ptr - 0xADB10000 + (uint32_t)app_image;
+    if (has_bundle) {
+        // Stream embedded M4 baseband directly into m4_code (Bank 2).
+        baseband::shutdown();
+        if (!app.seek(trailer.bb_offset)) {
+            standalone_clear_bundled_baseband();
+            return false;
         }
+        auto* m4_dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
+        for (size_t off = 0; off < trailer.bb_size; off += std::filesystem::max_file_block_size) {
+            const size_t bytes_to_read = std::min<size_t>(std::filesystem::max_file_block_size, trailer.bb_size - off);
+            auto readResult = app.read(sector_buf, bytes_to_read);
+            if (!readResult || readResult.value() != bytes_to_read) {
+                standalone_clear_bundled_baseband();
+                return false;
+            }
+            memcpy(m4_dst + off, sector_buf, bytes_to_read);
+        }
+        standalone_set_bundled_baseband(trailer.bb_size);
+    } else {
+        standalone_clear_bundled_baseband();
     }
 
     m4_set_bundled_reloader(nullptr);
@@ -524,13 +626,7 @@ bool reload_bundled_baseband() {
         app_size > portapack::memory::map::standalone_app.size())
         return false;
 
-    for (size_t file_read_index = 0; file_read_index < app_size / 4; file_read_index++) {
-        uint32_t* ptr = reinterpret_cast<uint32_t*>(&app_image[file_read_index * 4]);
-
-        if (*ptr >= 0xADB10000 && *ptr < (0xADB10000 + 64 * 1024)) {
-            *ptr = *ptr - 0xADB10000 + (uint32_t)app_image;
-        }
-    }
+    relocate_standalone_app(app_image, app_size);
 
     m4_set_bundled_reloader(nullptr);
     nav.push<StandaloneView>(app_image);

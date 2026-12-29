@@ -29,6 +29,9 @@
 
 namespace ui {
 
+void standalone_set_bundled_baseband(size_t bb_size);
+void standalone_clear_bundled_baseband();
+
 class StandaloneView : public View {
    public:
     StandaloneView(NavigationView& nav, uint8_t* app_image);
