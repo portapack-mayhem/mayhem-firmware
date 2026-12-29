@@ -71,12 +71,42 @@
 #include "external/ais_rx/ais_app.hpp"
 #include "external/odid_rx/odid_app.hpp"
 #include "external/flippertx/ui_flippertx.hpp"
+#include "external/antenna_length/ui_whipcalc.hpp"
+#include "external/ehs_rx/ui_ehs_rx.hpp"
+#include "external/flex_rx/ui_flex_rx.hpp"
+#include "external/fmradio/ui_fmradio.hpp"
+#include "external/rds_rx/ui_rds_rx.hpp"
+#include "external/sstvrx/ui_sstvrx.hpp"
+#include "external/subghz_chat/ui_subghz_chat.hpp"
+#include "external/wifi_rx/ui_wifi_rx.hpp"
 #endif
 
 #if FLASH_TIER >= 2
 // For hackrf PRO
 #include "external/analogtv/analog_tv_app.hpp"
 #include "external/protoview/ui_protoview.hpp"
+#include "external/antplus_rx/ui_antplus_rx.hpp"
+#include "external/antplus_tx/ui_antplus_tx.hpp"
+#include "external/app_manager/ui_app_manager.hpp"
+#include "external/aprs_tx/ui_aprs_tx.hpp"
+#include "external/fileshare/ui_file_share.hpp"
+#include "external/flex_tx/ui_flex_tx.hpp"
+#include "external/fpv_rx/ui_fpv_rx.hpp"
+#include "external/ft8_rx/ui_ft8_rx.hpp"
+#include "external/gsm_rx/ui_gsm_rx.hpp"
+#include "external/horus_rx/ui_horus_rx.hpp"
+#include "external/iridium_rx/ui_iridium_rx.hpp"
+#include "external/lte_rx/ui_lte_rx.hpp"
+#include "external/nr_rx/ui_nr_rx.hpp"
+#include "external/scanner/ui_scanner.hpp"
+#include "external/siggen/ui_siggen.hpp"
+#include "external/spainter/ui_spectrum_painter.hpp"
+#include "external/spec_an/ui_spec_an.hpp"
+#include "external/tempest_rx/ui_tempest_rx.hpp"
+#include "external/tetra_rx/ui_tetra_rx.hpp"
+#include "external/umts_rx/ui_umts_rx.hpp"
+#include "external/vdl2_rx/ui_vdl2_rx.hpp"
+#include "external/wefax_rx/ui_wefax_rx.hpp"
 #endif
 
 #include "core_control.hpp"
@@ -118,10 +148,31 @@ const NavigationView::AppList NavigationView::appList = {
     {"aprsrx", "APRS", RX, Color::green(), &bitmap_icon_aprs, new ViewFactory<ui::external_app::aprs_rx::APRSRXView>()},
     {"aisrx", "AIS", RX, Color::green(), &bitmap_icon_ais, new ViewFactory<ui::external_app::ais_rx::AISAppView>()},
     {"odidrx", "Drone RID", RX, Color::yellow(), &bitmap_icon_drone, new ViewFactory<ui::external_app::odid_rx::ODIDAppView>()},
+    {"ehs_rx", "ModeS EHS", RX, Color::yellow(), &bitmap_icon_adsb, new ViewFactory<ui::external_app::ehs_rx::EhsRxView>()},
+    {"flex_rx", "FLEX RX", RX, Color::yellow(), &bitmap_icon_pocsag, new ViewFactory<ui::external_app::flex_rx::FlexAppView>()},
+    {"fmradio", "Radio", RX, Color::green(), &bitmap_icon_speaker, new ViewFactory<ui::external_app::fmradio::FmRadioView>()},
+    {"rds_rx", "RDS RX", RX, Color::green(), &bitmap_icon_rds, new ViewFactory<ui::external_app::rds_rx::RdsRxView>()},
+    {"sstvrx", "SSTV RX", RX, Color::yellow(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::sstvrx::SstvRxView>()},
+    {"wifi_rx", "Wi-Fi Scanner", RX, Color::yellow(), &bitmap_icon_search, new ViewFactory<ui::external_app::wifi_rx::WifiRxView>()},
 #endif
 #if FLASH_TIER >= 2
     {"analogtv", "Analog TV", RX, Color::yellow(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::analogtv::AnalogTvView>()},
     {"protoview", "ProtoView", RX, Color::yellow(), &bitmap_icon_remote, new ViewFactory<ui::external_app::protoview::ProtoView>()},
+    {"antplus_rx", "ANT+ RX", RX, Color::yellow(), &bitmap_icon_receivers, new ViewFactory<ui::external_app::antplus_rx::AntPlusRxView>()},
+    {"fpv_rx", "FPV Video", RX, Color::orange(), &bitmap_icon_camera, new ViewFactory<ui::external_app::fpv_rx::FpvRxView>()},
+    {"ft8_rx", "FT8", RX, Color::yellow(), &bitmap_icon_modem, new ViewFactory<ui::external_app::ft8_rx::FT8RxView>()},
+    {"gsm_rx", "GSM Scan", RX, Color::yellow(), &bitmap_icon_scanner, new ViewFactory<ui::external_app::gsm_rx::GsmRxView>()},
+    {"horus_rx", "Horus", RX, Color::yellow(), &bitmap_icon_sonde, new ViewFactory<ui::external_app::horus_rx::HorusRxView>()},
+    {"iridium_rx", "Iridium IRA", RX, Color::yellow(), &bitmap_icon_sonde, new ViewFactory<ui::external_app::iridium_rx::IridiumRxView>()},
+    {"lte_rx", "LTE Scan", RX, Color::orange(), &bitmap_icon_scanner, new ViewFactory<ui::external_app::lte_rx::LteRxView>()},
+    {"nr_rx", "5G NR Scan", RX, Color::yellow(), &bitmap_icon_scanner, new ViewFactory<ui::external_app::nr_rx::NrRxView>()},
+    {"scanner", "Scanner", RX, Color::green(), &bitmap_icon_scanner, new ViewFactory<ui::external_app::scanner::ScannerView>()},
+    {"spec_an", "Spectrum", RX, Color::green(), &bitmap_icon_looking, new ViewFactory<ui::external_app::spec_an::SpecAnView>()},
+    {"tempest_rx", "TEMPEST RX", RX, Color::orange(), &bitmap_icon_sstv, new ViewFactory<ui::external_app::tempest_rx::TempestRxView>()},
+    {"tetra_rx", "Tetra", RX, Color::yellow(), &bitmap_icon_tetra, new ViewFactory<ui::external_app::tetra_rx::TetraRxView>()},
+    {"umts_rx", "3G UMTS Scan", RX, Color::yellow(), &bitmap_icon_scanner, new ViewFactory<ui::external_app::umts_rx::UmtsRxView>()},
+    {"vdl2_rx", "VDL2 RX", RX, Color::green(), &bitmap_icon_adsb, new ViewFactory<ui::external_app::vdl2_rx::VDL2RxView>()},
+    {"wefax_rx", "WeFax", RX, Color::yellow(), &bitmap_icon_noaa, new ViewFactory<ui::external_app::wefax_rx::WeFaxRxView>()},
 #endif
     {"blerx", "BLE Rx", RX, Color::green(), &bitmap_icon_btle, new ViewFactory<BLERxView>()},
     {"pocsag", "POCSAG", RX, Color::green(), &bitmap_icon_pocsag, new ViewFactory<POCSAGAppView>()},
@@ -138,11 +189,24 @@ const NavigationView::AppList NavigationView::appList = {
     {"flippertx", "FlipperTx", TX, Color::yellow(), &bitmap_icon_remote, new ViewFactory<ui::external_app::flippertx::FlipperTxView>()},
 #endif
 #if FLASH_TIER >= 2
-
+    {"antplus_tx", "ANT+ TX", TX, Color::yellow(), &bitmap_icon_transmit, new ViewFactory<ui::external_app::antplus_tx::AntPlusTxView>()},
+    {"aprs_tx", "APRS TX", TX, Color::green(), &bitmap_icon_aprs, new ViewFactory<ui::external_app::aprs_tx::APRSTXView>()},
+    {"flex_tx", "FLEX TX", TX, Color::yellow(), &bitmap_icon_pocsag, new ViewFactory<ui::external_app::flex_tx::FlexTXView>()},
+    {"siggen", "Signal gen", TX, Color::green(), &bitmap_icon_cwgen, new ViewFactory<ui::external_app::siggen::SigGenView>()},
+    {"spainter", "S.Painter", TX, Color::yellow(), &bitmap_icon_paint, new ViewFactory<ui::external_app::spainter::SpectrumPainterView>()},
 #endif
     /* TRX ********************************************************************/
     {"microphone", "Mic", TRX, Color::green(), &bitmap_icon_microphone, new ViewFactory<MicTXView>()},
-    /* UTILITIES *************************************************************/
+#if FLASH_TIER >= 1
+    {"subghz_chat", "SubGhz Chat", TRX, Color::yellow(), &bitmap_icon_transceivers, new ViewFactory<ui::external_app::subghz_chat::SubGhzChatView>()},
+#endif
+#if FLASH_TIER >= 2
+    {"fileshare", "File Share", TRX, Color::yellow(), &bitmap_icon_file, new ViewFactory<ui::external_app::fileshare::FileShareView>()},
+#endif
+/* UTILITIES *************************************************************/
+#if FLASH_TIER >= 1
+    {"antenna_length", "Antenna Length", UTILITIES, Color::cyan(), &bitmap_icon_tools_antenna, new ViewFactory<ui::external_app::antenna_length::WhipCalcView>()},
+#endif
     {"filemanager", "File Manager", UTILITIES, Color::green(), &bitmap_icon_dir, new ViewFactory<FileManagerView>()},
     {"freqman", "Freq. Manager", UTILITIES, Color::green(), &bitmap_icon_freqman, new ViewFactory<FrequencyManagerView>()},
     {"iqtrim", "IQ Trim", UTILITIES, Color::orange(), &bitmap_icon_trim, new ViewFactory<IQTrimView>()},
@@ -151,6 +215,10 @@ const NavigationView::AppList NavigationView::appList = {
     //{"testapp", "Test App", UTILITIES, Color::dark_grey(), nullptr, new ViewFactory<TestView>()},
     // Dangerous apps.
     {nullptr, "Flash Utility", UTILITIES, Color::red(), &bitmap_icon_peripherals_details, new ViewFactory<FlashUtilityView>()},
+/* SETTINGS **************************************************************/
+#if FLASH_TIER >= 2
+    {"app_manager", "AppManager", SETTINGS, Color::cyan(), &bitmap_icon_setup, new ViewFactory<ui::external_app::app_manager::AppManagerView>()},
+#endif
 };
 
 bool NavigationView::StartAppByName(const char* name) {

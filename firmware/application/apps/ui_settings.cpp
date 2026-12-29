@@ -1299,6 +1299,7 @@ void SettingsMenuView::on_populate() {
 
     if (battery::BatteryManagement::isDetected()) add_item({"Battery", ui::Color::dark_cyan(), &bitmap_icon_batt_icon, [this]() { nav_.push<SetBatteryView>(); }});
 
+    add_apps(nav_, *this, SETTINGS);
     add_external_items(nav_, app_location_t::SETTINGS, *this, return_icon ? 1 : 0);
 }
 
