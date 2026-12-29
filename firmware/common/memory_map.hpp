@@ -139,6 +139,18 @@ static_assert(shared_memory.end() <= local_sram_0.end(),
 
 constexpr region_t m4_code_hackrf = local_sram_0;
 
+/* Standalone (.ppmp) and PPmod apps load at the start of bank 1. On HackRF One
+ * the top 8 KiB of bank 1 is live shared_memory, leaving 88 KiB; on Pro bank 1
+ * is 128 KiB and shared_memory sits in bank 2.
+ */
+#if defined(PORTAPACK_BOARD_PRALINE)
+constexpr region_t standalone_app = local_sram_0;
+#else
+constexpr region_t standalone_app{local_sram_0.base(), shared_memory.base() - local_sram_0.base()};
+static_assert(standalone_app.end() <= shared_memory.base(),
+              "standalone_app overlaps shared_memory");
+#endif
+
 } /* namespace map */
 } /* namespace memory */
 } /* namespace portapack */
