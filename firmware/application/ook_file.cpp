@@ -21,6 +21,8 @@
 
 #include "ook_file.hpp"
 
+#include <cstdlib>
+
 using namespace portapack;
 namespace fs = std::filesystem;
 
@@ -49,10 +51,15 @@ bool read_ook_file(const std::filesystem::path& path, ook_file_data& ook_data) {
     for (const auto& line : reader) {
         // Split the line into segments to extract each value
         size_t first_space = line.find(' ');
+        if (first_space == std::string::npos) return false;
         size_t second_space = line.find(' ', first_space + 1);
+        if (second_space == std::string::npos) return false;
         size_t third_space = line.find(' ', second_space + 1);
+        if (third_space == std::string::npos) return false;
         size_t fourth_space = line.find(' ', third_space + 1);
+        if (fourth_space == std::string::npos) return false;
         size_t fifth_space = line.find(' ', fourth_space + 1);
+        if (fifth_space == std::string::npos) return false;
 
         // Extract each component of the line
         std::string frequency_str = line.substr(0, first_space);
@@ -63,7 +70,7 @@ bool read_ook_file(const std::filesystem::path& path, ook_file_data& ook_data) {
         std::string payload_data = line.substr(fifth_space + 1);  // Extract binary payload as final value
 
         // Convert and assign frequency
-        ook_data.frequency = std::stoull(frequency_str);
+        ook_data.frequency = std::strtoull(frequency_str.c_str(), nullptr, 10);
         // Convert and assign symbol_rate
         ook_data.symbol_rate = static_cast<unsigned int>(atoi(symbol_rate_str.c_str()));
         // Convert and assign repeat count
