@@ -730,6 +730,8 @@ SettingBindings SatelliteTxView::bindings() {
         {"doppler_offset", &SatelliteTxView::doppler_setting},
         {"doppler_drift", &SatelliteTxView::drift_setting},
         {"doppler_pass", &SatelliteTxView::pass_setting},
+        {"gain", &SatelliteTxView::gain_setting},
+        {"amp", &SatelliteTxView::amp_setting},
     };
     struct Text {
         const char* key;
@@ -843,8 +845,8 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
 
     // tx_view shows what is in the model
     transmitter_model.set_target_frequency(frequency_setting);
-    transmitter_model.set_tx_gain(0);
-    transmitter_model.set_rf_amp(false);
+    transmitter_model.set_tx_gain(std::min<uint32_t>(gain_setting, 47));
+    transmitter_model.set_rf_amp(amp_setting);
 
     // continuous is never saved, see the destructor
     if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
@@ -940,6 +942,8 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
 // the next start sends a valid frame.
 void SatelliteTxView::clean_for_file() {
     frequency_setting = transmitter_model.target_frequency();
+    gain_setting = transmitter_model.tx_gain();
+    amp_setting = transmitter_model.rf_amp();
     if (profile_setting < satcore::profile_count && !(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);
     if (row_level(Row::Sync) == corrupted) sync_setting.clear();  // red, even when typed by hand
     if (!repeat_setting) repeat_setting = 1;                      // continuous: never by surprise

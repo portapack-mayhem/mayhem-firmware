@@ -219,8 +219,8 @@ class SatelliteTxView : public View {
 
     NavigationView& nav_;
 
-    // Saved between runs. The radio model is not (NO_RF below): every
-    // start is at gain 0 with the amp off. The defaults are those of the
+    // Saved between runs. The radio model is not (NO_RF below), so
+    // frequency, gain and amp are copied from it. The defaults are those of the
     // first preset.
     uint32_t preset_setting{0};
     uint32_t modulation_setting{3};  // BPSK
@@ -234,6 +234,8 @@ class SatelliteTxView : public View {
     uint32_t line_setting{(uint32_t)LineCode::NrzL};
     uint32_t repeat_setting{1};  // 0 = continuous, never saved
     rf::Frequency frequency_setting{default_frequency};
+    uint32_t gain_setting{0};
+    uint32_t amp_setting{0};
     std::string payload{"hello from HackRF"};
     uint32_t payload_source{0};  // 0 = text, 1 = file
     std::string payload_file{};
