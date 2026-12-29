@@ -197,12 +197,38 @@ uint16_t crc16_lte(const uint8_t bits[24]) {
     return crc;
 }
 
-uint8_t tbcc_out_byte(uint8_t reg) {
-    const uint8_t b0 = static_cast<uint8_t>(__builtin_popcount(reg & kTbccG0) & 1);
-    const uint8_t b1 = static_cast<uint8_t>(__builtin_popcount(reg & kTbccG1) & 1);
-    const uint8_t b2 = static_cast<uint8_t>(__builtin_popcount(reg & kTbccG2) & 1);
+static_assert(((kTbccG0 & 0x40u) != 0u) &&
+                  ((kTbccG1 & 0x40u) != 0u) &&
+                  ((kTbccG2 & 0x40u) != 0u),
+              "TBCC generators must all include bit 6 for opposite-sign branch metric shortcut");
+
+constexpr uint8_t tbcc_parity7(uint8_t x) {
+    x = static_cast<uint8_t>(x ^ (x >> 4));
+    x = static_cast<uint8_t>(x ^ (x >> 2));
+    x = static_cast<uint8_t>(x ^ (x >> 1));
+    return static_cast<uint8_t>(x & 1u);
+}
+
+constexpr uint8_t tbcc_out_byte(uint8_t reg) {
+    const uint8_t b0 = tbcc_parity7(static_cast<uint8_t>(reg & kTbccG0));
+    const uint8_t b1 = tbcc_parity7(static_cast<uint8_t>(reg & kTbccG1));
+    const uint8_t b2 = tbcc_parity7(static_cast<uint8_t>(reg & kTbccG2));
     return static_cast<uint8_t>((b0 << 2) | (b1 << 1) | b2);
 }
+
+struct TbccOutTable {
+    uint8_t v[64];
+};
+
+constexpr TbccOutTable make_tbcc_out_table() {
+    TbccOutTable t{};
+    for (uint32_t ns = 0u; ns < 64u; ++ns) {
+        t.v[ns] = tbcc_out_byte(static_cast<uint8_t>(ns));
+    }
+    return t;
+}
+
+constexpr TbccOutTable kTbccOut = make_tbcc_out_table();
 
 bool decode_pbch_tbcc(
     const int32_t* soft_flat,
@@ -221,31 +247,46 @@ bool decode_pbch_tbcc(
         const int32_t s0 = soft_flat[t];
         const int32_t s1 = soft_flat[kN + t];
         const int32_t s2 = soft_flat[kN * 2u + t];
-        uint64_t mask = 0ULL;
+        const int32_t bm_lut[8] = {
+            s0 + s1 + s2,
+            s0 + s1 - s2,
+            s0 - s1 + s2,
+            s0 - s1 - s2,
+            -s0 + s1 + s2,
+            -s0 + s1 - s2,
+            -s0 - s1 + s2,
+            -s0 - s1 - s2,
+        };
 
-        for (uint32_t ns = 0u; ns < 64u; ++ns) {
-            const uint32_t in_bit = ns & 1u;
+        uint32_t mask_lo = 0u;
+        for (uint32_t ns = 0u; ns < 32u; ++ns) {
             const uint32_t ps0 = ns >> 1;
-            const uint32_t ps1 = ps0 | 32u;
-
-            const uint8_t o0 = tbcc_out_byte(static_cast<uint8_t>((ps0 << 1) | in_bit));
-            const uint8_t o1 = tbcc_out_byte(static_cast<uint8_t>((ps1 << 1) | in_bit));
-
-            const int32_t bm0 = ((o0 & 4u) ? -s0 : s0) + ((o0 & 2u) ? -s1 : s1) + ((o0 & 1u) ? -s2 : s2);
-            const int32_t bm1 = ((o1 & 4u) ? -s0 : s0) + ((o1 & 2u) ? -s1 : s1) + ((o1 & 1u) ? -s2 : s2);
-
-            const int32_t m0 = metric[ps0] + bm0;
-            const int32_t m1 = metric[ps1] + bm1;
-
+            const int32_t bm = bm_lut[kTbccOut.v[ns]];
+            const int32_t m0 = metric[ps0] + bm;
+            const int32_t m1 = metric[ps0 | 32u] - bm;
             if (m1 > m0) {
                 next_metric[ns] = m1;
-                mask |= (1ULL << ns);
+                mask_lo |= (1u << ns);
             } else {
                 next_metric[ns] = m0;
             }
         }
 
-        trace[step] = mask;
+        uint32_t mask_hi = 0u;
+        for (uint32_t ns = 32u; ns < 64u; ++ns) {
+            const uint32_t ps0 = ns >> 1;
+            const int32_t bm = bm_lut[kTbccOut.v[ns]];
+            const int32_t m0 = metric[ps0] + bm;
+            const int32_t m1 = metric[ps0 | 32u] - bm;
+            if (m1 > m0) {
+                next_metric[ns] = m1;
+                mask_hi |= (1u << (ns - 32u));
+            } else {
+                next_metric[ns] = m0;
+            }
+        }
+
+        trace[step] = static_cast<uint64_t>(mask_lo) | (static_cast<uint64_t>(mask_hi) << 32);
         int32_t max_m = next_metric[0];
         for (size_t s = 1u; s < 64u; ++s) {
             if (next_metric[s] > max_m) max_m = next_metric[s];

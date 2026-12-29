@@ -53,7 +53,7 @@ class UmtsRxProcessor : public BasebandProcessor {
     void publish_cell();
 
     umts::WorkScratch scratch{};
-    std::array<complex8_t, kCapBufLen> cap_buf{};
+    alignas(4) std::array<complex8_t, kCapBufLen> cap_buf{};
 
     volatile uint64_t sample_idx{0ULL};
     volatile uint64_t cap_start_sample{0ULL};

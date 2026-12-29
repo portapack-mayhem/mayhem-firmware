@@ -63,7 +63,7 @@ struct RrcState {
 };
 
 struct ViterbiState {
-    int16_t pm[2][256];
+    alignas(4) int16_t pm[2][256];
     uint32_t tb[270][8];
     int8_t tti_llrs[540];
     uint16_t step{0u};
@@ -90,9 +90,14 @@ struct WorkScratch {
             ViterbiState vit;
             int8_t frame_llrs[2][270];
             uint8_t dec_bits[262];
+            uint32_t frame_code[kSlotsPerFrame * 160u];
         } bch;
     };
 };
+
+static_assert(sizeof(WorkScratch) == 31744u, "WorkScratch size changed");
+
+void init_frame_code(uint16_t psc, uint32_t* code_2400);
 
 int32_t fast_atan2_deg16(int32_t y, int32_t x);
 int16_t cos_q14(uint16_t phase);
@@ -145,8 +150,7 @@ void demod_slot_cpich_pccpch(const complex8_t* slot_samples,
                              size_t num_samples,
                              int16_t dc_i_q4,
                              int16_t dc_q_q4,
-                             uint16_t psc,
-                             uint8_t slot_idx,
+                             const uint32_t* slot_code_160,
                              int16_t cfo_hz,
                              bool use_sttd,
                              bool check_early_late,
