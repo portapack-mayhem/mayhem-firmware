@@ -27,6 +27,7 @@
 #include <hal.h>
 
 #include <cstdint>
+#include <cstring>
 
 struct vec4_s8 {
     union {
@@ -67,6 +68,15 @@ struct vec2_s16 {
     };
 };
 
+// Alignment- and strict-aliasing-safe load of 2 int16_t samples (compiles to a single LDR on M4).
+static inline vec2_s16 load_vec2(const int16_t* const p) {
+    uint32_t w;
+    std::memcpy(&w, p, sizeof(w));
+    vec2_s16 result;
+    result.w = w;
+    return result;
+}
+
 static inline vec4_s8 rev16(const vec4_s8 v) {
     vec4_s8 result;
     result.w = __REV16(v.w);
@@ -103,6 +113,10 @@ static inline int32_t smlsd(const vec2_s16 v1, const vec2_s16 v2, const int32_t 
 
 static inline int32_t smlad(const vec2_s16 v1, const vec2_s16 v2, const int32_t accum) {
     return __SMLAD(v1.w, v2.w, accum);
+}
+
+static inline int32_t smladx(const vec2_s16 v1, const vec2_s16 v2, const int32_t accum) {
+    return __SMLADX(v1.w, v2.w, accum);
 }
 
 #endif /* defined(LPC43XX_M4) */

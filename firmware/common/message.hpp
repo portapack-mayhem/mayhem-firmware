@@ -233,6 +233,8 @@ class Message {
         LrptRxFrame = 167,
         LrptRxBlock = 168,
         FpvRx = 169,
+        M17Configure = 170,
+        M17RxEvent = 171,
         MAX
     };
 
@@ -3205,6 +3207,72 @@ class FpvRxFrameMessage : public Message {
     uint32_t power{0};    // mean I^2 + Q^2, times 16
     int32_t fm_cross{0};  // sums over neighbouring samples a, b of Im and Re of conj(a) * b:
     int32_t fm_dot{0};    // their angle is the signal's mean frequency, pi = half the sampling rate
+};
+
+// M17 Voice (Codec 2 3200) & SMS transceiver (external app m17).
+class M17ConfigureMessage : public Message {
+   public:
+    enum class Mode : uint8_t {
+        Idle = 0,
+        Rx = 1,
+        TxVoice = 2,
+        TxPacket = 3,
+        TxStop = 4,
+        RxBoost = 5,
+    };
+
+    constexpr M17ConfigureMessage(
+        Mode mode = Mode::Idle,
+        uint16_t tx_payload_len = 0,
+        uint8_t mic_gain_x10 = 10,
+        uint8_t mic_shift_bits = 0,
+        uint8_t rx_filter_enabled = 0,
+        uint8_t rx_boost_shift = 2)
+        : Message{ID::M17Configure},
+          mode{mode},
+          mic_gain_x10{mic_gain_x10},
+          mic_shift_bits{mic_shift_bits},
+          rx_filter_enabled{rx_filter_enabled},
+          rx_boost_shift{rx_boost_shift},
+          tx_payload_len{tx_payload_len} {}
+
+    Mode mode;
+    uint8_t mic_gain_x10;
+    uint8_t mic_shift_bits;
+    uint8_t rx_filter_enabled;
+    uint8_t rx_boost_shift;
+    uint16_t tx_payload_len;
+};
+
+class M17RxEventMessage : public Message {
+   public:
+    enum class Kind : uint8_t {
+        None = 0,
+        Lsf = 1,
+        StreamStatus = 2,
+        Packet = 3,
+        EndOfTx = 4,
+    };
+
+    static constexpr uint8_t FLAG_LICH = 1u << 0;
+    static constexpr uint8_t FLAG_CRC_OK = 1u << 1;
+    static constexpr size_t MAX_PACKET_PAYLOAD = 240;
+
+    struct PacketData {
+        uint16_t len;
+        uint8_t data[MAX_PACKET_PAYLOAD];
+    };
+
+    constexpr M17RxEventMessage()
+        : Message{ID::M17RxEvent} {}
+
+    Kind kind{Kind::None};
+    uint8_t flags{0};
+    union {
+        uint16_t frame_number;
+        uint8_t lsf[30];
+        PacketData packet{};
+    };
 };
 
 #endif /*__MESSAGE_H__*/
