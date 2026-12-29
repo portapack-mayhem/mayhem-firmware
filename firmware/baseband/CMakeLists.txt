@@ -1096,6 +1096,55 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PGTX gps_tx)
 
+### M17 Voice (Codec 2 3200 fixed-point) & SMS TRX
+
+if(BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-O2 -falign-functions=2 -flto")
+else()
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-functions -fno-inline-small-functions -fmerge-all-constants -flto")
+endif()
+
+set(M17_VENDOR_CSRC
+	libm17/m17.c
+	libm17/decode/viterbi.c
+	libm17/encode/convol.c
+	libm17/encode/symbols.c
+	libm17/math/golay.c
+	libm17/payload/crc.c
+	libm17/payload/lich.c
+	libm17/phy/randomize.c
+	libm17/phy/sync.c
+	codec2/src/analysis.c
+	codec2/src/codec2_mod.c
+	codec2/src/fft_fixed.c
+	codec2/src/interp.c
+	codec2/src/lpc.c
+	codec2/src/nlp.c
+	codec2/src/quantise.c
+	codec2/src/synthesis.c
+	codec2/src/tables.c
+	codec2/src/util.c
+)
+set(MODE_CPPSRC
+	proc_m17.cpp
+	m17_dsp.cpp
+	${M17_VENDOR_CSRC}
+)
+# Both Codec 2 (encode + decode) and M17 TX/RX live in one external app image, so PM17 is
+# built for size with LTO to stay under the 40 KiB external app ceiling. Exclude unused
+# hardware RSSI objects whose .init_array constructors would otherwise survive --gc-sections.
+DeclareTargets(PM17 m17
+	"$<FILTER:$<TARGET_OBJECTS:baseband_shared>,EXCLUDE,/(rssi|rssi_dma)[.]cpp[.](o|obj)$>")
+target_include_directories(baseband_m17.elf PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/libm17
+	${CMAKE_CURRENT_SOURCE_DIR}/codec2/inc
+)
+if(BOARD STREQUAL "PRALINE")
+	target_link_options(baseband_m17.elf PRIVATE "-flto" "-O2" "-falign-functions=2")
+else()
+	target_link_options(baseband_m17.elf PRIVATE "-flto" "-Os" "-falign-functions=2" "-fno-inline-functions" "-fno-inline-small-functions" "-fmerge-all-constants")
+endif()
+
 set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC

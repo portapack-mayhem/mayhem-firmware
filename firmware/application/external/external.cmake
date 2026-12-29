@@ -534,6 +534,10 @@ set(EXTCPPSRC
 	external/lrpt_rx/ui_lrpt_rx.cpp
 	external/lrpt_rx/lrpt_decoder.cpp
 	external/lrpt_rx/lrpt_deinterleaver.cpp
+
+	#m17
+	external/m17/main.cpp
+	external/m17/ui_m17.cpp
 )
 
 set(EXTAPPLIST
@@ -662,6 +666,7 @@ set(EXTAPPLIST
 	tv_tx
 	tempest_rx
 	gps_tx
+	m17
 )
 
 
@@ -712,6 +717,8 @@ if(NOT BOARD STREQUAL "PRALINE")
 		external/tempest_rx/ui_tempest_rx.cpp
 		external/gps_tx/main.cpp
 		external/gps_tx/ui_gps_tx.cpp
+		external/m17/main.cpp
+		external/m17/ui_m17.cpp
 		PROPERTIES COMPILE_OPTIONS "-fno-ipa-cp;-fno-ipa-sra;-fno-partial-inlining;-fmerge-all-constants"
 	)
 endif()
