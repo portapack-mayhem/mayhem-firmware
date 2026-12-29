@@ -1,39 +1,40 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Receiver UI widgets copied and adapted from firmware/application/ui/ui_receiver.{hpp,cpp}
-// for standalone apps (no dependency on ReceiverModel / NavigationView).
+// Drop-in Mayhem-compatible receiver UI widgets for standalone apps.
+// Mirrors firmware/application/ui/ui_receiver.{hpp,cpp} wired directly to
+// portapack::receiver_model and audio::headphone so external app views can be
+// copied almost verbatim.
 
-#ifndef __UI_STANDALONE_RECEIVER_H__
-#define __UI_STANDALONE_RECEIVER_H__
+#ifndef __STANDALONE_UI_RECEIVER_H__
+#define __STANDALONE_UI_RECEIVER_H__
 
-#include "ui/ui_widget.hpp"
-#include "ui/ui_painter.hpp"
-#include "ui/string_format.hpp"
-#include "ui/theme.hpp"
-#include "ui/utility.hpp"
+#include "portapack.hpp"
+#include "ui_widget.hpp"
+#include "ui_painter.hpp"
+#include "string_format.hpp"
+#include "theme.hpp"
+#include "utility.hpp"
 
 #include <cstdint>
 #include <functional>
 
 namespace ui {
 
-/* FrequencyField ********************************************************
- * Copied from firmware/application/ui/ui_receiver.{hpp,cpp}:
- *   - Displays frequency via to_string_short_freq() ("103.3000")
- *   - Encoder adjusts by step_ (or active digit in digit_mode_)
- *   - Select toggles digit-edit mode (Left/Right selects digit, Up/Down/Encoder edits)
- *   - Keyboard '+'/' '/'−' steps frequency, touch focuses widget
- */
+/* FrequencyField ********************************************************/
 class FrequencyField : public Widget {
    public:
     std::function<void(rf::Frequency)> on_change{};
     std::function<void(void)> on_edit{};
     std::function<void(void)> on_show_options{};
 
-    static constexpr rf::Frequency kMinFreq = 1'000'000LL;
-    static constexpr rf::Frequency kMaxFreq = 6'000'000'000LL;
+    using range_t = rf::FrequencyRange;
 
     explicit FrequencyField(const Point parent_pos)
-        : Widget{{parent_pos, {8 * 10, 16}}} {
+        : FrequencyField{parent_pos, rf::tuning_range} {
+    }
+
+    FrequencyField(const Point parent_pos, const rf::FrequencyRange range)
+        : Widget{{parent_pos, {8 * 10, 16}}},
+          range_{range} {
         set_focusable(true);
     }
 
@@ -42,10 +43,10 @@ class FrequencyField : public Widget {
     }
 
     void set_value(rf::Frequency new_value, bool trigger_change = true) {
-        if (digit_mode_ && (new_value < kMinFreq || new_value > kMaxFreq)) {
+        if (digit_mode_ && !range_.contains_inc(new_value)) {
             return;
         }
-        new_value = clip<rf::Frequency>(new_value, kMinFreq, kMaxFreq);
+        new_value = range_.clip(new_value);
         if (new_value != value_) {
             value_ = new_value;
             if (trigger_change && on_change) {
@@ -63,8 +64,12 @@ class FrequencyField : public Widget {
         return step_;
     }
 
-    bool digit_mode() const {
-        return digit_mode_;
+    void set_allow_digit_mode(bool allowed) {
+        allow_digit_mode_ = allowed;
+        if (!allowed && digit_mode_) {
+            digit_mode_ = false;
+            set_dirty();
+        }
     }
 
     void paint(Painter& painter) override {
@@ -86,9 +91,11 @@ class FrequencyField : public Widget {
                 on_edit();
                 return true;
             }
-            digit_mode_ = !digit_mode_;
-            set_dirty();
-            return true;
+            if (allow_digit_mode_) {
+                digit_mode_ = !digit_mode_;
+                set_dirty();
+                return true;
+            }
         }
 
         if (digit_mode_) {
@@ -162,10 +169,12 @@ class FrequencyField : public Widget {
     }
 
    private:
-    rf::Frequency value_{103'300'000LL};
-    rf::Frequency step_{100'000LL};
-    uint8_t digit_{5};  // 100 kHz digit by default
+    range_t range_;
+    rf::Frequency value_{0};
+    rf::Frequency step_{25'000LL};
+    uint8_t digit_{5};  // 100 kHz digit
     bool digit_mode_{false};
+    bool allow_digit_mode_{true};
 
     rf::Frequency digit_step() const {
         static constexpr rf::Frequency steps[] = {
@@ -173,7 +182,7 @@ class FrequencyField : public Widget {
             100'000'000LL,
             10'000'000LL,
             1'000'000LL,
-            0LL,  // Decimal point position
+            0LL,  // Decimal point
             100'000LL,
             10'000LL,
             1'000LL,
@@ -183,38 +192,120 @@ class FrequencyField : public Widget {
     }
 };
 
-/* RFAmpField / LNAGainField / VGAGainField / AudioVolumeField ***********
- * Copied directly from firmware/application/ui/ui_receiver.{hpp,cpp}.
+/* BoundFrequencyField / RxFrequencyField / TxFrequencyField **************
+ * Mirrors firmware/application/ui/ui_freq_field.hpp: automatically
+ * synchronized with portapack::receiver_model / transmitter_model.
  */
+template <typename TModel, TModel* model>
+class BoundFrequencyField : public FrequencyField {
+   private:
+    using FrequencyField::on_change;
+
+   public:
+    std::function<void(rf::Frequency)> updated{};
+    std::function<bool(rf::Frequency)> changing{};
+
+    explicit BoundFrequencyField(const Point parent_pos)
+        : FrequencyField{parent_pos} {
+        set_step(portapack::receiver_model.frequency_step());
+        set_value(model->target_frequency(), false);
+        on_change = [this](rf::Frequency f) {
+            if (!changing || !changing(f)) {
+                model->set_target_frequency(f);
+            }
+            if (updated) {
+                updated(f);
+            }
+        };
+    }
+
+    void set_step(rf::Frequency new_step) {
+        FrequencyField::set_step(new_step);
+        portapack::receiver_model.set_frequency_step(new_step);
+    }
+};
+
+using RxFrequencyField = BoundFrequencyField<ReceiverModel, &portapack::receiver_model>;
+using TxFrequencyField = BoundFrequencyField<TransmitterModel, &portapack::transmitter_model>;
+
+/* RFAmpField ************************************************************/
 class RFAmpField : public NumberField {
    public:
     explicit RFAmpField(Point parent_pos)
         : NumberField{parent_pos, 1, {0, 1}, 1, ' '} {
+        set_value(portapack::receiver_model.rf_amp() ? 1 : 0, false);
+        on_change = [](int32_t v) {
+            portapack::receiver_model.set_rf_amp(v != 0);
+        };
     }
 };
 
+/* TXGainField ***********************************************************/
+class TXGainField : public NumberField {
+   public:
+    explicit TXGainField(Point parent_pos)
+        : NumberField{parent_pos, 2, {0, 47}, 1, ' '} {
+        set_value(portapack::transmitter_model.tx_gain(), false);
+        on_change = [](int32_t v) {
+            portapack::transmitter_model.set_tx_gain(static_cast<uint8_t>(v));
+        };
+    }
+};
+
+/* LNAGainField **********************************************************/
 class LNAGainField : public NumberField {
    public:
+    std::function<void(void)> on_show_options{};
+
     explicit LNAGainField(Point parent_pos)
         : NumberField{parent_pos, 2, {0, 40}, 8, ' '} {
+        set_value(portapack::receiver_model.lna(), false);
+        on_change = [](int32_t v) {
+            portapack::receiver_model.set_lna(static_cast<uint8_t>(v));
+        };
+    }
+
+    void on_focus() override {
+        if (on_show_options) {
+            on_show_options();
+        }
     }
 };
 
+/* VGAGainField **********************************************************/
 class VGAGainField : public NumberField {
    public:
+    std::function<void(void)> on_show_options{};
+
     explicit VGAGainField(Point parent_pos)
         : NumberField{parent_pos, 2, {0, 62}, 2, ' '} {
+        set_value(portapack::receiver_model.vga(), false);
+        on_change = [](int32_t v) {
+            portapack::receiver_model.set_vga(static_cast<uint8_t>(v));
+        };
+    }
+
+    void on_focus() override {
+        if (on_show_options) {
+            on_show_options();
+        }
     }
 };
 
+/* AudioVolumeField ******************************************************/
 class AudioVolumeField : public NumberField {
    public:
     explicit AudioVolumeField(Point parent_pos)
         : NumberField{parent_pos, 2, {0, 99}, 1, ' '} {
+        set_value(portapack::receiver_model.normalized_headphone_volume(), false);
+        on_change = [](int32_t vol) {
+            portapack::receiver_model.set_normalized_headphone_volume(
+                static_cast<uint8_t>(clip<int32_t>(vol, 0, 99)));
+        };
     }
 };
 
-/* Lightweight horizontal meter bar widget (RSSI / Audio level) */
+/* LevelBar **************************************************************/
 class LevelBar : public Widget {
    public:
     LevelBar(Rect parent_rect, Color fill_color)
@@ -251,4 +342,4 @@ class LevelBar : public Widget {
 
 }  // namespace ui
 
-#endif /* __UI_STANDALONE_RECEIVER_H__ */
+#endif /* __STANDALONE_UI_RECEIVER_H__ */

@@ -2,57 +2,42 @@
 #ifndef __WFM_RX_VIEW_H__
 #define __WFM_RX_VIEW_H__
 
-#include "standalone_app.hpp"
-#include "ui_standalone_receiver.hpp"
+#include "portapack.hpp"
+#include "audio.hpp"
+#include "baseband_api.hpp"
+#include "ui_receiver.hpp"
+#include "ui_freq_field.hpp"
+#include "standalone_app_main.hpp"
 #include "wfm_rx_ipc.hpp"
-
-#include "ui/ui_widget.hpp"
-#include "ui/theme.hpp"
-#include "ui/string_format.hpp"
 
 #include <cstdint>
 
-extern const standalone_application_api_t* _api;
-extern uint16_t screen_height;
-extern uint16_t screen_width;
-
-class WfmRxView : public ui::View {
+class WfmRxView : public standalone::AppView {
    public:
-    WfmRxView(ui::Context& context, const ui::Rect parent_rect, WfmRxIPC& ipc);
+    WfmRxView(ui::Context& context, const ui::Rect parent_rect);
     ~WfmRxView() override;
 
-    ui::Context& context() const override { return context_; }
     void focus() override;
-
-    void on_baseband_event();
+    void on_baseband_event() override;
 
    private:
     static constexpr const char* kBasebandPath = "/APPS/wfm_rx.ppbb";
     static constexpr rf::Frequency kDefaultFrequencyHz = 103'300'000LL;  // 103.3 MHz
     static constexpr uint32_t kDefaultBandwidthHz = 1'750'000U;
 
-    ui::Context& context_;
-    WfmRxIPC& ipc_;
+    // Shared M0 <-> M4 IPC struct (lives in standalone app .bss, outside M4 RAM).
+    static WfmRxIPC ipc_;
 
-    bool bb_running_{false};
-    bool radio_running_{false};
     bool audio_muted_{false};
-    bool rf_amp_{false};
-    int8_t lna_db_{32};
-    int8_t vga_db_{32};
     uint8_t bw_index_{0};
     bool stereo_en_{true};
 
-    void start_receiver();
-    void stop_receiver();
-    void tune_frequency(rf::Frequency target_hz);
-    void apply_gains();
     void push_baseband_config();
     void update_station_banner();
     void update_telemetry_ui();
 
-    // Row 0: Classic Mayhem receiver top bar (Frequency, Amp, LNA, VGA, Vol)
-    ui::FrequencyField field_frequency{{0, 0}};
+    // Row 0: Native Mayhem receiver top bar (all pre-bound to portapack::receiver_model)
+    ui::RxFrequencyField field_frequency{{0, 0}};
     ui::Labels top_labels{
         {{11 * 8, 0}, "A", ui::Color::light_grey()},
         {{14 * 8, 0}, "L", ui::Color::light_grey()},
@@ -109,7 +94,7 @@ class WfmRxView : public ui::View {
 
     // Row 6: Baseband status & live M4 IPC telemetry
     ui::Text text_bb_status{{8, 200, 224, 16}, "BB: loading..."};
-    ui::Text text_telemetry{{8, 220, 224, 16}, "Audio: 0  Blend: 0%"};
+    ui::Text text_telemetry{{8, 220, 224, 16}, "Blk:0  St:0%"};
     ui::Text text_hint{{8, 250, 224, 16}, "SEL on freq: digit edit"};
 };
 
