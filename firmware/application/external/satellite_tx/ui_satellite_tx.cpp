@@ -730,8 +730,6 @@ SettingBindings SatelliteTxView::bindings() {
         {"doppler_offset", &SatelliteTxView::doppler_setting},
         {"doppler_drift", &SatelliteTxView::drift_setting},
         {"doppler_pass", &SatelliteTxView::pass_setting},
-        {"gain", &SatelliteTxView::gain_setting},
-        {"amp", &SatelliteTxView::amp_setting},
     };
     struct Text {
         const char* key;
@@ -746,7 +744,7 @@ SettingBindings SatelliteTxView::bindings() {
     };
     constexpr size_t count = sizeof(numbers) / sizeof(numbers[0]) + sizeof(texts) / sizeof(texts[0]);
     // filled in place: push_back() would pull in the vector's grow code
-    SettingBindings list(count + 1, BoundSetting{"frequency", &frequency_setting});
+    SettingBindings list(count, BoundSetting{"preset", &preset_setting});
     for (size_t i = 0; i < count; i++) {
         const bool number = i < sizeof(numbers) / sizeof(numbers[0]);
         const Text& t = texts[number ? 0 : i - sizeof(numbers) / sizeof(numbers[0])];
@@ -843,11 +841,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
     if (payload_source == 1 && !load_file(payload_file)) payload_source = 0;
     options_payload.set_selected_index(payload_source, false);
 
-    // tx_view shows what is in the model
-    transmitter_model.set_target_frequency(frequency_setting);
-    transmitter_model.set_tx_gain(std::min<uint32_t>(gain_setting, 47));
-    transmitter_model.set_rf_amp(amp_setting);
-
     // continuous is never saved, see the destructor
     if (repeat_setting < 1 || repeat_setting > 20) repeat_setting = 1;
     field_repeat.set_value(repeat_setting, false);
@@ -941,9 +934,6 @@ SatelliteTxView::SatelliteTxView(NavigationView& nav)
 // What a settings file may hold. A profile with red settings is not kept:
 // the next start sends a valid frame.
 void SatelliteTxView::clean_for_file() {
-    frequency_setting = transmitter_model.target_frequency();
-    gain_setting = transmitter_model.tx_gain();
-    amp_setting = transmitter_model.rf_amp();
     if (profile_setting < satcore::profile_count && !(satcore::profiles[profile_setting].changes & satcore::profile_saved)) frame_defaults(true);
     if (row_level(Row::Sync) == corrupted) sync_setting.clear();  // red, even when typed by hand
     if (!repeat_setting) repeat_setting = 1;                      // continuous: never by surprise
@@ -965,8 +955,7 @@ void SatelliteTxView::save_now() {
 }
 
 SatelliteTxView::~SatelliteTxView() {
-    clean_for_file();                     // before settings_ writes the file
-    transmitter_model.set_rf_amp(false);  // don't leave it on for the next app
+    clean_for_file();  // before settings_ writes the file
     // tx_view stops the radio and the baseband
 }
 

@@ -219,9 +219,8 @@ class SatelliteTxView : public View {
 
     NavigationView& nav_;
 
-    // Saved between runs. The radio model is not (NO_RF below), so
-    // frequency, gain and amp are copied from it. The defaults are those of the
-    // first preset.
+    // Saved between runs. Frequency, gain and amp are not here: settings_
+    // saves the transmitter model. The defaults are those of the first preset.
     uint32_t preset_setting{0};
     uint32_t modulation_setting{3};  // BPSK
     uint32_t rate_setting{9600};     // symbol rate
@@ -233,9 +232,6 @@ class SatelliteTxView : public View {
     uint32_t scrambler_setting{1};  // 0 none, 1 the framing's own, 2 CCSDS, 3 G3RUH
     uint32_t line_setting{(uint32_t)LineCode::NrzL};
     uint32_t repeat_setting{1};  // 0 = continuous, never saved
-    rf::Frequency frequency_setting{default_frequency};
-    uint32_t gain_setting{0};
-    uint32_t amp_setting{0};
     std::string payload{"hello from HackRF"};
     uint32_t payload_source{0};  // 0 = text, 1 = file
     std::string payload_file{};
@@ -268,7 +264,7 @@ class SatelliteTxView : public View {
         default_frequency,
         1750000 /* bandwidth */,
         sampling_rate};
-    app_settings::SettingsManager settings_{"tx_satellite", app_settings::Mode::NO_RF, bindings()};
+    app_settings::SettingsManager settings_{"tx_satellite", app_settings::Mode::TX, bindings()};
 
     uint8_t file_data[file_payload_max]{};
     size_t file_len{0};
