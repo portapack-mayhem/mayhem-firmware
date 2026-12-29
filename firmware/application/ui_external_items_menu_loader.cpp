@@ -195,15 +195,22 @@ bool reload_bundled_baseband() {
                             nav.display_modal("Error", "Unable to download app.");
                             return;
                         }
-                        const size_t aligned_size = (binary_size + 15U) & ~size_t{15U};
+                        const bool high_load = (appInfo->header_version >= 5U);
+                        const size_t aligned_size = high_load
+                                                        ? ((binary_size + 511U) & ~size_t{511U})
+                                                        : binary_size;
                         if (aligned_size > portapack::memory::map::standalone_app.size()) {
                             nav.display_modal("Error", "Unable to download app.");
                             return;
                         }
                         dev2->lockDevice();
-                        // Load at the top of standalone_app (below shared_memory on HackRF One)
-                        // so the lower part of local_sram_0 remains free for a standalone M4 baseband's RAM.
-                        auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.end() - aligned_size);
+                        // Legacy apps (< v5) load at standalone_app.base() (0x10000000) for full compatibility.
+                        // v5+ apps load 512-byte aligned at the top of standalone_app so lower local_sram_0
+                        // remains free for a standalone M4 baseband's RAM.
+                        auto app_image = reinterpret_cast<uint8_t*>(
+                            high_load
+                                ? (portapack::memory::map::standalone_app.end() - aligned_size)
+                                : portapack::memory::map::standalone_app.base());
                         uint8_t errorcnt = 0;
                         for (size_t j = 0; j < binary_size; j += 128) {
                             errorcnt = 0;
@@ -456,25 +463,46 @@ bool reload_bundled_baseband() {
         return false;
 
     const size_t app_size = app.size();
-    const size_t aligned_size = (app_size + 15U) & ~size_t{15U};
     if (app_size < sizeof(standalone_application_information_t) ||
-        aligned_size > portapack::memory::map::standalone_app.size())
+        app_size > portapack::memory::map::standalone_app.size())
         return false;
 
-    // Load at the top of standalone_app (below shared_memory on HackRF One)
-    // so the lower part of local_sram_0 remains available as M4 RAM when
-    // the standalone app loads a custom baseband image.
-    auto app_image = reinterpret_cast<uint8_t*>(portapack::memory::map::standalone_app.end() - aligned_size);
+    uint32_t header_version = 0;
+    auto hdrRead = app.read(&header_version, sizeof(header_version));
+    if (!hdrRead || hdrRead.value() != sizeof(header_version))
+        return false;
+    if (!app.seek(0))
+        return false;
 
-    // read file in 512 byte chunks
+    // Legacy standalone apps (< v5, e.g. Pac-Man, DigitalRain, CW Studio) cannot
+    // load a baseband and keep their exact historical base address (0x10000000).
+    // v5+ apps load 512-byte aligned at the top of standalone_app so the lower
+    // region of local_sram_0 remains free for a standalone M4 baseband's RAM.
+    const bool high_load = (header_version >= 5U);
+    const size_t aligned_size = high_load
+                                    ? ((app_size + 511U) & ~size_t{511U})
+                                    : app_size;
+    if (aligned_size > portapack::memory::map::standalone_app.size())
+        return false;
+
+    auto app_image = reinterpret_cast<uint8_t*>(
+        high_load
+            ? (portapack::memory::map::standalone_app.end() - aligned_size)
+            : portapack::memory::map::standalone_app.base());
+
+    // Read through an AHB SRAM bounce buffer so SDMMC IDMAC never DMAs directly
+    // into Local SRAM or across Local SRAM sub-bank boundaries.
+    alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
     for (size_t file_read_index = 0; file_read_index < app_size; file_read_index += std::filesystem::max_file_block_size) {
         auto bytes_to_read = std::filesystem::max_file_block_size;
         if (file_read_index + std::filesystem::max_file_block_size > app_size)
             bytes_to_read = app_size - file_read_index;
 
-        auto readResult = app.read(&app_image[file_read_index], bytes_to_read);
+        auto readResult = app.read(sector_buf, bytes_to_read);
         if (!readResult || readResult.value() != bytes_to_read)
             return false;
+
+        memcpy(&app_image[file_read_index], sector_buf, bytes_to_read);
     }
 
     for (size_t file_read_index = 0; file_read_index < app_size / 4; file_read_index++) {

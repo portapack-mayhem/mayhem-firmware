@@ -276,15 +276,17 @@ static bool ext_baseband_start_file(const char* path, void* user_ipc, size_t use
     }
 
     auto* dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
+    alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
     size_t offset = 0;
     while (offset < file_size) {
         const UINT chunk = static_cast<UINT>(
             std::min<size_t>(std::filesystem::max_file_block_size, file_size - offset));
         UINT bytes_read = 0;
-        if (f_read(&fp, dst + offset, chunk, &bytes_read) != FR_OK || bytes_read != chunk) {
+        if (f_read(&fp, sector_buf, chunk, &bytes_read) != FR_OK || bytes_read != chunk) {
             f_close(&fp);
             return false;
         }
+        memcpy(dst + offset, sector_buf, bytes_read);
         offset += bytes_read;
     }
     f_close(&fp);
