@@ -22,9 +22,10 @@
 #include "operacake_manager.hpp"
 
 #include "app_settings.hpp"
-#include "convert.hpp"       // parse_int
+#include "convert.hpp"      // parse_int
 #include "file_reader.hpp"  // split_string
 #include "portapack.hpp"
+#include "string_format.hpp"
 
 #include <string>
 
@@ -53,6 +54,10 @@ static constexpr uint8_t PORT_B2 = 1 << 3;               // 0x08
 static constexpr uint8_t PORT_B3 = 1 << 4;               // 0x10
 static constexpr uint8_t PORT_B4 = (1 << 3) | (1 << 4);  // 0x18
 
+/* OE and the five switch lines, without the two LED bits. */
+static constexpr uint8_t SWITCH_LINES = 0xFC;
+
+static constexpr uint8_t POLARITY_NORMAL = 0x00;
 static constexpr uint8_t CONFIG_ALL_OUTPUT = 0x00;
 static constexpr uint8_t DEFAULT_OUTPUT =
     OE_REGISTER_CONTROL | SAMESIDE | PORT_A1 | PORT_B1 | EN_LEDS;  // 0x86
@@ -108,22 +113,28 @@ bool OperaCakeManager::detect_boards() {
     present_boards_.clear();
 
     for (uint8_t addr = 0; addr < max_boards; addr++) {
-        /* Initialise to the safe default and put the expander in register
-         * (I2C) control mode. A board that ACKs and reads CONFIG back as
-         * all-outputs is present. */
-        bool ok = write_reg(addr, REG_OUTPUT, DEFAULT_OUTPUT);
-        ok = write_reg(addr, REG_CONFIG, CONFIG_ALL_OUTPUT) && ok;
+        if (addr == codec_board)
+            continue;
 
+        /* Initialise to the safe default and put the expander in register
+         * (I2C) control mode. Without a board this ends at the first write. A
+         * board reads both registers back, another device hardly would. */
+        uint8_t out = 0;
         uint8_t cfg = 0xFF;
-        bool present = ok && read_reg(addr, REG_CONFIG, cfg) &&
-                       (cfg == CONFIG_ALL_OUTPUT);
+        const bool present = write_reg(addr, REG_OUTPUT, DEFAULT_OUTPUT) &&
+                             write_reg(addr, REG_CONFIG, CONFIG_ALL_OUTPUT) &&
+                             read_reg(addr, REG_OUTPUT, out) &&
+                             read_reg(addr, REG_CONFIG, cfg) &&
+                             out == DEFAULT_OUTPUT && cfg == CONFIG_ALL_OUTPUT;
 
         state_[addr].present = present;
         if (present) {
             present_boards_.push_back(addr);
+            write_reg(addr, REG_POLARITY, POLARITY_NORMAL);  // for pins_ok()
             /* A freshly (re)detected board is back at its hardware default. */
             state_[addr].PA = PA1;
             state_[addr].PB = PB1;
+            state_[addr].routed = PA1;
         }
     }
 
@@ -151,7 +162,27 @@ uint8_t OperaCakeManager::activate_ports(uint8_t board, uint8_t PA, uint8_t PB) 
     const uint8_t pb_bits = port_to_pins(PB);
     const uint8_t reg = OE_REGISTER_CONTROL | side | pa_bits | pb_bits | EN_LEDS;
 
-    return write_reg(board, REG_OUTPUT, reg) ? 0 : 1;
+    const bool ok = write_reg(board, REG_OUTPUT, reg);
+    state_[board].routed = ok ? PA : no_port;
+    return ok ? 0 : 1;
+}
+
+/* Puts A0 on a port, without I2C traffic when it is there already. After a
+ * failed write the port is not known, so the next call tries again. */
+bool OperaCakeManager::route(uint8_t board, uint8_t port) {
+    return board_present(board) &&
+           (state_[board].routed == port ||
+            activate_ports(board, port, mirror_port(port)) == 0);
+}
+
+bool OperaCakeManager::pins_ok(uint8_t board) {
+    uint8_t out = 0;
+    uint8_t in = 0;
+    return board_present(board) &&
+           read_reg(board, REG_OUTPUT, out) &&
+           read_reg(board, REG_INPUT, in) &&
+           (out & OE_REGISTER_CONTROL) &&
+           ((out ^ in) & SWITCH_LINES) == 0;
 }
 
 Mode OperaCakeManager::mode(uint8_t board) const {
@@ -168,10 +199,9 @@ void OperaCakeManager::set_mode(uint8_t board, Mode mode) {
     current_range_ = INVALID_RANGE;
     recompute_frequency_flag();
 
-    /* Manual mode: re-assert the stored manual ports immediately.
-     * Frequency mode: leave the ports as-is; the next retune (or an explicit
-     * apply-for-frequency) will set them via on_frequency_changed(). */
-    if (mode == Mode::Manual && state_[board].present)
+    if (mode == Mode::Frequency)
+        apply_target_frequency();
+    else if (state_[board].present)
         activate_ports(board, state_[board].PA, state_[board].PB);
 }
 
@@ -199,14 +229,6 @@ void OperaCakeManager::clear_ranges() {
     current_range_ = INVALID_RANGE;
 }
 
-uint8_t OperaCakeManager::add_range(uint16_t min_mhz, uint16_t max_mhz, uint8_t portA) {
-    if (ranges_.size() >= max_ranges)
-        return 1;
-    ranges_.push_back({min_mhz, max_mhz, static_cast<uint8_t>(portA & 0x07)});
-    current_range_ = INVALID_RANGE;
-    return 0;
-}
-
 void OperaCakeManager::set_ranges(const std::vector<FreqRange>& ranges) {
     ranges_.clear();
     for (const auto& r : ranges) {
@@ -215,6 +237,7 @@ void OperaCakeManager::set_ranges(const std::vector<FreqRange>& ranges) {
         ranges_.push_back(r);
     }
     current_range_ = INVALID_RANGE;
+    apply_target_frequency();
 }
 
 void OperaCakeManager::recompute_frequency_flag() {
@@ -227,7 +250,50 @@ void OperaCakeManager::recompute_frequency_flag() {
     }
 }
 
-void OperaCakeManager::on_frequency_changed(uint64_t freq_hz) {
+/* Switches for the last tuned frequency, without waiting for a retune. */
+void OperaCakeManager::apply_target_frequency() {
+    on_frequency_changed(portapack::receiver_model.target_frequency(), rf::Direction::Receive);
+}
+
+bool OperaCakeManager::take_over(uint8_t board, uint8_t rx_port, uint8_t tx_port) {
+    if (!board_present(board))
+        return false;
+
+    taken_board_ = board;
+    taken_rx_ = rx_port;
+    taken_tx_ = tx_port;
+    return select(rf::Direction::Receive);
+}
+
+bool OperaCakeManager::select(rf::Direction direction) {
+    return route(taken_board_, direction == rf::Direction::Transmit ? taken_tx_ : taken_rx_);
+}
+
+void OperaCakeManager::release() {
+    const uint8_t board = taken_board_;
+    if (board == no_port)
+        return;
+
+    taken_board_ = no_port;
+    if (state_[board].mode == Mode::Frequency && !ranges_.empty())
+        apply_target_frequency();
+    else
+        activate_ports(board, state_[board].PA, state_[board].PB);
+}
+
+int16_t OperaCakeManager::bearing(uint8_t port) const {
+    return port < port_count ? bearings_[port] : no_antenna;
+}
+
+void OperaCakeManager::set_bearing(uint8_t port, int16_t degrees) {
+    if (port < port_count)
+        bearings_[port] = (degrees >= 0 && degrees < 360) ? degrees : no_antenna;
+}
+
+void OperaCakeManager::on_frequency_changed(uint64_t freq_hz, rf::Direction direction) {
+    if (taken_board_ != no_port)
+        select(direction);
+
     /* Cheap early-out: this runs on every retune, including fast sweeps. */
     if (!any_frequency_mode_ || ranges_.empty())
         return;
@@ -243,19 +309,13 @@ void OperaCakeManager::on_frequency_changed(uint64_t freq_hz) {
     if (range == ranges_.size())
         range = ranges_.size() - 1;
 
-    /* Only touch I2C when the active band actually changes. */
-    if (range == current_range_)
-        return;
-
-    const uint8_t portA = ranges_[range].portA & 0x07;
-    const uint8_t portB = static_cast<uint8_t>((portA + 4) % 8);  // B mirrors A
+    current_range_ = static_cast<uint8_t>(range);
+    const uint8_t port = direction == rf::Direction::Transmit ? ranges_[range].tx_port : ranges_[range].rx_port;
 
     for (uint8_t addr : present_boards_) {
-        if (state_[addr].mode == Mode::Frequency)
-            activate_ports(addr, portA, portB);
+        if (state_[addr].mode == Mode::Frequency && addr != taken_board_)
+            route(addr, port);
     }
-
-    current_range_ = static_cast<uint8_t>(range);
 }
 
 /* ---- Persistence -------------------------------------------------------- */
@@ -263,22 +323,28 @@ void OperaCakeManager::on_frequency_changed(uint64_t freq_hz) {
 /* The whole config is packed into one comma-separated "cfg" value, which keeps
  * the code (and flash footprint) far smaller than binding ~50 named scalars.
  * Field order: for each of 8 boards mode,PA,PB; then the range count; then
- * min,max,portA for each of the 8 range slots. */
+ * min,max,rx_port for each of the 8 range slots; then tx_port + 1 for each
+ * slot; then bearing + 2 for each port. The two offsets make 0 mean "missing",
+ * which is how fields an older file lacks are read. */
 
 void OperaCakeManager::save() const {
     std::string s;
     for (size_t i = 0; i < max_boards; i++) {
-        s += std::to_string(static_cast<unsigned>(state_[i].mode)) + ',';
-        s += std::to_string(state_[i].PA) + ',';
-        s += std::to_string(state_[i].PB) + ',';
+        s += to_string_dec_uint(static_cast<uint8_t>(state_[i].mode)) + ',';
+        s += to_string_dec_uint(state_[i].PA) + ',';
+        s += to_string_dec_uint(state_[i].PB) + ',';
     }
-    s += std::to_string(ranges_.size()) + ',';
+    s += to_string_dec_uint(ranges_.size()) + ',';
     for (size_t i = 0; i < max_ranges; i++) {
-        const FreqRange r = (i < ranges_.size()) ? ranges_[i] : FreqRange{0, 0, 0};
-        s += std::to_string(r.min_mhz) + ',';
-        s += std::to_string(r.max_mhz) + ',';
-        s += std::to_string(r.portA) + ',';
+        const FreqRange r = (i < ranges_.size()) ? ranges_[i] : FreqRange{0, 0, 0, 0};
+        s += to_string_dec_uint(r.min_mhz) + ',';
+        s += to_string_dec_uint(r.max_mhz) + ',';
+        s += to_string_dec_uint(r.rx_port) + ',';
     }
+    for (size_t i = 0; i < max_ranges; i++)
+        s += to_string_dec_uint(i < ranges_.size() ? ranges_[i].tx_port + 1 : 0) + ',';
+    for (const auto degrees : bearings_)
+        s += to_string_dec_uint(degrees + 2) + ',';
 
     SettingBindings bindings;
     bindings.emplace_back(std::string_view{"cfg"}, &s);
@@ -323,11 +389,23 @@ void OperaCakeManager::load_and_apply() {
     for (uint32_t i = 0; i < max_ranges; i++) {
         const uint32_t mn = next();
         const uint32_t mx = next();
-        const uint32_t port = next();
+        const uint8_t port = next() & 0x07;
         if (i < count)
             ranges_.push_back({static_cast<uint16_t>(mn),
                                static_cast<uint16_t>(mx),
-                               static_cast<uint8_t>(port & 0x07)});
+                               port,
+                               port});
+    }
+    for (uint32_t i = 0; i < max_ranges; i++) {
+        const uint32_t port = next();
+        if (i < count && port > 0)
+            ranges_[i].tx_port = (port - 1) & 0x07;
+    }
+
+    for (uint8_t i = 0; i < port_count; i++) {
+        const uint32_t degrees = next();
+        if (degrees > 0)
+            set_bearing(i, static_cast<int16_t>(degrees) - 2);
     }
 
     /* Re-apply manual routing to present boards. */
@@ -338,6 +416,7 @@ void OperaCakeManager::load_and_apply() {
 
     current_range_ = INVALID_RANGE;
     recompute_frequency_flag();
+    apply_target_frequency();
 }
 
 }  // namespace operacake

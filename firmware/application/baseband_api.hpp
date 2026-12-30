@@ -144,6 +144,16 @@ void set_rx_fs4_direction(RxFs4Direction direction);
 void run_image(const portapack::spi_flash::image_tag_t image_tag, bool enforce_core_sync = true);
 void shutdown();
 
+/* Time measured for each ChannelStatistics message, 30 to 100 ms. An app that
+ * changes it puts the default back when it closes: others count these messages. */
+constexpr uint32_t default_channel_stats_interval = 100;
+void set_channel_stats_interval(uint32_t ms);
+/* Measures again from now on, after a change of frequency or antenna. Not for apps
+ * that retune faster than the interval, they would never get a message. */
+void restart_channel_stats();
+/* False for a message sent before the last restart. */
+bool is_current(const ChannelStatistics& statistics);
+
 void spectrum_streaming_start();
 void spectrum_streaming_stop();
 

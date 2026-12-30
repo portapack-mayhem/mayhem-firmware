@@ -32,9 +32,16 @@
 
 namespace ui {
 
+/* The eight antenna ports, as options for a field. */
+OptionsField::options_t operacake_port_options();
+
+/* "PA1" to "PB4". */
+const char* operacake_port_name(uint8_t port);
+
 class OperaCakeView : public View {
    public:
     OperaCakeView(NavigationView& nav);
+    ~OperaCakeView();
 
     void focus() override;
     std::string title() const override { return "Opera Cake"; };
@@ -46,6 +53,7 @@ class OperaCakeView : public View {
     uint8_t selected_board() const;
 
     void refresh_controls();        // sync widgets from manager state
+    void refresh_status();          // board count, address and pin check
     void update_mode_visibility();  // show/hide the Manual vs Frequency panel
     void refresh_range_list();      // redraw the range table rows
     void update_active_label();     // live "active range" indicator
@@ -58,6 +66,9 @@ class OperaCakeView : public View {
     /* True while widgets are being synced from state, so the OptionsField
      * on_change handlers ignore the programmatic set_by_value() callbacks. */
     bool updating_{false};
+
+    /* Settings go to the SD card once, on exit, not on every change. */
+    bool changed_{false};
 
     /* ---- Always-visible header ----------------------------------------- */
     Text text_status{
@@ -82,24 +93,18 @@ class OperaCakeView : public View {
     /* ---- Manual panel --------------------------------------------------- */
     Labels labels_manual{
         {{0, 3 * 16}, "Manual ports", Theme::getInstance()->fg_light->foreground},
-        {{0, 4 * 16}, "A side:", Theme::getInstance()->fg_light->foreground},
-        {{0, 5 * 16}, "B side:", Theme::getInstance()->fg_light->foreground}};
+        {{0, 4 * 16}, "A0 to:", Theme::getInstance()->fg_light->foreground},
+        {{0, 5 * 16}, "B0 to:", Theme::getInstance()->fg_light->foreground}};
 
     OptionsField options_port_a{
         {8 * 8, 4 * 16},
         3,
-        {{"PA1", operacake::PA1},
-         {"PA2", operacake::PA2},
-         {"PA3", operacake::PA3},
-         {"PA4", operacake::PA4}}};
+        operacake_port_options()};
 
     OptionsField options_port_b{
         {8 * 8, 5 * 16},
         3,
-        {{"PB1", operacake::PB1},
-         {"PB2", operacake::PB2},
-         {"PB3", operacake::PB3},
-         {"PB4", operacake::PB4}}};
+        operacake_port_options()};
 
     Button button_apply{
         {0, 6 * 16, 12 * 8, 28},
@@ -112,7 +117,7 @@ class OperaCakeView : public View {
     std::array<Text, operacake::max_ranges> range_rows{};
 
     Labels labels_editor{
-        {{0, 12 * 16}, "Row Min  Max  Port", Theme::getInstance()->fg_light->foreground}};
+        {{0, 12 * 16}, "Row Min  Max  RX  TX", Theme::getInstance()->fg_light->foreground}};
 
     NumberField field_row{
         {0, 13 * 16},
@@ -135,13 +140,15 @@ class OperaCakeView : public View {
         1,
         ' '};
 
-    OptionsField options_range_port{
+    OptionsField options_range_rx{
         {14 * 8, 13 * 16},
         3,
-        {{"PA1", operacake::PA1},
-         {"PA2", operacake::PA2},
-         {"PA3", operacake::PA3},
-         {"PA4", operacake::PA4}}};
+        operacake_port_options()};
+
+    OptionsField options_range_tx{
+        {18 * 8, 13 * 16},
+        3,
+        operacake_port_options()};
 
     Button button_set_row{
         {0, 14 * 16, 9 * 8, 28},
@@ -160,8 +167,13 @@ class OperaCakeView : public View {
         ""};
 
     /* ---- Always-visible footer ----------------------------------------- */
+    Button button_radar{
+        {0, 17 * 16 + 2, screen_width, 28},
+        "Antenna radar"};
+
+    /* Shown in place of the radar button when no board answers. */
     Labels labels_note{
-        {{0, 19 * 16}, "I2C-only, PortaPack-safe", Theme::getInstance()->fg_dark->foreground}};
+        {{0, 18 * 16}, "Jumper address 2 not usable", Theme::getInstance()->fg_dark->foreground}};
 
     MessageHandlerRegistration message_handler_frame_sync{
         Message::ID::DisplayFrameSync,

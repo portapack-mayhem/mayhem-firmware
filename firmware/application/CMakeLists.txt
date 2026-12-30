@@ -319,6 +319,7 @@ set(CPPSRC
 	apps/ui_mictx.cpp
 	apps/ui_modemsetup.cpp
 	apps/ui_operacake.cpp
+	apps/ui_operacake_radar.cpp
 	apps/ui_playlist.cpp
 	apps/ui_rds.cpp
 	apps/ui_recon_settings.cpp

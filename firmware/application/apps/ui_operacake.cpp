@@ -20,6 +20,7 @@
  */
 
 #include "ui_operacake.hpp"
+#include "ui_operacake_radar.hpp"
 
 #include "string_format.hpp"
 
@@ -30,16 +31,19 @@ using namespace operacake;
 
 namespace ui {
 
-namespace {
-
-const char* const port_names[8] = {
-    "PA1", "PA2", "PA3", "PA4", "PB1", "PB2", "PB3", "PB4"};
-
-std::string port_name(uint8_t p) {
-    return p < 8 ? port_names[p] : "?";
+const char* operacake_port_name(uint8_t port) {
+    static const char* const names[port_count] = {
+        "PA1", "PA2", "PA3", "PA4", "PB1", "PB2", "PB3", "PB4"};
+    return port < port_count ? names[port] : "?";
 }
 
-}  // namespace
+OptionsField::options_t operacake_port_options() {
+    OptionsField::options_t options;
+    options.reserve(port_count);
+    for (uint8_t port = 0; port < port_count; port++)
+        options.emplace_back(operacake_port_name(port), port);
+    return options;
+}
 
 OperaCakeView::OperaCakeView(NavigationView& nav)
     : nav_{nav} {
@@ -57,11 +61,13 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         &field_row,
         &field_min,
         &field_max,
-        &options_range_port,
+        &options_range_rx,
+        &options_range_tx,
         &button_set_row,
         &button_del_row,
         &button_clear,
         &text_active,
+        &button_radar,
         &labels_note,
     });
 
@@ -71,11 +77,10 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         add_child(&range_rows[i]);
     }
 
-    /* Only re-probe the bus if nothing has been detected yet (e.g. boot-time
-     * load_and_apply didn't run). Avoids clobbering already-active routing,
-     * since detect_boards() resets every board to its hardware default. */
+    /* A board fitted since boot gets its saved settings back. Not done when there
+     * is one already: probing puts every board back to its default ports. */
     if (!manager_.any_board_present())
-        manager_.detect_boards();
+        manager_.load_and_apply();
 
     /* Build the board selector from the present-board list. */
     OptionsField::options_t board_options;
@@ -94,18 +99,25 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         if (updating_ || !manager_.any_board_present())
             return;
         manager_.set_mode(selected_board(), static_cast<Mode>(v));
-        manager_.save();
+        changed_ = true;
         update_mode_visibility();
     };
 
     button_apply.on_select = [this](Button&) {
         if (!manager_.any_board_present())
             return;
-        manager_.set_manual_ports(
-            selected_board(),
-            static_cast<uint8_t>(options_port_a.selected_index_value()),
-            static_cast<uint8_t>(options_port_b.selected_index_value()));
-        manager_.save();
+        const uint8_t pa = options_port_a.selected_index_value();
+        uint8_t pb = options_port_b.selected_index_value();
+        if ((pa <= PA4) == (pb <= PA4))
+            pb = mirror_port(pa);  // the two cannot be on the same side
+        manager_.set_manual_ports(selected_board(), pa, pb);
+        options_port_b.set_by_value(pb);
+        changed_ = true;
+        refresh_status();
+    };
+
+    button_radar.on_select = [this](Button&) {
+        nav_.push<OperaCakeRadarView>(selected_board());
     };
 
     button_set_row.on_select = [this](Button&) {
@@ -113,14 +125,15 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         FreqRange row{
             static_cast<uint16_t>(field_min.value()),
             static_cast<uint16_t>(field_max.value()),
-            static_cast<uint8_t>(options_range_port.selected_index_value())};
+            static_cast<uint8_t>(options_range_rx.selected_index_value()),
+            static_cast<uint8_t>(options_range_tx.selected_index_value())};
         size_t idx = field_row.value();
         if (idx < ranges.size())
             ranges[idx] = row;
         else if (ranges.size() < max_ranges)
             ranges.push_back(row);  // append at the next free slot
         manager_.set_ranges(ranges);
-        manager_.save();
+        changed_ = true;
         refresh_range_list();
     };
 
@@ -130,14 +143,14 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         if (idx < ranges.size()) {
             ranges.erase(ranges.begin() + idx);
             manager_.set_ranges(ranges);
-            manager_.save();
+            changed_ = true;
             refresh_range_list();
         }
     };
 
     button_clear.on_select = [this](Button&) {
         manager_.clear_ranges();
-        manager_.save();
+        changed_ = true;
         refresh_range_list();
     };
 
@@ -151,6 +164,11 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
     refresh_controls();
 }
 
+OperaCakeView::~OperaCakeView() {
+    if (changed_)
+        manager_.save();
+}
+
 void OperaCakeView::focus() {
     options_board.focus();
 }
@@ -161,27 +179,30 @@ uint8_t OperaCakeView::selected_board() const {
     return static_cast<uint8_t>(options_board.selected_index_value());
 }
 
-void OperaCakeView::refresh_controls() {
-    updating_ = true;
-
+void OperaCakeView::refresh_status() {
     if (!manager_.any_board_present()) {
         text_status.set("No Opera Cake found");
-    } else {
-        std::string s = to_string_dec_uint(manager_.boards().size()) + " board";
-        if (manager_.boards().size() != 1)
-            s += "s";
-        s += " @ 0x" + to_string_hex(0x18 + selected_board(), 2);
-        text_status.set(s);
+        return;
+    }
 
+    std::string s = to_string_dec_uint(manager_.boards().size()) + " board";
+    if (manager_.boards().size() != 1)
+        s += "s";
+    s += " @ 0x" + to_string_hex(0x18 + selected_board(), 2);
+    s += manager_.pins_ok(selected_board()) ? " pins OK" : " PIN FAULT";
+    text_status.set(s);
+}
+
+void OperaCakeView::refresh_controls() {
+    updating_ = true;
+    refresh_status();
+
+    if (manager_.any_board_present()) {
         const uint8_t board = selected_board();
         options_mode.set_by_value(static_cast<int32_t>(manager_.mode(board)));
 
-        uint8_t pa = manager_.manual_PA(board);
-        uint8_t pb = manager_.manual_PB(board);
-        if (pa <= PA4)
-            options_port_a.set_by_value(pa);
-        if (pb >= PB1 && pb <= PB4)
-            options_port_b.set_by_value(pb);
+        options_port_a.set_by_value(manager_.manual_PA(board));
+        options_port_b.set_by_value(manager_.manual_PB(board));
     }
 
     refresh_range_list();
@@ -211,13 +232,17 @@ void OperaCakeView::update_mode_visibility() {
     field_row.hidden(!freq);
     field_min.hidden(!freq);
     field_max.hidden(!freq);
-    options_range_port.hidden(!freq);
+    options_range_rx.hidden(!freq);
+    options_range_tx.hidden(!freq);
     button_set_row.hidden(!freq);
     button_del_row.hidden(!freq);
     button_clear.hidden(!freq);
     text_active.hidden(!freq);
     for (auto& row : range_rows)
         row.hidden(!freq);
+
+    button_radar.hidden(!present);
+    labels_note.hidden(present);
 
     set_dirty();
 }
@@ -229,8 +254,9 @@ void OperaCakeView::refresh_range_list() {
             const auto& r = ranges[i];
             std::string line = to_string_dec_uint(i) + ": " +
                                to_string_dec_uint(r.min_mhz) + "-" +
-                               to_string_dec_uint(r.max_mhz) + " " +
-                               port_name(r.portA);
+                               to_string_dec_uint(r.max_mhz) + " RX " +
+                               operacake_port_name(r.rx_port) + " TX " +
+                               operacake_port_name(r.tx_port);
             range_rows[i].set(line);
         } else {
             range_rows[i].set("");
@@ -242,7 +268,8 @@ void OperaCakeView::refresh_range_list() {
     if (idx < ranges.size()) {
         field_min.set_value(ranges[idx].min_mhz);
         field_max.set_value(ranges[idx].max_mhz);
-        options_range_port.set_by_value(ranges[idx].portA);
+        options_range_rx.set_by_value(ranges[idx].rx_port);
+        options_range_tx.set_by_value(ranges[idx].tx_port);
     }
 }
 
@@ -255,8 +282,8 @@ void OperaCakeView::update_active_label() {
     const auto& ranges = manager_.ranges();
     if (cur < ranges.size()) {
         const auto& r = ranges[cur];
-        s = "Active: " + port_name(r.portA) + "  " +
-            to_string_dec_uint(r.min_mhz) + "-" + to_string_dec_uint(r.max_mhz);
+        s = "Active: " + to_string_dec_uint(cur) + " RX " +
+            operacake_port_name(r.rx_port) + " TX " + operacake_port_name(r.tx_port);
     } else {
         s = "Active: --";
     }

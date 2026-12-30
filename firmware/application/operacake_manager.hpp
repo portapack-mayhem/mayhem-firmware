@@ -22,6 +22,10 @@
 /*
  * Opera Cake antenna switch controller (I2C / register control only).
  *
+ * The board's five switch lines are LCD data bits D0 and D4 to D7 of the
+ * PortaPack. A bus switch on the Opera Cake joins the two while the expander's
+ * OE bit is low, so OE must stay high whenever a PortaPack is fitted.
+ *
  * SAFETY: This driver talks to the on-board PCA9557 I2C GPIO expander ONLY.
  * It NEVER touches the LPC43xx GPIO pins shared with the PortaPack, so it is
  * safe to use with a PortaPack mounted on top of the HackRF + Opera Cake stack.
@@ -34,6 +38,8 @@
 
 #ifndef __OPERACAKE_MANAGER_HPP__
 #define __OPERACAKE_MANAGER_HPP__
+
+#include "rf_path.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -54,6 +60,15 @@ enum Port : uint8_t {
     PB4 = 7,
 };
 
+constexpr uint8_t port_count = 8;
+constexpr uint8_t no_port = 0xFF;
+constexpr int16_t no_antenna = -1;  // bearing of a port without an antenna
+
+/* A0 and B0 always sit on opposite sides, B0 mirrors A0. */
+constexpr uint8_t mirror_port(uint8_t port) {
+    return (port + 4) % port_count;
+}
+
 /* NB: NO Time mode. The GPIO/pin-control path required for time mode conflicts
  * with the PortaPack and is deliberately unreachable from this firmware. */
 enum class Mode : uint8_t {
@@ -64,12 +79,18 @@ enum class Mode : uint8_t {
 constexpr size_t max_boards = 8;  // I2C addresses 0x18..0x1F
 constexpr size_t max_ranges = 8;  // matches HackRF MAX_OPERACAKE_RANGES
 
-/* A frequency band -> A-side port mapping. The B-side port mirrors A as
- * (portA + 4) % 8, matching HackRF frequency ("Opera Glasses") mode. */
+/* Jumper address 2 is I2C 0x1A, which belongs to the audio codec (WM8731 on
+ * the PortaPack, DA7219 on the HackRF Pro). It is never probed: the codec
+ * would take the expander writes as register writes. */
+constexpr uint8_t codec_board = 0x1A - 0x18;
+
+/* The ports A0 (the HackRF side) uses in a frequency band, one to receive and
+ * one to transmit. A repeater can so use two antennas within one band. */
 struct FreqRange {
     uint16_t min_mhz;
     uint16_t max_mhz;
-    uint8_t portA;
+    uint8_t rx_port;
+    uint8_t tx_port;
 };
 
 class OperaCakeManager {
@@ -90,6 +111,10 @@ class OperaCakeManager {
      * combination or I2C failure. */
     uint8_t activate_ports(uint8_t board, uint8_t PA, uint8_t PB);
 
+    /* Reads the switch lines back. False if the board does not answer, if OE
+     * is not high, or if a line does not follow the expander's output. */
+    bool pins_ok(uint8_t board);
+
     Mode mode(uint8_t board) const;
     void set_mode(uint8_t board, Mode mode);
 
@@ -99,16 +124,33 @@ class OperaCakeManager {
 
     /* Frequency-mode range table (shared by all frequency-mode boards). */
     void clear_ranges();
-    uint8_t add_range(uint16_t min_mhz, uint16_t max_mhz, uint8_t portA);
     const std::vector<FreqRange>& ranges() const { return ranges_; }
     void set_ranges(const std::vector<FreqRange>& ranges);
 
-    /* Called by the radio tune hook (thread context only). Finds the matching
-     * range (last range = catch-all) and switches the frequency-mode boards,
-     * but only when the active band actually changes. Cheap no-op when no board
-     * is in Frequency mode. */
-    void on_frequency_changed(uint64_t freq_hz);
+    /* Called before each retune (thread context only) with the frequency wanted
+     * at the antenna, not the LO: receivers tune a quarter of the sample rate
+     * away from it, enough to pick the wrong range near an edge. Finds the
+     * matching range (last range = catch-all) and switches the frequency-mode
+     * boards to its RX or TX port, but only when the port actually changes.
+     * Cheap no-op when no board is in Frequency mode or taken over. */
+    void on_frequency_changed(uint64_t freq_hz, rf::Direction direction);
     uint8_t current_range() const { return current_range_; }
+
+    /* Lends a board to an app: whatever the board's mode, the hook above then
+     * puts A0 on rx_port to receive and on tx_port to transmit. Selects rx_port
+     * at once. False if the board did not switch. */
+    bool take_over(uint8_t board, uint8_t rx_port, uint8_t tx_port);
+
+    /* Switches the lent board ahead of the radio. False if it did not switch,
+     * or if no board is lent. */
+    bool select(rf::Direction direction);
+
+    /* Ends take_over() and puts the board's own routing back. */
+    void release();
+
+    /* Where the antenna on a port points, in degrees, or no_antenna. */
+    int16_t bearing(uint8_t port) const;
+    void set_bearing(uint8_t port, int16_t degrees);
 
     /* Cheap early-out flag for the tune hook. */
     bool any_frequency_mode() const { return any_frequency_mode_; }
@@ -122,13 +164,16 @@ class OperaCakeManager {
 
     bool write_reg(uint8_t board, uint8_t reg, uint8_t value);
     bool read_reg(uint8_t board, uint8_t reg, uint8_t& out);
+    bool route(uint8_t board, uint8_t port);
     void recompute_frequency_flag();
+    void apply_target_frequency();
 
     struct BoardState {
         bool present = false;
         Mode mode = Mode::Manual;
         uint8_t PA = PA1;
         uint8_t PB = PB1;
+        uint8_t routed = no_port;  // port A0 is on, no_port if not known
     };
 
     BoardState state_[max_boards]{};
@@ -136,6 +181,12 @@ class OperaCakeManager {
     std::vector<FreqRange> ranges_{};
     uint8_t current_range_ = 0xFF;  // INVALID_RANGE
     bool any_frequency_mode_ = false;
+
+    uint8_t taken_board_ = no_port;  // lent by take_over()
+    uint8_t taken_rx_ = PA1;
+    uint8_t taken_tx_ = PA1;
+
+    int16_t bearings_[port_count]{0, 90, 180, 270, no_antenna, no_antenna, no_antenna, no_antenna};
 };
 
 }  // namespace operacake

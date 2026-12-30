@@ -1,0 +1,155 @@
+/*
+ * Copyright (C) 2026 Mayhem firmware contributors
+ *
+ * This file is part of PortaPack.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; see the file COPYING.  If not, write to
+ * the Free Software Foundation, Inc., 51 Franklin Street,
+ * Boston, MA 02110-1301, USA.
+ */
+
+#ifndef __UI_OPERACAKE_RADAR_HPP__
+#define __UI_OPERACAKE_RADAR_HPP__
+
+#include "operacake_manager.hpp"
+
+#include "app_settings.hpp"
+#include "event_m0.hpp"
+#include "message.hpp"
+#include "radio_state.hpp"
+#include "ui.hpp"
+#include "ui_freq_field.hpp"
+#include "ui_navigation.hpp"
+#include "ui_receiver.hpp"
+#include "ui_widget.hpp"
+
+#include <array>
+
+namespace ui {
+
+/* One lobe per antenna, drawn at its bearing (0 is up, clockwise), as long as
+ * the level it receives. The strongest one stands out. */
+class OperaCakeRadar : public Widget {
+   public:
+    OperaCakeRadar(Rect parent_rect);
+
+    void set_level(uint8_t port, int32_t db);
+    void clear_levels();
+
+    void paint(Painter& painter) override;
+
+   private:
+    static constexpr int32_t no_level = -1000;
+    static constexpr int32_t range_db = 60;  // from the centre to the rim
+    static constexpr int half_width = 12;    // of a lobe, in degrees
+
+    Point centre() const;
+    int radius() const;
+    int length(int32_t db) const;
+    uint8_t strongest() const;
+    bool fit_scale();
+
+    void draw_lobe(uint8_t port, Color color, int from, int to);
+    void draw_rings(int bearing, int half_angle);
+    void draw_antenna(Painter& painter, uint8_t port);
+
+    operacake::OperaCakeManager& manager_{operacake::OperaCakeManager::instance()};
+
+    std::array<int32_t, operacake::port_count> levels_{};
+    std::array<int, operacake::port_count> drawn_{};  // length on the screen
+    int32_t rim_db_{-20};
+    uint8_t strongest_{operacake::no_port};
+};
+
+class OperaCakeRadarView : public View {
+   public:
+    OperaCakeRadarView(NavigationView& nav, uint8_t board);
+    ~OperaCakeRadarView();
+
+    void focus() override;
+    std::string title() const override { return "Antenna radar"; };
+
+   private:
+    void on_statistics_update(const ChannelStatistics& statistics);
+    void next_antenna();
+    void refresh_antenna();
+    void change_antenna();
+
+    operacake::OperaCakeManager& manager_{operacake::OperaCakeManager::instance()};
+
+    uint32_t level_time_{50};  // ms on each antenna
+
+    RxRadioState radio_state_{};
+    app_settings::SettingsManager settings_{
+        "rx_opera_radar",
+        app_settings::Mode::RX,
+        {{"level_time"sv, &level_time_}}};
+
+    const uint8_t board_;
+    uint8_t port_{operacake::PB4};  // so that the first turn starts with PA1
+    bool switched_{false};
+    rf::Frequency frequency_{0};
+    bool updating_{false};
+    bool changed_{false};
+
+    Labels labels{
+        {{UI_POS_X(11), UI_POS_Y(0)}, "L:   V:   A:", Theme::getInstance()->fg_light->foreground},
+        {{UI_POS_X(0), UI_POS_Y(1)}, "Port          at     deg", Theme::getInstance()->fg_light->foreground}};
+
+    RxFrequencyField field_frequency;
+
+    LNAGainField field_lna{
+        {UI_POS_X(13), UI_POS_Y(0)}};
+
+    VGAGainField field_vga{
+        {UI_POS_X(18), UI_POS_Y(0)}};
+
+    RFAmpField field_rf_amp{
+        {UI_POS_X(23), UI_POS_Y(0)}};
+
+    OptionsField options_level_time;
+
+    OptionsField options_port;
+
+    OptionsField options_used{
+        {UI_POS_X(9), UI_POS_Y(1)},
+        4,
+        {{"none", 0},
+         {"used", 1}}};
+
+    NumberField field_bearing{
+        {UI_POS_X(17), UI_POS_Y(1)},
+        3,
+        {0, 355},
+        5,
+        '0',
+        true};
+
+    Text text_error{
+        {UI_POS_X(25), UI_POS_Y(1), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)},
+        ""};
+
+    OperaCakeRadar radar{
+        {0, UI_POS_Y(2), screen_width, UI_POS_HEIGHT_REMAINING(3)}};
+
+    MessageHandlerRegistration message_handler_stats{
+        Message::ID::ChannelStatistics,
+        [this](const Message* const p) {
+            this->on_statistics_update(static_cast<const ChannelStatisticsMessage*>(p)->statistics);
+        }};
+};
+
+}  // namespace ui
+
+#endif /*__UI_OPERACAKE_RADAR_HPP__*/

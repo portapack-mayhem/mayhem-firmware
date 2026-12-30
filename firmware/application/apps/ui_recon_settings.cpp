@@ -23,6 +23,8 @@
 
 #include "ui_fileman.hpp"
 #include "ui_navigation.hpp"
+#include "ui_operacake.hpp"
+#include "ui_receiver.hpp"
 #include "ui_recon_settings.hpp"
 #include "ui_textentry.hpp"
 
@@ -96,7 +98,8 @@ void ReconSetupViewMain::save(std::string& input_file, std::string& output_file)
     input_file = _input_file;
     output_file = _output_file;
 };
-void ReconSetupViewMore::save() {
+void ReconSetupViewMore::save(uint32_t& level_time) {
+    level_time = field_level_time.selected_index_value();
     persistent_memory::set_recon_load_freqs(checkbox_load_freqs.value());
     persistent_memory::set_recon_load_ranges(checkbox_load_ranges.value());
     persistent_memory::set_recon_load_hamradios(checkbox_load_hamradios.value());
@@ -115,14 +118,17 @@ void ReconSetupViewMain::focus() {
     button_input_file.focus();
 }
 
-ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect)
-    : View(parent_rect) {
+ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect, uint32_t level_time)
+    : View(parent_rect),
+      field_level_time{{24 * 8, 46}, 5, level_time_options()} {
     (void)nav;
     hidden(true);
 
     add_children({&checkbox_load_freqs,
                   &checkbox_load_repeaters,
                   &checkbox_load_ranges,
+                  &text_level_time,
+                  &field_level_time,
                   &checkbox_load_hamradios,
                   &checkbox_update_ranges_when_recon,
                   &checkbox_auto_record_locked,
@@ -147,6 +153,7 @@ ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect)
     text_repeat_delay.set_style(Theme::getInstance()->fg_yellow);
     field_repeat_delay.set_style(Theme::getInstance()->fg_yellow);
 
+    field_level_time.set_by_value(level_time);
     checkbox_load_freqs.set_value(persistent_memory::recon_load_freqs());
     checkbox_load_repeaters.set_value(persistent_memory::recon_load_repeaters());
     checkbox_load_ranges.set_value(persistent_memory::recon_load_ranges());
@@ -179,20 +186,58 @@ void ReconSetupViewMore::focus() {
     checkbox_load_freqs.focus();
 }
 
+ReconSetupViewOpera::ReconSetupViewOpera(Rect parent_rect, const ReconOperaCake& opera)
+    : View(parent_rect),
+      options_rx{{13 * 8, 76}, 3, operacake_port_options()},
+      options_tx{{13 * 8, 100}, 3, operacake_port_options()} {
+    hidden(true);
+
+    add_children({&checkbox_enabled,
+                  &labels,
+                  &options_board,
+                  &options_rx,
+                  &options_tx});
+
+    OptionsField::options_t boards;
+    for (uint8_t board : operacake::OperaCakeManager::instance().boards())
+        boards.emplace_back("0x" + to_string_hex(0x18 + board, 2), board);
+    if (boards.empty())
+        boards.emplace_back("none", opera.board);
+    options_board.set_options(boards);
+
+    checkbox_enabled.set_value(opera.enabled);
+    options_board.set_by_value(opera.board);
+    options_rx.set_by_value(opera.rx_port);
+    options_tx.set_by_value(opera.tx_port);
+}
+
+void ReconSetupViewOpera::save(ReconOperaCake& opera) {
+    opera.enabled = checkbox_enabled.value();
+    opera.board = options_board.selected_index_value();
+    opera.rx_port = options_rx.selected_index_value();
+    opera.tx_port = options_tx.selected_index_value();
+}
+
+void ReconSetupViewOpera::focus() {
+    checkbox_enabled.focus();
+}
+
 void ReconSetupView::focus() {
     viewMain.focus();
 }
 
-ReconSetupView::ReconSetupView(NavigationView& nav, std::string _input_file, std::string _output_file)
-    : nav_{nav}, input_file{_input_file}, output_file{_output_file} {
+ReconSetupView::ReconSetupView(NavigationView& nav, std::string _input_file, std::string _output_file, uint32_t& level_time, ReconOperaCake& opera)
+    : nav_{nav}, input_file{_input_file}, output_file{_output_file}, viewMore{nav_, view_rect, level_time}, viewOpera{view_rect, opera} {
     add_children({&tab_view,
                   &viewMain,
                   &viewMore,
+                  &viewOpera,
                   &button_save});
 
-    button_save.on_select = [this, &nav](Button&) {
+    button_save.on_select = [this, &nav, &level_time, &opera](Button&) {
         viewMain.save(input_file, output_file);
-        viewMore.save();
+        viewMore.save(level_time);
+        viewOpera.save(opera);
         std::vector<std::string> messages;
         messages.push_back(input_file);
         messages.push_back(output_file);

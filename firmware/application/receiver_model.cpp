@@ -23,6 +23,7 @@
 #include "receiver_model.hpp"
 
 #include "baseband_api.hpp"
+#include "operacake_manager.hpp"
 
 #include "portapack_persistent_memory.hpp"
 #include "portapack.hpp"
@@ -415,6 +416,8 @@ int32_t ReceiverModel::tuning_offset() {
 
 void ReceiverModel::update_tuning_frequency() {
     if (enabled_) {
+        operacake::OperaCakeManager::instance().on_frequency_changed(target_frequency(), rf::Direction::Receive);
+
         const auto offset = tuning_offset();
 #ifdef PRALINE
         const auto afe_policy = capture_afe_policy();

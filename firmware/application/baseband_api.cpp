@@ -593,6 +593,18 @@ void set_spec_an_config(const SpecAnConfigMessage& message) {
     send_message(&message);
 }
 
+void set_channel_stats_interval(uint32_t ms) {
+    shared_memory.channel_stats_interval = clip<uint32_t>(ms, 30, default_channel_stats_interval);
+}
+
+void restart_channel_stats() {
+    shared_memory.channel_stats_seq = shared_memory.channel_stats_seq + 1;
+}
+
+bool is_current(const ChannelStatistics& statistics) {
+    return statistics.seq == shared_memory.channel_stats_seq;
+}
+
 void spectrum_streaming_start() {
     SpectrumStreamingConfigMessage message{
         SpectrumStreamingConfigMessage::Mode::Running};

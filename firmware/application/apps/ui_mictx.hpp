@@ -42,7 +42,8 @@ namespace ui {
 class MicTXView : public View {
    public:
     MicTXView(NavigationView& nav);
-    MicTXView(NavigationView& nav, ReceiverModel::settings_t override);
+    // rx_override is the receive frequency, 0 when it is the same as the transmit one.
+    MicTXView(NavigationView& nav, ReceiverModel::settings_t override, rf::Frequency rx_override = 0);
     ~MicTXView();
 
     MicTXView(const MicTXView&) = delete;

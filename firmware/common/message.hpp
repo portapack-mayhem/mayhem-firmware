@@ -286,12 +286,15 @@ class BasebandStatisticsMessage : public Message {
 struct ChannelStatistics {
     int32_t max_db;
     size_t count;
+    uint8_t seq;  // the restart it was measured after, see baseband::restart_channel_stats()
 
     constexpr ChannelStatistics(
         int32_t max_db = -120,
-        size_t count = 0)
+        size_t count = 0,
+        uint8_t seq = 0)
         : max_db{max_db},
-          count{count} {
+          count{count},
+          seq{seq} {
     }
 };
 

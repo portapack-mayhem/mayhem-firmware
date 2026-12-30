@@ -24,6 +24,7 @@
 #ifndef _UI_RECON_SETTINGS
 #define _UI_RECON_SETTINGS
 
+#include "operacake_manager.hpp"
 #include "serializer.hpp"
 #include "ui.hpp"
 #include "ui_widget.hpp"
@@ -45,8 +46,11 @@
 #define RECON_REPEAT_AND_DELETE 0
 #define RECON_REPEAT_AND_KEEP 1
 
-// statistics update interval in ms (change here if the statistics API is changing it's pace)
+// steps of the wait and lock times in ms, not shorter than the longest level measurement (see level_time_options())
 #define STATS_UPDATE_INTERVAL 100
+
+// default time to measure the level of a frequency in ms: 50 still catches a pulsed signal (DMR) at each pass
+#define RECON_DEF_LEVEL_TIME 50
 
 // maximum lock duration
 #define RECON_MAX_LOCK_DURATION 9900
@@ -61,6 +65,14 @@
 #define RECON_SETTINGS_NB_PARAMS 7
 
 namespace ui {
+
+/* The antennas an Opera Cake selects in repeater mode. */
+struct ReconOperaCake {
+    bool enabled{false};
+    uint8_t board{0};
+    uint8_t rx_port{operacake::PA1};
+    uint8_t tx_port{operacake::PA2};
+};
 
 class ReconSetupViewMain : public View {
    public:
@@ -105,9 +117,9 @@ class ReconSetupViewMain : public View {
 
 class ReconSetupViewMore : public View {
    public:
-    ReconSetupViewMore(NavigationView& nav, Rect parent_rect);
+    ReconSetupViewMore(NavigationView& nav, Rect parent_rect, uint32_t level_time);
 
-    void save();
+    void save(uint32_t& level_time);
 
     void focus() override;
 
@@ -129,6 +141,12 @@ class ReconSetupViewMore : public View {
         3,
         "load range",
         true};
+
+    Text text_level_time{
+        {15 * 8, 46, 9 * 8, 16},
+        "measure:"};
+
+    OptionsField field_level_time;
 
     Checkbox checkbox_load_hamradios{
         {1 * 8, 72},
@@ -199,9 +217,40 @@ class ReconSetupViewMore : public View {
     };
 };
 
+class ReconSetupViewOpera : public View {
+   public:
+    ReconSetupViewOpera(Rect parent_rect, const ReconOperaCake& opera);
+
+    void save(ReconOperaCake& opera);
+
+    void focus() override;
+
+   private:
+    Checkbox checkbox_enabled{
+        {1 * 8, 12},
+        3,
+        "use Opera Cake"};
+
+    Labels labels{
+        {{1 * 8, 52}, "Board:", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 76}, "Receive on:", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 100}, "Repeat on:", Theme::getInstance()->fg_yellow->foreground},
+        {{1 * 8, 140}, "Works with \"repeat\" in More.", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 160}, "When off, the Opera Cake app", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 176}, "settings select the antenna.", Theme::getInstance()->fg_light->foreground}};
+
+    OptionsField options_board{
+        {13 * 8, 52},
+        4,
+        {}};
+
+    OptionsField options_rx;
+    OptionsField options_tx;
+};
+
 class ReconSetupView : public View {
    public:
-    ReconSetupView(NavigationView& nav, std::string _input_file, std::string _output_file);
+    ReconSetupView(NavigationView& nav, std::string _input_file, std::string _output_file, uint32_t& level_time, ReconOperaCake& opera);
 
     std::function<void(std::vector<std::string> messages)> on_changed{};
 
@@ -218,11 +267,13 @@ class ReconSetupView : public View {
     Rect view_rect{0, 3 * 8, screen_width, 230};
 
     ReconSetupViewMain viewMain{nav_, view_rect, input_file, output_file};
-    ReconSetupViewMore viewMore{nav_, view_rect};
+    ReconSetupViewMore viewMore;
+    ReconSetupViewOpera viewOpera;
 
     TabView tab_view{
         {"Main", Theme::getInstance()->fg_cyan->foreground, &viewMain},
-        {"More", Theme::getInstance()->fg_green->foreground, &viewMore}};
+        {"More", Theme::getInstance()->fg_green->foreground, &viewMore},
+        {"Opera", Theme::getInstance()->fg_yellow->foreground, &viewOpera}};
 
     Button button_save{
         {UI_POS_X_CENTER(18), 255, UI_POS_WIDTH(18), 40},

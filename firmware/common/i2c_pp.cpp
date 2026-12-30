@@ -29,6 +29,12 @@ void I2C::stop() {
     i2cStop(_driver);
 }
 
+/* After a timeout the driver refuses all transfers until it is restarted. */
+void I2C::recover() {
+    if (_driver->state == I2C_LOCKED)
+        i2cStart(_driver, _driver->config);
+}
+
 bool I2C::probe(i2caddr_t addr, systime_t timeout) {
     i2cAcquireBus(_driver);
     chSysLock();
@@ -40,6 +46,7 @@ bool I2C::probe(i2caddr_t addr, systime_t timeout) {
     else
         _driver->state = I2C_READY;
     chSysUnlock();
+    recover();
     i2cReleaseBus(_driver);
     return (rdymsg == RDY_OK);
 }
@@ -54,6 +61,7 @@ bool I2C::transfer(
     i2cAcquireBus(_driver);
     const msg_t status = i2cMasterTransmitTimeout(
         _driver, slave_address, data_tx, count_tx, data_rx, count_rx, timeout);
+    recover();
     i2cReleaseBus(_driver);
     return (status == RDY_OK);
 }
@@ -66,6 +74,7 @@ bool I2C::receive(
     i2cAcquireBus(_driver);
     const msg_t status = i2cMasterReceiveTimeout(
         _driver, slave_address, data, count, timeout);
+    recover();
     i2cReleaseBus(_driver);
     return (status == RDY_OK);
 }

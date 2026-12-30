@@ -339,6 +339,9 @@ class FrequencyOptionsView : public View {
     };
 };
 
+/* How long the level is measured on each frequency or antenna, in ms. */
+OptionsField::options_t level_time_options();
+
 class RFAmpField : public NumberField {
    public:
     RFAmpField(Point parent_pos);

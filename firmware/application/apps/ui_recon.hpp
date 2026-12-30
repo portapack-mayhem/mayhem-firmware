@@ -84,6 +84,10 @@ class ReconView : public View {
     ;
 
     void reload_restart_recon();
+    void restart_radio();
+    void load_current_entry(bool forward);
+    void show_error(const std::string& message);
+    freqman_entry entry_to_save();
     void check_update_ranges_from_current();
     void set_loop_config(bool v);
     void clear_freqlist_for_ui_action();
@@ -95,7 +99,7 @@ class ReconView : public View {
     void show_max(bool refresh_display = false);
     void recon_pause();
     void recon_resume();
-    void frequency_file_load();
+    void frequency_file_load(int32_t index = 0);
     void on_statistics_update(const ChannelStatistics& statistics);
     void on_index_delta(int32_t v);
     void on_stepper_delta(int32_t v);
@@ -105,9 +109,11 @@ class ReconView : public View {
     void handle_coded_squelch(const uint32_t value);
     void handle_remove_current_item();
     void load_persisted_settings();
-    bool recon_save_freq(const std::filesystem::path& path, size_t index, bool warn_if_exists);
+    void apply_operacake();
+    bool recon_save_freq(const std::filesystem::path& path, bool warn_if_exists);
     // placeholder for possible void recon_start_recording();
-    void recon_stop_recording(bool exiting);
+    // Returns true when it went on with a repeat: the radio is not receiving anymore.
+    bool recon_stop_recording(bool exiting);
 
     // Returns true if 'current_index' is in bounds of frequency_list.
     bool current_is_valid();
@@ -131,6 +137,9 @@ class ReconView : public View {
     bool freqlist_cleared_for_ui_action{false};  // flag positioned by ui widgets to manage freqlist unload/load
     std::string input_file{"RECON"};
     std::string output_file{"RECON_RESULTS"};
+    ReconOperaCake opera{};
+    bool opera_active{false};
+    bool opera_fault{false};
     std::string description{"...no description..."};
     bool autosave{true};
     bool autostart{true};
@@ -149,6 +158,7 @@ class ReconView : public View {
     uint32_t recon_lock_nb_match{RECON_DEF_NB_MATCH};
     uint32_t recon_lock_duration{RECON_MIN_LOCK_DURATION};
     uint32_t recon_match_mode{RECON_MATCH_CONTINUOUS};
+    uint32_t level_time{RECON_DEF_LEVEL_TIME};
     bool scanner_mode{false};
     bool manual_mode{false};
     bool sd_card_mounted{false};
@@ -169,9 +179,9 @@ class ReconView : public View {
     uint16_t last_nb_match{999};
     uint16_t last_freq_lock{999};
     size_t last_list_size{0};
-    int8_t last_rssi_min{127};
-    int8_t last_rssi_med{0};
-    int8_t last_rssi_max{-127};
+    int16_t last_rssi_min{-1};
+    int16_t last_rssi_med{-1};
+    int16_t last_rssi_max{-1};
     int32_t last_index{-1};
     int64_t last_freq{0};
     std::string freq_file_path{};
@@ -195,6 +205,8 @@ class ReconView : public View {
     std::unique_ptr<ReplayThread> replay_thread{};
     bool repeat_ready_signal{false};
     bool recon_tx{false};
+    bool view_is_open{false};   // the setup page covers it
+    bool error_is_open{false};  // an error box covers it
 
     std::filesystem::path rawfile = u"/" + repeat_rec_path + u"/" + repeat_rec_file;
     std::filesystem::path rawmeta = u"/" + repeat_rec_path + u"/" + repeat_rec_meta;
@@ -210,8 +222,13 @@ class ReconView : public View {
             {"squelch_level"sv, &squelch},
             {"match_mode"sv, &recon_match_mode},
             {"match_wait"sv, &wait},
+            {"level_time"sv, &level_time},
             {"range_min"sv, &frequency_range.min},
             {"range_max"sv, &frequency_range.max},
+            {"opera_cake"sv, &opera.enabled},
+            {"opera_board"sv, &opera.board},
+            {"opera_rx"sv, &opera.rx_port},
+            {"opera_tx"sv, &opera.tx_port},
         }};
 
     std::unique_ptr<RecordView> record_view{};

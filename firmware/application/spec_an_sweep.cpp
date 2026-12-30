@@ -23,6 +23,7 @@
 #include "spec_an_sweep.hpp"
 
 #include "baseband_api.hpp"
+#include "operacake_manager.hpp"
 #include "portapack.hpp"
 #include "radio.hpp"
 #include "receiver_model.hpp"
@@ -185,6 +186,12 @@ int64_t Sweep::slice_lo(uint16_t slice) const {
     return std::clamp<int64_t>(raw_slice_lo(slice), 0, kMaxSweepFreq);
 }
 
+/* Middle of the bins taken from a slice. The LO is outside of them in the Upper layout. */
+uint64_t Sweep::slice_centre(uint16_t slice) const {
+    const int64_t bins = static_cast<int64_t>(slice) * plan_.bins_per_slice + plan_.bins_per_slice / 2;
+    return std::clamp<int64_t>(plan_.f_bin0 + ((bins * plan_.fs) >> plan_.log2n), 0, kMaxSweepFreq);
+}
+
 void Sweep::request(uint16_t slice, bool retune) {
     if (!params_.frame_paced || chTimeNow() - frame_at_ < kFrameBudgetTicks)
         issue(slice, retune);
@@ -199,7 +206,10 @@ void Sweep::defer(bool retune) {
 
 void Sweep::issue(uint16_t slice, bool retune) {
     deferred_ = false;
-    if (retune) radio::set_tuning_frequency(slice_lo(slice));
+    if (retune) {
+        operacake::OperaCakeManager::instance().on_frequency_changed(slice_centre(slice), rf::Direction::Receive);
+        radio::set_tuning_frequency(slice_lo(slice));
+    }
     shared_.req_slice = slice;
     shared_.req_sweep = sweep_;
     shared_.req_settle = retune ? plan_.settle_bufs : 0;

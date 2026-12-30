@@ -500,6 +500,10 @@ void FrequencyOptionsView::on_reference_ppm_correction_changed(int32_t v) {
     }
 }
 
+OptionsField::options_t level_time_options() {
+    return {{"30 ms", 30}, {"50 ms", 50}, {"100ms", 100}};
+}
+
 /* RFAmpField ************************************************************/
 
 RFAmpField::RFAmpField(

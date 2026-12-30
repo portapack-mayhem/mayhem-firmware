@@ -36,6 +36,7 @@
 #include "file.hpp"
 #include "lpc43xx_cpp.hpp"
 #include "memory_map.hpp"
+#include "operacake_manager.hpp"
 #include "radio.hpp"
 
 #include <algorithm>
@@ -454,6 +455,7 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
         const int8_t max_tx_gain = static_cast<int8_t>(portapack::persistent_memory::config_tx_gain_max_db());
         const int8_t tx_gain = std::min<int8_t>(config->tx_gain_db, max_tx_gain);
 
+        operacake::OperaCakeManager::instance().on_frequency_changed(config->frequency_hz, rf::Direction::Transmit);
         radio::set_direction(rf::Direction::Transmit);
         radio::set_baseband_rate(config->sample_rate_hz);
         radio::set_tuning_frequency(config->frequency_hz);
@@ -468,6 +470,7 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
 
         radio::set_direction(rf::Direction::Receive);
         radio::set_baseband_rate(config->sample_rate_hz);
+        operacake::OperaCakeManager::instance().on_frequency_changed(config->frequency_hz, rf::Direction::Receive);
         radio::set_tuning_frequency(config->frequency_hz);
         radio::set_antenna_bias(config->antenna_bias != 0);
         radio::set_rf_amp(config->rf_amp != 0);
@@ -482,6 +485,7 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
 }
 
 static bool ext_radio_set_frequency(uint64_t freq_hz) {
+    operacake::OperaCakeManager::instance().on_frequency_changed(freq_hz, standalone_radio_tx ? rf::Direction::Transmit : rf::Direction::Receive);
     const bool ok = radio::set_tuning_frequency(freq_hz);
 #ifdef PRALINE
     if (ok && standalone_radio_active && !standalone_radio_tx) {

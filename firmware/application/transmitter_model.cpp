@@ -27,6 +27,7 @@
 #include "baseband_api.hpp"
 #include "event_m0.hpp"
 #include "gpio.hpp"
+#include "operacake_manager.hpp"
 using namespace gpio_control;
 
 #include "portapack.hpp"
@@ -118,6 +119,8 @@ void TransmitterModel::enable() {
     }
 
     enabled_ = true;
+    // Antenna first: nothing may go out on the one used to receive.
+    operacake::OperaCakeManager::instance().on_frequency_changed(target_frequency(), rf::Direction::Transmit);
     radio::set_direction(rf::Direction::Transmit);
     update_tuning_frequency();
     update_antenna_bias();
@@ -158,8 +161,10 @@ void TransmitterModel::configure_from_app_settings(
 }
 
 void TransmitterModel::update_tuning_frequency() {
-    if (enabled_)
+    if (enabled_) {
+        operacake::OperaCakeManager::instance().on_frequency_changed(target_frequency(), rf::Direction::Transmit);
         radio::set_tuning_frequency(target_frequency());
+    }
 }
 
 void TransmitterModel::update_baseband_bandwidth() {
