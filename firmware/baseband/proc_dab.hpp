@@ -499,8 +499,7 @@ class DabProcessor : public BasebandProcessor {
     /* Produces the 24 kHz core; the ring interpolates it to 48 kHz. */
     dab::AacLcDecoder aac_lc_;
     bool aac_lc_configured_;
-    /* The last superframe header asks for a core the decoder lacks (32 or
-     * 48 kHz, AAC-LC without SBR). */
+    /* The last superframe header asks for a format the decoder cannot handle. */
     bool audio_unsupported_;
     uint32_t aac_core_rate_;
     uint8_t aac_channels_;

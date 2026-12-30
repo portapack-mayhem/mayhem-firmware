@@ -96,16 +96,30 @@ constexpr uint8_t kNumSwbLong16 = 42;
 constexpr uint8_t kSwbShort16[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 22, 27, 30};
 constexpr uint8_t kNumSwbShort16 = 15;
 
+/* 960-sample frames at 48 kHz (and 32 kHz, whose 1024 table matches up to 960):
+ * 49 bands, the last ending at 960. */
+constexpr uint8_t kSwbLong48[] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20,
+    22, 24, 27, 30, 33, 36, 40, 44, 49, 54, 60, 66, 73, 80, 88, 96,
+    104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224,
+    232, 240};
+constexpr uint8_t kNumSwbLong48 = 49;
+
+/* The 128-sample table for 48/32 kHz with its last band clipped to 120. */
+constexpr uint8_t kSwbShort48[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 14, 17, 20, 24, 28, 30};
+constexpr uint8_t kNumSwbShort48 = 14;
+
 static_assert(sizeof(kSwbLong16) / sizeof(kSwbLong16[0]) == kNumSwbLong16 + 1 &&
                   sizeof(kSwbShort16) / sizeof(kSwbShort16[0]) == kNumSwbShort16 + 1 &&
                   sizeof(kSwbLong24) / sizeof(kSwbLong24[0]) == kNumSwbLong24 + 1 &&
-                  sizeof(kSwbShort24) / sizeof(kSwbShort24[0]) == kNumSwbShort24 + 1,
+                  sizeof(kSwbShort24) / sizeof(kSwbShort24[0]) == kNumSwbShort24 + 1 &&
+                  sizeof(kSwbLong48) / sizeof(kSwbLong48[0]) == kNumSwbLong48 + 1 &&
+                  sizeof(kSwbShort48) / sizeof(kSwbShort48[0]) == kNumSwbShort48 + 1,
               "band tables must end at the frame length");
 
-/* TNS bands, long and short: 46/14 at 24 kHz, 42/14 at 16 kHz. */
+/* TNS max bands (AAC-LC): indexed by rate_idx_ (24, 16, 48, 32 kHz). */
 #ifdef PRALINE
-constexpr uint8_t kTnsMaxBandsLong24 = 46;
-constexpr uint8_t kTnsMaxBandsLong16 = 42;
+constexpr uint8_t kTnsMaxBandsLong[4] = {46, 42, 40, 49};
 constexpr uint8_t kTnsMaxBandsShort = 14;
 #endif
 constexpr uint8_t kTnsMaxOrderLong = 12;
@@ -300,11 +314,22 @@ void AacLcDecoder::reset() {
 }
 
 bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats) {
-    if ((sample_rate != 24000 && sample_rate != 16000) || channels < 1 || channels > 2)
+    uint8_t rate_idx;
+    if (sample_rate == 24000)
+        rate_idx = 0;
+    else if (sample_rate == 16000)
+        rate_idx = 1;
+    else if (sample_rate == 48000)
+        rate_idx = 2;
+    else if (sample_rate == 32000)
+        rate_idx = 3;
+    else
         return false;
-    rate16_ = sample_rate == 16000;
+    if (channels < 1 || channels > 2)
+        return false;
     if (scratch == nullptr || scratch_floats < kScratchFloats)
         return false;
+    rate_idx_ = rate_idx;
     scratch_ = scratch;
     configured_ = true;
     reset();
@@ -331,8 +356,13 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
                 ics.num_window_groups++;
             }
         }
-        ics.num_swb = rate16_ ? kNumSwbShort16 : kNumSwbShort24;
-        ics.swb_offset = rate16_ ? kSwbShort16 : kSwbShort24;
+        if (rate_idx_ >= 2) {
+            ics.num_swb = kNumSwbShort48;
+            ics.swb_offset = kSwbShort48;
+        } else {
+            ics.num_swb = rate_idx_ ? kNumSwbShort16 : kNumSwbShort24;
+            ics.swb_offset = rate_idx_ ? kSwbShort16 : kSwbShort24;
+        }
     } else {
         ics.max_sfb = uint8_t(br.read(6));
         if (br.read(1) != 0) {  // predictor_data_present: main profile only
@@ -342,13 +372,20 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
         ics.num_windows = 1;
         ics.num_window_groups = 1;
         ics.window_group_length[0] = 1;
-        ics.num_swb = rate16_ ? kNumSwbLong16 : kNumSwbLong24;
-        ics.swb_offset = rate16_ ? kSwbLong16 : kSwbLong24;
+        if (rate_idx_ >= 2) {
+            ics.num_swb = kNumSwbLong48;
+            ics.swb_offset = kSwbLong48;
+        } else {
+            ics.num_swb = rate_idx_ ? kNumSwbLong16 : kNumSwbLong24;
+            ics.swb_offset = rate_idx_ ? kSwbLong16 : kSwbLong24;
+        }
     }
 
     static_assert(kAacMaxWindowGroups * kNumSwbShort24 <= kAacMaxSfbFlat &&
-                      kNumSwbLong24 <= kAacMaxSfbFlat,
-                  "flat sfb table too small for 24 kHz frames");
+                      kAacMaxWindowGroups * kNumSwbShort48 <= kAacMaxSfbFlat &&
+                      kNumSwbLong48 <= kAacMaxSfb &&
+                      kNumSwbLong48 <= kAacMaxSfbFlat,
+                  "flat sfb table too small");
 
     if (ics.max_sfb > ics.num_swb) {
         DAB_AAC_SET_ERR(kErrMaxSfb);
@@ -640,7 +677,7 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
 void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     const bool is_short = ics.window_sequence == kEightShort;
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
-    const uint8_t max_band = is_short ? kTnsMaxBandsShort : (rate16_ ? kTnsMaxBandsLong16 : kTnsMaxBandsLong24);
+    const uint8_t max_band = is_short ? kTnsMaxBandsShort : kTnsMaxBandsLong[rate_idx_];
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
     const uint8_t max_f = is_short ? 1 : 3;
 

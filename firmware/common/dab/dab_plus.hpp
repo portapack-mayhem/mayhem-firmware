@@ -273,14 +273,12 @@ class AudioRing {
 
     void attach(int16_t* storage) { storage_ = storage; }
 
-    /* Output samples per core sample: 2 for a 24 kHz core, 3 for 16 kHz, 1
-     * (Pro) for SBR output. Set by the thread when the decoder is configured;
-     * the ISR picks it up at the next core sample. */
-#ifdef PRALINE
+    /* Output samples per core sample: 1 for 48 kHz (AAC-LC or Pro SBR), 2 for
+     * 24 kHz, 3 for 16 kHz, or kFactor32k for 3:2 (32 kHz -> 48 kHz). Set by
+     * the thread when the decoder is configured; the ISR picks it up at the
+     * next core sample. */
+    static constexpr uint8_t kFactor32k = 5;
     void set_factor(uint8_t factor) { factor_ = factor; }
-#else
-    void set_factor(uint8_t factor) { factor_ = (factor == 3) ? 3 : 2; }
-#endif
 
     /* Baseband thread side. */
 
@@ -397,13 +395,16 @@ class AudioRing {
         d2_ = d2;
         d3_ = d3;
 #else
-        /* One loop for both factors, linear between core samples: smaller
-         * than a cubic path per factor. */
-        const int32_t factor = factor_ == 3 ? 3 : 2;
+        /* One loop for all factors (1:1, 2:1, 3:1, 3:2), linear between core
+         * samples: smaller than a cubic path per factor. */
+        const uint8_t f = factor_;
+        const int32_t factor = (f == 1 || f == 3 || f == kFactor32k) ? f : 2;
         int32_t prev = d0_, cur = d1_;
         int32_t phase = phase_;
+        if (factor != kFactor32k && phase >= factor)
+            phase = 0;
         for (size_t i = 0; i < n; i++) {
-            if (phase == 0) {
+            if (phase == 0 || (factor == kFactor32k && phase == 1)) {
                 int32_t c;
                 if (read != written) {
                     const int32_t s = frame[pos];
@@ -424,12 +425,18 @@ class AudioRing {
                 }
                 prev = cur;
                 cur = c;
+            }
+            if (phase == 0) {
                 out[i] = pack(prev);
             } else {
-                out[i] = pack(prev + (cur - prev) * phase / factor);
+                const int32_t denom = (factor == kFactor32k) ? 3 : factor;
+                out[i] = pack(prev + (cur - prev) * phase / denom);
             }
-            if (++phase >= factor)
+            if (factor == kFactor32k) {
+                phase = (phase == 0) ? 2 : (phase == 2 ? 1 : 0);
+            } else if (++phase >= factor) {
                 phase = 0;
+            }
         }
         d0_ = prev;
         d1_ = cur;
@@ -458,8 +465,9 @@ class AudioRing {
         bool dry = false;
         const int16_t* frame = storage_ + (read % kSlots) * kCore;
 
+        const uint8_t factor = factor_;
         for (size_t i = 0; i < n; i++) {
-            if (phase == 0) {
+            if (phase == 0 || (factor == kFactor32k && phase == 1)) {
                 int32_t c;
                 if (read != written) {
                     const int32_t s = frame[pos];
@@ -482,6 +490,8 @@ class AudioRing {
                 d1 = d2;
                 d2 = d3;
                 d3 = c;
+            }
+            if (phase == 0) {
                 out[i] = pack(d1);
             } else if (phase == 1) {
                 out[i] = pack(saturate((-63 * d0 + 759 * d1 + 379 * d2 - 51 * d3 + 512) >> 10));
@@ -489,7 +499,10 @@ class AudioRing {
                 out[i] = pack(saturate((-51 * d0 + 379 * d1 + 759 * d2 - 63 * d3 + 512) >> 10));
             }
             /* Back to the factor of two only on a core sample boundary. */
-            phase = (phase + 1 < 3 && (factor_ == 3 || phase != 0)) ? uint8_t(phase + 1) : 0;
+            if (factor == kFactor32k)
+                phase = (phase == 0) ? 2 : (phase == 2 ? 1 : 0);
+            else
+                phase = (phase + 1 < 3 && (factor == 3 || phase != 0)) ? uint8_t(phase + 1) : 0;
         }
 
         read_ = read;
@@ -530,7 +543,7 @@ class AudioRing {
     volatile uint32_t read_;    /* frames consumed, ISR-owned */
     volatile uint32_t dry_transfers_;
 
-    volatile uint8_t factor_; /* 1 (Pro), 2 or 3; zero renders as 2 */
+    volatile uint8_t factor_; /* 1 (48 kHz / Pro SBR), 2, 3 or kFactor32k (3:2); zero renders as 2 */
 
     /* ISR-only state. */
     uint8_t phase_;

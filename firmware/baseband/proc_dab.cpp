@@ -1500,19 +1500,24 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 core_rate, channels,
                 reinterpret_cast<float*>(fft_.data()),
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
-            /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
-             * core (32 kHz services with SBR), two for a 24 kHz one, one for
-             * SBR's own output. */
+            /* The codec stays at 48 kHz: factor 1 for 48 kHz AAC-LC or SBR,
+             * 3:2 for 32 kHz AAC-LC, 2 for 24 kHz core, 3 for 16 kHz core. */
+            uint8_t factor = 2;
+            if (core_rate == 48000)
+                factor = 1;
+            else if (core_rate == 32000)
+                factor = dab::AudioRing::kFactor32k;
+            else if (core_rate == 16000)
+                factor = 3;
 #ifdef PRALINE
             sbr_active_ = want_sbr;
             sbr_.reset();
             sbr_pending_ = false;
-            if (aac_lc_configured_)
-                audio_ring_.set_factor(sbr_active_ ? 1 : (core_rate == 16000 ? 3 : 2));
-#else
-            if (aac_lc_configured_)
-                audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
+            if (sbr_active_)
+                factor = 1;
 #endif
+            if (aac_lc_configured_)
+                audio_ring_.set_factor(factor);
         }
         audio_unsupported_ = !aac_lc_configured_;
     }
