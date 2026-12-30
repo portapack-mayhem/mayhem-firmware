@@ -183,25 +183,25 @@ void BMPViewer::paint(Painter& painter) {
 
         if (off_y > 0) {
             portapack::display.fill_rectangle(
-            {rect.left(), rect.top(), static_cast<Dim>(d_width), static_cast<Dim>(off_y)},
-            Color::black());
+                {rect.left(), rect.top(), static_cast<Dim>(d_width), static_cast<Dim>(off_y)},
+                Color::black());
         }
         const uint32_t bottom_y = off_y + fit_h;
         if (bottom_y < d_height) {
             portapack::display.fill_rectangle(
-            {rect.left(), static_cast<Coord>(rect.top() + bottom_y), static_cast<Dim>(d_width), static_cast<Dim>(d_height - bottom_y)},
-            Color::black());
+                {rect.left(), static_cast<Coord>(rect.top() + bottom_y), static_cast<Dim>(d_width), static_cast<Dim>(d_height - bottom_y)},
+                Color::black());
         }
         if (off_x > 0) {
             portapack::display.fill_rectangle(
-            {rect.left(), static_cast<Coord>(rect.top() + off_y), static_cast<Dim>(off_x), static_cast<Dim>(fit_h)},
-            Color::black());
+                {rect.left(), static_cast<Coord>(rect.top() + off_y), static_cast<Dim>(off_x), static_cast<Dim>(fit_h)},
+                Color::black());
         }
         const uint32_t right_x = off_x + fit_w;
         if (right_x < d_width) {
             portapack::display.fill_rectangle(
-            {static_cast<Coord>(rect.left() + right_x), static_cast<Coord>(rect.top() + off_y), static_cast<Dim>(d_width - right_x), static_cast<Dim>(fit_h)},
-            Color::black());
+                {static_cast<Coord>(rect.left() + right_x), static_cast<Coord>(rect.top() + off_y), static_cast<Dim>(d_width - right_x), static_cast<Dim>(fit_h)},
+                Color::black());
         }
 
         // Follow the BMP's on-disk row order so FatFs reads sequentially forward.
@@ -243,9 +243,9 @@ void BMPViewer::paint(Painter& painter) {
                 last_by = by;
             }
             portapack::display.draw_pixels(
-            {static_cast<Coord>(rect.left() + off_x), static_cast<Coord>(rect.top() + off_y + dy), static_cast<Dim>(fit_w), 1},
-            line,
-            fit_w);
+                {static_cast<Coord>(rect.left() + off_x), static_cast<Coord>(rect.top() + off_y + dy), static_cast<Dim>(fit_w), 1},
+                line,
+                fit_w);
         }
 
         delete[] line;
@@ -260,7 +260,7 @@ void BMPViewer::paint(Painter& painter) {
 
     for (int32_t y = y_start; y != y_end; y += y_step) {
         const uint32_t by = cy + ((zoom < 0) ? (static_cast<uint32_t>(y) * static_cast<uint32_t>(-zoom))
-        : (static_cast<uint32_t>(y) / static_cast<uint32_t>(zoom)));
+                                             : (static_cast<uint32_t>(y) / static_cast<uint32_t>(zoom)));
         if (by != last_by) get_line(line, cx, by, d_width);
         last_by = by;
         portapack::display.draw_pixels({rect.left(), static_cast<Coord>(rect.top() + y), static_cast<Dim>(d_width), 1}, line, d_width);
@@ -273,12 +273,12 @@ int8_t BMPViewer::get_zoom() {
 }
 
 BMPViewer::BMPViewer(Rect parent_rect)
-: Widget{parent_rect} {
+    : Widget{parent_rect} {
     set_focusable(true);
 }
 
 BMPViewer::BMPViewer(Rect parent_rect, const std::filesystem::path& file)
-: Widget{parent_rect} {
+    : Widget{parent_rect} {
     set_focusable(true);
     load_bmp(file);
 }

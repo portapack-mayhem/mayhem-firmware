@@ -387,8 +387,7 @@ class IO {
 
     static void lcd_delay_ticks(const uint32_t ticks) __attribute__((always_inline)) {
         const uint32_t start = halGetCounterValue();
-        while (static_cast<uint32_t>(halGetCounterValue() - start) < ticks)
-            ;
+        while (static_cast<uint32_t>(halGetCounterValue() - start) < ticks);
     }
 
     uint32_t lcd_read_data() {
