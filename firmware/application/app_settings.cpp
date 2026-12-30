@@ -146,21 +146,22 @@ bool load_settings(std::string_view store_name, SettingBindings& bindings) {
 
     auto reader = FileLineReader(f);
     for (const auto& line : reader) {
-        auto cols = split_string(line, '=');
-
-        if (cols.size() != 2)
+        // Split on the first '=' only, a text value may contain one too.
+        const std::string_view text{line};
+        const auto split = text.find('=');
+        if (split == text.npos)
             continue;
 
         // Find a binding with the name.
         auto it = std::find_if(
             bindings.begin(), bindings.end(),
-            [name = cols[0]](auto& bound_setting) {
+            [name = text.substr(0, split)](auto& bound_setting) {
                 return name == bound_setting.name();
             });
 
         // If found, parse the value.
         if (it != bindings.end())
-            it->parse(cols[1]);
+            it->parse(text.substr(split + 1));
     }
 
     return true;
