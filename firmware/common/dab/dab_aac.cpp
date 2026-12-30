@@ -199,24 +199,15 @@ inline float fast_cbrt(float x) {
     return y;
 }
 
-/* |q|^(4/3) via fast_cbrt: avoids a 1 KB lookup table at ~0.1% CPU cost. */
+/* |q|^(4/3): |q| <= 15 covers ~99% of non-zero coefficients; avoids
+ * fast_cbrt's two float divides per coefficient. */
 inline float pow43(int32_t q) {
-#ifdef PRALINE
-    /* |q| <= 15 for 99% of the non-zero coefficients (6.137): a table, not
-     * a cube root with two divides each. */
     static constexpr float kSmall[16] = {0.0f, 1.0f, 2.51984215f, 4.32674885f,
                                          6.34960413f, 8.54988003f, 10.9027233f, 13.3905182f,
                                          16.0f, 18.7207546f, 21.5443478f, 24.4637814f,
                                          27.4731426f, 30.5673504f, 33.741993f, 36.9931793f};
     const uint32_t a = q < 0 ? uint32_t(0u - uint32_t(q)) : uint32_t(q);
     const float r = a < 16 ? kSmall[a] : float(a) * fast_cbrt(float(a));
-#else
-    if (q == 0) return 0.0f;
-    /* Rather than -q: well defined for INT32_MIN. */
-    const uint32_t a = q < 0 ? uint32_t(0u - uint32_t(q)) : uint32_t(q);
-    const float af = float(a);
-    const float r = af * fast_cbrt(af);
-#endif
     return q < 0 ? -r : r;
 }
 
@@ -265,13 +256,11 @@ uint32_t AacLcDecoder::BitReader::read(uint8_t n) {
 
 namespace {
 
-#ifdef PRALINE
 /* br.read(1) without the call: a sign bit per non-zero coefficient. */
 DAB_AAC_INLINE uint32_t read_bit(AacLcDecoder::BitReader& br) {
     const size_t b = br.bit++;
     return b < br.bytes * 8 ? (br.data[b >> 3] >> (7 - (b & 7))) & 1u : 0u;
 }
-#endif
 
 /* Canonical Huffman: walk lengths with a running codeword and the first symbol
  * index of the current length. The bit fetch is inlined: -Os will not inline
@@ -570,10 +559,8 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
             }
             const BookInfo& info = kBooks[cb - 1];
             const Codebook& book = kCodebooks[cb - 1];
-#ifdef PRALINE
             /* x / radix as (x * recip) >> 16: exact for every symbol (<= 288). */
             const uint32_t recip = (65536u + info.radix - 1) / info.radix;
-#endif
             const uint16_t lo = ics.swb(sfb);
             const uint16_t hi = ics.swb(sfb + 1);
             /* Dequantise here: keeping quantised values would cost 1.9 KB RAM. */
@@ -590,30 +577,18 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
                     /* The symbol is the tuple in the book's radix, most
                      * significant value first. */
                     int32_t v[4];
-#ifdef PRALINE
                     uint32_t rest = uint32_t(sym);
                     for (int i = info.values - 1; i >= 0; i--) {
                         const uint32_t q = (rest * recip) >> 16;
                         v[i] = int32_t(rest - q * info.radix);
                         rest = q;
                     }
-#else
-                    int32_t rest = sym;
-                    for (int i = info.values - 1; i >= 0; i--) {
-                        v[i] = rest % info.radix;
-                        rest /= info.radix;
-                    }
-#endif
                     /* An unsigned book sends every non-zero value's sign bit
                      * first, then codebook 11's escapes; per value loses sync. */
                     if (info.unsigned_cb) {
                         uint8_t neg = 0;
                         for (uint8_t i = 0; i < info.values; i++)
-#ifdef PRALINE
                             if (v[i] != 0 && read_bit(br))
-#else
-                            if (v[i] != 0 && br.read(1))
-#endif
                                 neg |= uint8_t(1u << i);
                         if (cb == 11) {
                             for (uint8_t i = 0; i < info.values; i++) {
@@ -815,9 +790,7 @@ DAB_AAC_INLINE constexpr float cos_quadrant(size_t m) {
 #endif
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 constexpr Cplx twiddle_quadrant(size_t m) {
     return {cos_quadrant(m), cos_quadrant(kQuadrant - m)};
 }
@@ -839,7 +812,7 @@ DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     return {q.re, -q.im};
 }
 #else
-constexpr Cplx w480(size_t m) {
+DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     const bool flip_re = m > kQuadrant && m <= 3 * kQuadrant;
     const bool flip_im = m > 2 * kQuadrant;
     const size_t qm = (m <= kQuadrant)       ? m
@@ -855,7 +828,6 @@ constexpr Cplx w15(size_t m) {
     return w480((m % kRadix1) * (kFftMax / kRadix1));
 }
 
-#ifdef PRALINE
 /* The radix-3 outputs' twiddles W15^b and W15^2b, and the power-of-two rows'
  * W32^k: w480()'s own values, loaded instead of rebuilt from the quadrant on
  * every butterfly. */
@@ -865,7 +837,6 @@ constexpr Cplx kW32[16] = {w480(0), w480(15), w480(30), w480(45), w480(60), w480
                            w480(180), w480(195), w480(210), w480(225)};
 static_assert(kAacFrameLength / 2 / kRadix1 <= 32, "the rows outgrew kW32");
 static_assert((kAacShortLength / 2 / kRadix1) % 4 == 0, "the fused first pass takes rows of four");
-#endif
 
 DAB_AAC_INLINE Cplx cmul(const Cplx& a, const Cplx& b) {
     return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
@@ -895,7 +866,6 @@ void fft_pow2(Cplx* x, size_t n) {
             x[j] = t;
         }
     }
-#ifdef PRALINE
     /* The first two stages in one pass: their twiddles are 1 and +i. */
     for (size_t a = 0; a < n; a += 4) {
         const Cplx x0 = x[a], x1 = x[a + 1], x2 = x[a + 2], x3 = x[a + 3];
@@ -919,25 +889,6 @@ void fft_pow2(Cplx* x, size_t n) {
             }
         }
     }
-#else
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const size_t half = len / 2;
-        /* twiddle(k*(n/len), n) is w480(k * kFftMax/len) whatever n is, and
-         * k < len/2 keeps the index below kFftMax: no modulo needed. */
-        const size_t wstep = kFftMax / len;
-        for (size_t i = 0; i < n; i += len) {
-            size_t wi = 0;
-            for (size_t k = 0; k < half; k++) {
-                const Cplx w = w480(wi);
-                wi += wstep;
-                const Cplx u = x[i + k];
-                const Cplx v = cmul(x[i + k + half], w);
-                x[i + k] = {u.re + v.re, u.im + v.im};
-                x[i + k + half] = {u.re - v.re, u.im - v.im};
-            }
-        }
-    }
-#endif
 }
 
 /* The IMDCT's fifteen-point DFT as 3 x 5 Cooley-Tukey, j = 5*a + b,
@@ -945,7 +896,6 @@ void fft_pow2(Cplx* x, size_t n) {
  * W3 = kW15[5], W5 = kW15[3], W5^2 = kW15[6]. Not bit-identical to the direct
  * sum (summation order) but no less accurate: worst error 6.9e-7 of the
  * vector's rms. */
-#ifdef PRALINE
 void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
     constexpr float c3 = w15(5).re, s3 = w15(5).im; /* exp(2*pi*i/3) */
     constexpr float c1 = w15(3).re, s1 = w15(3).im; /* exp(2*pi*i/5) */
@@ -990,44 +940,6 @@ void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
         out[k1 + 9] = {p2r + q2i, p2i - q2r};
     }
 }
-#else
-/* 3 x 5 Cooley-Tukey with a compact radix-5 loop: 56 twiddled multiplies per
- * column vs 210 for direct 15-pt (~3.8x faster) and ~300 B smaller than full
- * unrolled radix-5. */
-__attribute__((noinline)) void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
-    constexpr float c3 = w15(5).re, s3 = w15(5).im;
-
-    Cplx a[5][3];
-    for (size_t b = 0; b < 5; b++) {
-        const Cplx t0 = in[in_stride * b];
-        const Cplx t1 = in[in_stride * (b + 5)];
-        const Cplx t2 = in[in_stride * (b + 10)];
-        const float sr = t1.re + t2.re, si = t1.im + t2.im;
-        const float dr = t1.re - t2.re, di = t1.im - t2.im;
-        const float br = t0.re + c3 * sr, bi = t0.im + c3 * si;
-        a[b][0] = {t0.re + sr, t0.im + si};
-        a[b][1] = cmul({br - s3 * di, bi + s3 * dr}, w480(b * 32));
-        a[b][2] = cmul({br + s3 * di, bi - s3 * dr}, w480(2 * b * 32));
-    }
-
-    for (size_t k1 = 0; k1 < 3; k1++) {
-        for (size_t k2 = 0; k2 < 5; k2++) {
-            Cplx sum = a[0][k1];
-            const size_t step = k2 * (kFftMax / 5);
-            size_t idx = step;
-            for (size_t b = 1; b < 5; b++) {
-                const Cplx p = cmul(a[b][k1], w480(idx));
-                sum.re += p.re;
-                sum.im += p.im;
-                idx += step;
-                if (idx >= kFftMax)
-                    idx -= kFftMax;
-            }
-            out[k1 + 3 * k2] = sum;
-        }
-    }
-}
-#endif
 
 void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
     const size_t n2 = n / kRadix1;
@@ -1100,9 +1012,7 @@ void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
     }
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1115,9 +1025,7 @@ float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     return (j & 1u) ? -z[n4 - 1 - m].im : z[m].re;
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 float imdct_second_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1132,13 +1040,8 @@ float imdct_second_half(const Cplx* z, size_t half, size_t i) {
 
 #if defined(__arm__) && defined(__ARM_FP)
 /* VCVT truncates, saturates to int32 and turns NaN (a CRC-valid but hostile
- * unit can drive TNS past float range) into 0; SSAT finishes the clamp. The
- * One calls it: its code bank has no room for five inline copies. */
-#ifdef PRALINE
+ * unit can drive TNS past float range) into 0; SSAT finishes the clamp. */
 DAB_AAC_INLINE
-#else
-__attribute__((noinline))
-#endif
 int16_t float_to_pcm16(float v) {
     float t;
     __asm("vcvt.s32.f32 %0, %1" : "=t"(t) : "t"(v));
@@ -1218,6 +1121,7 @@ class Rise {
 #else
 /* Rising-half window in Q15 units (0..32768): Sine linearly interpolated from
  * kCosQuadrantQ15, KBD from stride-32 / stride-4 knots. */
+DAB_AAC_INLINE
 float window_val(uint8_t shape, bool is_short, size_t i) {
     if (!shape) {
         const size_t idx = is_short ? (i >> 1) : (i >> 4);
@@ -1484,7 +1388,14 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
             if (!decode_channel_stream(br, ics, !common_window, spec))
                 return 0;
             got_channel = true;
-            if (common_window) {
+            if (common_window
+#ifndef PRALINE
+                /* On HackRF One (mono, no TNS): ms_mask_present == 2 already
+                 * carries (L+R)/2 in channel 0, and 48 kHz AAC-LC (6 AU/120 ms)
+                 * skips channel 1 so each AU stays within the 3-slot OFDM window. */
+                && ms_mask_present != 2 && rate_idx_ != 2
+#endif
+            ) {
                 /* In scratch_: left spectrum [0..959], right spectrum
                  * [960..1919], right Ics in the 512 B tail [1920..2047]. */
                 static_assert(sizeof(Ics) <= (kScratchFloats - 2 * kAacFrameLength) * sizeof(float),

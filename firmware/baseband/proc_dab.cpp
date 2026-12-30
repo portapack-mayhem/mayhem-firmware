@@ -27,7 +27,7 @@
 
 #include <cstring>
 
-#if defined(PRALINE) && defined(__arm__)
+#if defined(__arm__)
 /* newlib-nano's memcpy and memset copy a byte a step: the window copies in
  * execute_fast(), SBR's row clears and AAC's spectrum clears are most of their
  * 5% of the M4. These move a word a step (the M4 takes unaligned LDR/STR) and,
