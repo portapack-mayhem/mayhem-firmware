@@ -45,7 +45,7 @@ do
             mkdir -p $mountpoint/APPS
             cp application/*.ppma $mountpoint/APPS
             cp standalone/*/*.ppmp $mountpoint/APPS
-            cp standalone/*/*.ppbb $mountpoint/APPS
+            cp standalone/*/*.ppbb $mountpoint/APPS 2>/dev/null || true
 
             echo "Unmounting" $mountpoint
             umount $mountpoint
