@@ -37,6 +37,11 @@
 #define HALF_BLOCKS (MAX_BLOCKS_PER_TRANSFER / 2)
 
 volatile bool usb_bulk_block_done = false;
+volatile unsigned int usb_bulk_bytes_transferred = 0;
+
+static uint8_t pending_key = SCSI_SENSE_KEY_GOOD;
+static uint8_t pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
+static uint32_t cmd_residue = 0;
 
 /* Per-buffer-half completion flags for the asynchronous (double-buffered)
  * bulk transfers. Index 0 = usb_bulk_buffer[0], index 1 = second half. */
@@ -54,10 +59,10 @@ void usb_bulk_block_cb_async(void* user_data, unsigned int bytes_transferred) {
 }
 
 void usb_bulk_block_cb(void* user_data, unsigned int bytes_transferred) {
+    usb_bulk_bytes_transferred = bytes_transferred;
     usb_bulk_block_done = true;
 
     (void)user_data;
-    (void)bytes_transferred;
 }
 
 void usb_send_bulk(void* const data, const uint32_t maximum_length) {
@@ -73,8 +78,9 @@ void usb_send_bulk(void* const data, const uint32_t maximum_length) {
     while (!usb_bulk_block_done);
 }
 
-void usb_receive_bulk(void* const data, const uint32_t maximum_length) {
+unsigned int usb_receive_bulk(void* const data, const uint32_t maximum_length) {
     usb_bulk_block_done = false;
+    usb_bulk_bytes_transferred = 0;
 
     usb_transfer_schedule_block(
         &usb_endpoint_bulk_out,
@@ -84,6 +90,7 @@ void usb_receive_bulk(void* const data, const uint32_t maximum_length) {
         NULL);
 
     while (!usb_bulk_block_done);
+    return usb_bulk_bytes_transferred;
 }
 
 /* Schedule a bulk IN transfer without waiting for it to complete. The caller
@@ -133,16 +140,47 @@ void usb_send_csw(msd_cbw_t* msd_cbw_data, uint8_t status) {
     msd_csw_t csw = {
         .signature = MSD_CSW_SIGNATURE,
         .tag = msd_cbw_data->tag,
-        .data_residue = 0,
+        .data_residue = cmd_residue,
         .status = status};
 
     memcpy(&usb_bulk_buffer[0], &csw, sizeof(msd_csw_t));
     usb_send_bulk(&usb_bulk_buffer[0], sizeof(msd_csw_t));
 }
 
-uint8_t handle_inquiry(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
+static void __attribute__((noinline)) usb_send_response(const msd_cbw_t* cbw, const void* data, uint32_t len) {
+    uint32_t send_len = (cbw->data_len < len) ? cbw->data_len : len;
+    if (send_len > 0) {
+        memcpy(&usb_bulk_buffer[0], data, send_len);
+        usb_send_bulk(&usb_bulk_buffer[0], send_len);
+    }
+    cmd_residue = cbw->data_len - send_len;
+}
 
+/* Complete any remaining host-expected BOT data phase before sending the CSW:
+ * zero-pad Bulk-IN (without exposing prior buffer contents) or drain Bulk-OUT. */
+static void __attribute__((noinline)) finish_data_phase(uint32_t left, bool is_in) {
+    if (left && is_in) {
+        memset(usb_bulk_buffer, 0, left < 512 ? left : 512);
+    }
+    while (left) {
+        uint32_t n = left < 512 ? left : 512;
+        if (is_in) {
+            usb_send_bulk(usb_bulk_buffer, n);
+        } else if (usb_receive_bulk(usb_bulk_buffer, n) < n) {
+            break;
+        }
+        left -= n;
+    }
+}
+
+static void __attribute__((noinline)) reject_command(const msd_cbw_t* cbw, uint8_t key, uint8_t asc) {
+    finish_data_phase(cbw->data_len, (cbw->flags & 0x80) != 0);
+    cmd_residue = cbw->data_len;
+    pending_key = key;
+    pending_asc = asc;
+}
+
+uint8_t handle_inquiry(msd_cbw_t* msd_cbw_data) {
     scsi_inquiry_response_t ret = {
         0x00,  /* direct access block device     */
         0x80,  /* removable                      */
@@ -156,15 +194,12 @@ uint8_t handle_inquiry(msd_cbw_t* msd_cbw_data) {
         "Portapack MSD",
         {'v', '1', '.', '6'}};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_inquiry_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_inquiry_response_t));
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
 
 uint8_t handle_inquiry_serial_number(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
-
     scsi_unit_serial_number_inquiry_response_t ret = {
         .peripheral = 0x00,
         .page_code = 0x80,
@@ -172,14 +207,13 @@ uint8_t handle_inquiry_serial_number(msd_cbw_t* msd_cbw_data) {
         .page_length = 0x08,
         .serialNumber = "Mayhem"};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_unit_serial_number_inquiry_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_unit_serial_number_inquiry_response_t));
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
 
 uint8_t read_format_capacities(msd_cbw_t* msd_cbw_data) {
-    uint16_t len = msd_cbw_data->cmd_data[7] << 8 | msd_cbw_data->cmd_data[8];
+    uint16_t len = (msd_cbw_data->cmd_data[7] << 8) | msd_cbw_data->cmd_data[8];
 
     if (len != 0) {
         size_t num_blocks = get_capacity();
@@ -190,47 +224,43 @@ uint8_t read_format_capacities(msd_cbw_t* msd_cbw_data) {
             .blocklen = {0b10 /* formated */, 0, (512) >> 8, 0},
         };
 
-        memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_read_format_capacities_response_t));
-        usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_read_format_capacities_response_t));
+        usb_send_response(msd_cbw_data, &ret, sizeof(ret));
+    } else if (msd_cbw_data->data_len != 0) {
+        finish_data_phase(msd_cbw_data->data_len, (msd_cbw_data->flags & 0x80) != 0);
+        cmd_residue = msd_cbw_data->data_len;
     }
 
     return 0;
 }
 
 uint8_t read_capacity10(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
-
     size_t num_blocks = get_capacity();
 
     scsi_read_capacity10_response_t ret = {
         .last_block_addr = cpu_to_be32(num_blocks - 1),
         .block_size = cpu_to_be32(512)};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_read_capacity10_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_read_capacity10_response_t));
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
 
 uint8_t request_sense(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
-
     scsi_sense_response_t ret = {
-        .byte = {0x70, 0, SCSI_SENSE_KEY_GOOD, 0,
-                 0, 0, 0, 8,
+        .byte = {0x70, 0, pending_key, 0,
+                 0, 0, 0, sizeof(scsi_sense_response_t) - 8,
                  0, 0, 0, 0,
-                 SCSI_ASENSE_NO_ADDITIONAL_INFORMATION, SCSI_ASENSEQ_NO_QUALIFIER, 0, 0,
+                 pending_asc, SCSI_ASENSEQ_NO_QUALIFIER, 0, 0,
                  0, 0}};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_sense_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_sense_response_t));
+    pending_key = SCSI_SENSE_KEY_GOOD;
+    pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
 
 uint8_t mode_sense6(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
-
     scsi_mode_sense6_response_t ret = {
         .byte = {
             sizeof(scsi_mode_sense6_response_t) - 1,
@@ -238,15 +268,12 @@ uint8_t mode_sense6(msd_cbw_t* msd_cbw_data) {
             0,
             0}};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_mode_sense6_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_mode_sense6_response_t));
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
 
 uint8_t mode_sense10(msd_cbw_t* msd_cbw_data) {
-    (void)msd_cbw_data;
-
     scsi_mode_sense10_response_t ret = {
         .byte = {
             cpu_to_be16(sizeof(scsi_mode_sense6_response_t) - 2),
@@ -254,8 +281,7 @@ uint8_t mode_sense10(msd_cbw_t* msd_cbw_data) {
             0,
             0}};
 
-    memcpy(&usb_bulk_buffer[0], &ret, sizeof(scsi_mode_sense10_response_t));
-    usb_send_bulk(&usb_bulk_buffer[0], sizeof(scsi_mode_sense10_response_t));
+    usb_send_response(msd_cbw_data, &ret, sizeof(ret));
 
     return 0;
 }
@@ -282,15 +308,25 @@ uint8_t data_read10(msd_cbw_t* msd_cbw_data) {
     uint8_t* buf[2] = {&usb_bulk_buffer[0], &usb_bulk_buffer[HALF_BLOCKS * 512]};
     uint32_t buf_idx = 0;
     uint8_t* in_flight = NULL;
+    uint32_t in_flight_bytes = 0;
+    uint32_t sent_bytes = 0;
 
-    if (remaining == 0)
+    if (remaining == 0) {
+        if (msd_cbw_data->data_len != 0) {
+            finish_data_phase(msd_cbw_data->data_len, (msd_cbw_data->flags & 0x80) != 0);
+            cmd_residue = msd_cbw_data->data_len;
+        }
         return 0;
+    }
 
     /* Read the first chunk and start sending it. */
     uint32_t n = (remaining > HALF_BLOCKS) ? HALF_BLOCKS : remaining;
-    if (read_block(lba, buf[0], n))
+    if (read_block(lba, buf[0], n)) {
+        reject_command(msd_cbw_data, SCSI_SENSE_KEY_MEDIUM_ERROR, SCSI_ASENSE_NO_ADDITIONAL_INFORMATION);
         return 1;
-    usb_send_bulk_start(buf[0], n * 512);
+    }
+    in_flight_bytes = n * 512;
+    usb_send_bulk_start(buf[0], in_flight_bytes);
     in_flight = buf[0];
     lba += n;
     remaining -= n;
@@ -303,11 +339,19 @@ uint8_t data_read10(msd_cbw_t* msd_cbw_data) {
 
         if (read_block(lba, buf[buf_idx], n)) {
             usb_send_bulk_wait_finish(in_flight);
+            sent_bytes += in_flight_bytes;
+            uint32_t rem = (msd_cbw_data->data_len > sent_bytes) ? (msd_cbw_data->data_len - sent_bytes) : 0;
+            finish_data_phase(rem, true);
+            cmd_residue = rem;
+            pending_key = SCSI_SENSE_KEY_MEDIUM_ERROR;
+            pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
             return 1;
         }
 
         usb_send_bulk_wait_finish(in_flight);
-        usb_send_bulk_start(buf[buf_idx], n * 512);
+        sent_bytes += in_flight_bytes;
+        in_flight_bytes = n * 512;
+        usb_send_bulk_start(buf[buf_idx], in_flight_bytes);
         in_flight = buf[buf_idx];
 
         lba += n;
@@ -315,6 +359,11 @@ uint8_t data_read10(msd_cbw_t* msd_cbw_data) {
     }
 
     usb_send_bulk_wait_finish(in_flight);
+    sent_bytes += in_flight_bytes;
+    if (msd_cbw_data->data_len > sent_bytes) {
+        cmd_residue = msd_cbw_data->data_len - sent_bytes;
+        finish_data_phase(cmd_residue, true);
+    }
     return 0;
 }
 
@@ -328,9 +377,16 @@ uint8_t data_write10(msd_cbw_t* msd_cbw_data) {
     uint8_t* pending_buf = NULL;
     uint32_t pending_lba = 0;
     uint32_t pending_n = 0;
+    uint32_t received_bytes = 0;
+    uint32_t written_bytes = 0;
 
-    if (remaining == 0)
+    if (remaining == 0) {
+        if (msd_cbw_data->data_len != 0) {
+            finish_data_phase(msd_cbw_data->data_len, (msd_cbw_data->flags & 0x80) != 0);
+            cmd_residue = msd_cbw_data->data_len;
+        }
         return 0;
+    }
 
     /* Start receiving the first chunk. */
     uint32_t n = (remaining > HALF_BLOCKS) ? HALF_BLOCKS : remaining;
@@ -350,10 +406,18 @@ uint8_t data_write10(msd_cbw_t* msd_cbw_data) {
         usb_receive_bulk_start(buf[buf_idx], n * 512);
 
         usb_receive_bulk_finish(pending_buf);
+        received_bytes += pending_n * 512;
         if (write_block(pending_lba, pending_buf, pending_n)) {
             usb_receive_bulk_finish(buf[buf_idx]);
+            received_bytes += n * 512;
+            uint32_t to_drain = (msd_cbw_data->data_len > received_bytes) ? (msd_cbw_data->data_len - received_bytes) : 0;
+            finish_data_phase(to_drain, false);
+            cmd_residue = (msd_cbw_data->data_len > written_bytes) ? (msd_cbw_data->data_len - written_bytes) : 0;
+            pending_key = SCSI_SENSE_KEY_MEDIUM_ERROR;
+            pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
             return 1;
         }
+        written_bytes += pending_n * 512;
 
         pending_buf = buf[buf_idx];
         pending_lba = lba;
@@ -363,20 +427,39 @@ uint8_t data_write10(msd_cbw_t* msd_cbw_data) {
     }
 
     usb_receive_bulk_finish(pending_buf);
-    if (write_block(pending_lba, pending_buf, pending_n))
+    received_bytes += pending_n * 512;
+    if (write_block(pending_lba, pending_buf, pending_n)) {
+        uint32_t to_drain = (msd_cbw_data->data_len > received_bytes) ? (msd_cbw_data->data_len - received_bytes) : 0;
+        finish_data_phase(to_drain, false);
+        cmd_residue = (msd_cbw_data->data_len > written_bytes) ? (msd_cbw_data->data_len - written_bytes) : 0;
+        pending_key = SCSI_SENSE_KEY_MEDIUM_ERROR;
+        pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
         return 1;
+    }
+    written_bytes += pending_n * 512;
 
+    if (msd_cbw_data->data_len > received_bytes) {
+        finish_data_phase(msd_cbw_data->data_len - received_bytes, false);
+        cmd_residue = msd_cbw_data->data_len - written_bytes;
+    }
     return 0;
 }
 
 void scsi_command(msd_cbw_t* msd_cbw_data) {
     uint8_t status = 1;
+    cmd_residue = 0;
+
+    if (msd_cbw_data->cmd_data[0] != SCSI_CMD_REQUEST_SENSE) {
+        pending_key = SCSI_SENSE_KEY_GOOD;
+        pending_asc = SCSI_ASENSE_NO_ADDITIONAL_INFORMATION;
+    }
 
     switch (msd_cbw_data->cmd_data[0]) {
         case SCSI_CMD_INQUIRY:
-            if ((msd_cbw_data->cmd_data[1] & 0b1) && msd_cbw_data->cmd_data[2] == 0x80) {
+            if ((msd_cbw_data->cmd_data[1] & 0b11) == 0b01 && msd_cbw_data->cmd_data[2] == 0x80) {
                 status = handle_inquiry_serial_number(msd_cbw_data);
             } else if ((msd_cbw_data->cmd_data[1] & 0b11) || msd_cbw_data->cmd_data[2] != 0) {
+                reject_command(msd_cbw_data, SCSI_SENSE_KEY_ILLEGAL_REQUEST, SCSI_ASENSE_INVALID_FIELD_IN_CDB);
                 status = 1;
             } else {
                 status = handle_inquiry(msd_cbw_data);
@@ -421,7 +504,12 @@ void scsi_command(msd_cbw_t* msd_cbw_data) {
             break;
 
         case SCSI_CMD_VERIFY_10:
-            status = 0;
+            if ((msd_cbw_data->cmd_data[1] & 0x06) || msd_cbw_data->data_len != 0) {
+                reject_command(msd_cbw_data, SCSI_SENSE_KEY_ILLEGAL_REQUEST, SCSI_ASENSE_INVALID_FIELD_IN_CDB);
+                status = 1;
+            } else {
+                status = 0;
+            }
             break;
 
         case SCSI_CMD_START_STOP_UNIT:
@@ -433,6 +521,11 @@ void scsi_command(msd_cbw_t* msd_cbw_data) {
             delay_ms(50);
 
             RESET_CTRL0 = (1 << 0);
+            break;
+
+        default:
+            reject_command(msd_cbw_data, SCSI_SENSE_KEY_ILLEGAL_REQUEST, SCSI_ASENSE_INVALID_COMMAND);
+            status = 1;
             break;
     }
 
