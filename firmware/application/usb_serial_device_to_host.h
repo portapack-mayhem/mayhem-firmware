@@ -22,6 +22,7 @@
 #ifndef __USB_SERIAL_DEVICE_TO_HOST_H
 #define __USB_SERIAL_DEVICE_TO_HOST_H
 
+#include <stdbool.h>
 #include "ch.h"
 #include "hal.h"
 
@@ -55,6 +56,8 @@ extern "C" {
 #endif
 size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n);
 void usb_serial_tx_reset(void);
+bool usb_serial_tx_wait(void);
+bool usb_serial_tx_direct_start(const uint8_t* data, size_t n);
 #ifdef __cplusplus
 }
 #endif

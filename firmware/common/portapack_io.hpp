@@ -385,34 +385,38 @@ class IO {
         lcd_wr_deassert(); /* Complete write operation */
     }
 
+    static void lcd_delay_ticks(const uint32_t ticks) __attribute__((always_inline)) {
+        const uint32_t start = halGetCounterValue();
+        while (static_cast<uint32_t>(halGetCounterValue() - start) < ticks)
+            ;
+    }
+
     uint32_t lcd_read_data() {
         dir_read();
         /* Start read operation */
         lcd_rd_assert();
         /* Wait for passthrough data(15:8) to settle -- ~16ns (3 cycles) typical */
         /* Wait for read control L duration (355ns) */
-        halPolledDelay(71);  // 355ns
+        lcd_delay_ticks(71);  // 355ns
         if (portapack::device_type == portapack::DeviceType::DEV_PORTAPACK) {
             const auto value_high = data_read();
             /* Latch data[7:0] */
             lcd_rd_deassert();
             /* Wait for latched data[7:0] to settle -- ~26ns (5 cycles) typical */
             /* Wait for read control H duration (90ns) */
-            halPolledDelay(71);  // 90ns
+            lcd_delay_ticks(18);  // 90ns
             const auto value_low = data_read();
-            uint32_t original_value = (value_high << 8) | value_low;
-            return original_value;
+            return (value_high << 8) | value_low;
         }
         const auto value_high = data_read();
         /* Latch data[7:0] */
         lcd_rd_deassert();
-        halPolledDelay(71);
+        lcd_delay_ticks(71);
         const auto value_low = data_read();
         lcd_rd_deassert();
-        halPolledDelay(71);
+        lcd_delay_ticks(71);
         const auto value_last_low = data_read();
-        uint32_t original_value = (value_high << 16) | value_low << 8 | value_last_low;
-        return original_value;
+        return (value_high << 16) | (value_low << 8) | value_last_low;
     }
 
     void io_write(const bool address, const uint_fast16_t value) {
