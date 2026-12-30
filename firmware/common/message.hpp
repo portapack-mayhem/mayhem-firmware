@@ -51,6 +51,7 @@
 #include "umts_defs.hpp"
 #include "wifi_defs.hpp"
 #include "antplus_defs.hpp"
+#include "satellite_tx_types.hpp"
 
 #include "utility.hpp"
 
@@ -233,6 +234,7 @@ class Message {
         LrptRxFrame = 167,
         LrptRxBlock = 168,
         FpvRx = 169,
+        SatelliteTxConfigure = 170,
         MAX
     };
 
@@ -2147,6 +2149,77 @@ class StreamTXConfigurationMessage : public Message {
 
     uint32_t deviation = 60000;  // used in 2fsk
     uint8_t mode = 0;            // am = 0, 2fsk = 1
+};
+
+/* Satellite TX: start (or stop) the proc_satellite_tx baseband (M4).
+ * The bit stream is in shared_memory.bb_data, MSB first, unless a PRBS flag
+ * is set. stream_length_bits = 0 stops the transmission. Anything out of
+ * range is refused and the baseband stays silent. */
+class SatelliteTxConfigureMessage : public Message {
+   public:
+    using Mod = satellite_tx::Mod;
+    using Shape = satellite_tx::Shape;
+
+    constexpr SatelliteTxConfigureMessage(
+        uint32_t symbol_rate,
+        uint32_t deviation,
+        uint8_t mod,
+        uint8_t shape,
+        uint8_t flags,
+        uint8_t subcarrier_ratio,
+        uint32_t stream_length_bits,
+        uint32_t progress_notice,
+        uint16_t repeat = 1,
+        uint8_t error_mode = 0,
+        uint8_t error_count = 0,
+        uint32_t error_threshold = 0,
+        uint32_t error_seed = 0,
+        uint32_t protect_bits = 0,
+        int32_t doppler_offset_hz = 0,
+        int16_t doppler_drift_hz_s = 0,
+        uint8_t mode = 0,
+        uint16_t pass_s = 0,
+        uint16_t repeat_from_bits = 0)
+        : Message{ID::SatelliteTxConfigure},
+          symbol_rate{symbol_rate},
+          deviation{deviation},
+          mod{mod},
+          shape{shape},
+          flags{flags},
+          subcarrier_ratio{subcarrier_ratio},
+          stream_length_bits{stream_length_bits},
+          progress_notice{progress_notice},
+          repeat{repeat},
+          error_mode{error_mode},
+          error_count{error_count},
+          error_threshold{error_threshold},
+          error_seed{error_seed},
+          protect_bits{protect_bits},
+          doppler_offset_hz{doppler_offset_hz},
+          doppler_drift_hz_s{doppler_drift_hz_s},
+          mode{mode},
+          pass_s{pass_s},
+          repeat_from_bits{repeat_from_bits} {}
+
+    uint32_t symbol_rate;         // Bd; with Manchester the bit rate before bi-phase
+    uint32_t deviation;           // Hz for FSK and AFSK, mrad for PM
+    uint8_t mod;                  // Mod
+    uint8_t shape;                // Shape
+    uint8_t flags;                // satellite_tx::flag
+    uint8_t subcarrier_ratio;     // must be 0: PCM/PSK/PM (PM subcarrier) was removed for space
+    uint32_t stream_length_bits;  // per pass; with PRBS the PRBS bits per pass
+    uint32_t progress_notice;     // TXProgress every N source bits, 0 = off
+    uint16_t repeat;              // play the stream this many times back to back
+    uint8_t error_mode;           // satellite_tx::ErrorMode, channel bit errors for lab tests
+    uint8_t error_count;          // Bits: flips, Burst: length (1-64)
+    uint32_t error_threshold;     // Ber: flip when the next random number is below
+    uint32_t error_seed;
+    uint32_t protect_bits;       // source bits at the start of the buffer that never get errors
+    int32_t doppler_offset_hz;   // Hz at the start of the burst, 0 = no Doppler
+    int16_t doppler_drift_hz_s;  // Hz per second, continues over repeats
+    uint8_t mode;                // satellite_tx::TxMode
+    uint16_t pass_s;             // continuous: Doppler follows a pass this long, peak = doppler_offset_hz
+    uint16_t repeat_from_bits;   // passes after the first start at this bit: a preamble goes out once
 };
 
 class RTTYDataMessage : public Message {
