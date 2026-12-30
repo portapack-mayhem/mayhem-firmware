@@ -47,6 +47,7 @@ constexpr auto EVT_MASK_TOUCH = EVENT_MASK(5);
 constexpr auto EVT_MASK_APPLICATION = EVENT_MASK(6);
 constexpr auto EVT_MASK_LOCAL = EVENT_MASK(7);
 constexpr auto EVT_MASK_USB = EVENT_MASK(8);
+constexpr auto EVT_MASK_STANDALONE_BB = EVENT_MASK(9);
 
 class EventDispatcher {
    public:
@@ -75,6 +76,8 @@ class EventDispatcher {
     // constructor, false from their destructor. Counted, so nested views (a keyboard
     // opened from a game) each keep their own request.
     static void set_chords_suppressed(const bool suppressed);
+
+    static void set_standalone_baseband_callback(void (*callback)());
 
     static inline void check_fifo_isr() {
         if (!shared_memory.application_queue.is_empty()) {
