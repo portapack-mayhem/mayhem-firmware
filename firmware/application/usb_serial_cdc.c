@@ -102,8 +102,11 @@ void usb_configuration_changed(usb_device_t* const device) {
     (void)device;
 
     usb_endpoint_init(&usb_endpoint_int_in, false);
-    usb_endpoint_init(&usb_endpoint_bulk_in, false);
+    usb_endpoint_init(&usb_endpoint_bulk_in, true);
     usb_endpoint_init(&usb_endpoint_bulk_out, false);
+
+    // The init dropped any in-flight transfer without completing it.
+    on_configuration_changed();
 }
 
 void setup_usb_serial_controller(void) {

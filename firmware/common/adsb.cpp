@@ -190,7 +190,8 @@ float cpr_mod(float a, float b) {
 }
 
 int cpr_NL_precise(float lat) {
-    return (int)floor(2 * PI / acos(1 - ((1 - cos(PI / (2 * NZ))) / pow(cos(PI * lat / 180), 2))));
+    const double c = cos(PI * lat / 180);
+    return (int)floor(2 * PI / acos(1 - ((1 - cos(PI / (2 * NZ))) / (c * c))));
 }
 
 int cpr_NL_approx(float lat) {

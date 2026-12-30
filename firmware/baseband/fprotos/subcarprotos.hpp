@@ -53,7 +53,7 @@ class SubCarProtos : public FProtoListGeneral {
     ~SubCarProtos() {  // not needed for current operation logic, but a bit more elegant :)
         for (uint8_t i = 0; i < FPC_COUNT; ++i) {
             if (protos[i] != NULL) {
-                free(protos[i]);
+                ::operator delete(protos[i]);
                 protos[i] = NULL;
             }
         }

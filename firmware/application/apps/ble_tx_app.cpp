@@ -532,7 +532,7 @@ void BLETxView::on_file_changed(const fs::path& new_file_path) {
 
             // Verify Data.
             if ((macAddressSize == mac_address_size_str) &&
-                (advertisementDataSize < max_packet_size_str) &&
+                (advertisementDataSize <= max_packet_size_str) &&
                 (packetCountSize < max_packet_repeat_str) &&
                 hasValidHexPairs(packets[num_packets].macAddress, macAddressSize / 2) &&
                 hasValidHexPairs(packets[num_packets].advertisementData, advertisementDataSize / 2) &&

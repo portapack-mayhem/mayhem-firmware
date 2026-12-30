@@ -193,21 +193,31 @@ bool Packet::crc_ok() const {
 
 size_t Packet::data_and_fcs_length() const {
     // Subtract end flag (8 bits) - one unstuffing bit (occurs during end flag).
-    return length() - 7;
+    return (length() >= 7) ? (length() - 7) : 0;
 }
 
 size_t Packet::data_length() const {
-    return data_and_fcs_length() - fcs_length;
+    const auto len = data_and_fcs_length();
+    return (len >= fcs_length) ? (len - fcs_length) : 0;
 }
 
 bool Packet::length_valid() const {
+    if (length() < 7 + fcs_length) {
+        return false;
+    }
+
     const size_t extra_bits = data_and_fcs_length() & 7;
     if (extra_bits != 0) {
         return false;
     }
 
+    const size_t data_bits = data_length();
+    if (data_bits == 0) {
+        return false;
+    }
+
     const PacketLengthValidator packet_length_valid;
-    if (!packet_length_valid(message_id(), data_length())) {
+    if (!packet_length_valid(message_id(), data_bits)) {
         return false;
     }
 

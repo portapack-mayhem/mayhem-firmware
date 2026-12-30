@@ -38,10 +38,10 @@ struct SerialUSBDriverVMT {
 struct SerialUSBDriver {
     /** @brief Virtual Methods Table.*/
     const struct SerialUSBDriverVMT* vmt;
-    InputQueue iqueue;                  /* Output queue.*/
-    OutputQueue oqueue;                 /* Input circular buffer.*/
-    uint8_t ib[USBSERIAL_BUFFERS_SIZE]; /* Output circular buffer.*/
-    uint8_t ob[USBSERIAL_BUFFERS_SIZE];
+    InputQueue iqueue;                  /* Input queue.*/
+    OutputQueue oqueue;                 /* Output queue.*/
+    uint8_t ib[USBSERIAL_BUFFERS_SIZE]; /* Input circular buffer.*/
+    uint8_t ob[USBSERIAL_BUFFERS_SIZE]; /* Output circular buffer.*/
 };
 
 typedef struct SerialUSBDriver SerialUSBDriver;
@@ -54,6 +54,7 @@ void init_serial_usb_driver(SerialUSBDriver* sdp);
 extern "C" {
 #endif
 size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n);
+void usb_serial_tx_reset(void);
 #ifdef __cplusplus
 }
 #endif

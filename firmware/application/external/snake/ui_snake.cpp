@@ -7,6 +7,7 @@
  */
 
 #include "ui_snake.hpp"
+#include "event_m0.hpp"
 
 namespace ui::external_app::snake {
 
@@ -56,8 +57,8 @@ void SnakeView::init_game() {
     GAME_AREA_HEIGHT = (SCREEN_HEIGHT - INFO_BAR_HEIGHT - 2);
     GRID_WIDTH = ((SCREEN_WIDTH - 2) / SNAKE_SIZE);
     GRID_HEIGHT = (GAME_AREA_HEIGHT / SNAKE_SIZE);
-    snake_x.resize(GRID_WIDTH * GRID_HEIGHT);
-    snake_y.resize(GRID_WIDTH * GRID_HEIGHT);
+    snake_x = std::make_unique<int16_t[]>(GRID_WIDTH * GRID_HEIGHT);
+    snake_y = std::make_unique<int16_t[]>(GRID_WIDTH * GRID_HEIGHT);
     snake_x[0] = GRID_WIDTH / 2;
     snake_y[0] = GRID_HEIGHT / 2;
     snake_length = 1;
@@ -210,8 +211,13 @@ void SnakeView::show_game_over() {
 
 SnakeView::SnakeView(NavigationView& nav)
     : nav_{nav} {
+    EventDispatcher::set_chords_suppressed(true);  // the game reads the d-pad diagonals itself
     add_children({&dummy});
     attach(1.0 / 5.0);
+}
+
+SnakeView::~SnakeView() {
+    EventDispatcher::set_chords_suppressed(false);
 }
 
 void SnakeView::on_show() {

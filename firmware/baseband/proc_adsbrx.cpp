@@ -42,39 +42,26 @@ void ADSBRXProcessor::execute(const buffer_c8_t& buffer) {
 
     if (!configured) return;
 
-    uint8_t bit = 0;
-    uint8_t byte = 0;
-
     for (size_t i = 0; i < buffer.count; i++) {
-        // Compute sample's magnitude.
         int8_t re = buffer.p[i].real();
         int8_t im = buffer.p[i].imag();
         uint16_t mag = (re * re) + (im * im);
 
         if (decoding) {
-            // 1 bit == 2 samples, transition defines bit value.
             if ((sample_count & 1) == 1) {
-                if (bit_count >= msg_len) {
-                    const ADSBFrameMessage message(frame, amp);
-                    shared_memory.application_queue.push(message);
-                    decoding = false;
-                    bit = (prev_mag > mag) ? 1 : 0;
-                } else {
-                    bit = (prev_mag > mag) ? 1 : 0;
-                }
-
+                const uint8_t bit = (prev_mag > mag) ? 1 : 0;
                 byte = bit | (byte << 1);
                 bit_count++;
 
-                // Every 8th bit...
                 if ((bit_count & 0x7) == 0) {
-                    // Store the byte.
                     frame.push_byte(byte);
 
-                    // Perform additional check on the first byte.
                     if (bit_count == 8) {
-                        // try to receive all frames instead
-                        msg_len = (byte & 0x80) ? 112 : 56;  // determine message len by type
+                        msg_len = (byte & 0x80) ? 112 : 56;
+                    } else if (bit_count >= msg_len) {
+                        const ADSBFrameMessage message(frame, amp);
+                        shared_memory.application_queue.push(message);
+                        decoding = false;
                     }
                 }
             }
@@ -122,13 +109,14 @@ void ADSBRXProcessor::execute(const buffer_c8_t& buffer) {
                 shifter[12] < high &&
                 shifter[13] < high &&
                 shifter[14] < high) {
-                if ((decoding == false) ||                     // New preamble
-                    ((decoding == true) && (this_amp > amp)))  // Higher power than existing packet
-                {
+                if ((decoding == false) ||
+                    ((decoding == true) && (this_amp > amp))) {
                     decoding = true;
                     amp = this_amp;
                     sample_count = 0;
                     bit_count = 0;
+                    byte = 0;
+                    msg_len = 112;
                     frame.clear();
                 }
             }
@@ -144,6 +132,8 @@ void ADSBRXProcessor::on_message(const Message* const message) {
         case Message::ID::ADSBConfigure:
             bit_count = 0;
             sample_count = 0;
+            byte = 0;
+            msg_len = 112;
             decoding = false;
             configured = true;
             break;

@@ -33,9 +33,9 @@ class TetraProcessor : public BasebandProcessor {
     dsp::decimate::FIRC8xR16x24FS4Decim8 decim_0{};
     dsp::decimate::FIRC16xR16x32Decim8 decim_1{};
 
-    // PLL and Timing
+    static constexpr uint32_t kNominalSymbolPhaseInc = static_cast<uint32_t>((symbol_rate * 4294967296.0) / channel_fs);
     uint32_t symbol_phase{0};
-    uint32_t symbol_phase_inc{(uint32_t)((symbol_rate * 4294967296.0) / channel_fs)};
+    uint32_t symbol_phase_inc{kNominalSymbolPhaseInc};
 
     complex16_t prompt_sample{0, 0};
     complex16_t prev_prompt{0, 0};
@@ -63,6 +63,7 @@ class TetraProcessor : public BasebandProcessor {
     size_t history_write_idx{0};
     uint64_t bit_count{0};
     bool configured{false};
+    RxFs4Direction fs4_dir_{RxFs4Direction::Down};
 
     struct PendingDnb {
         bool valid{false};
@@ -82,6 +83,7 @@ class TetraProcessor : public BasebandProcessor {
         uint8_t errors{0};
     } pending_dsb{};
 
+    void reset_sync();
     void process_symbol(const complex16_t& sample);
     uint8_t history_bit(uint64_t absolute_bit) const;
     void push_burst_to_ui();

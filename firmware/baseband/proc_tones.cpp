@@ -106,7 +106,7 @@ void TonesProcessor::execute(const buffer_c8_t& buffer) {
         // Headphone output sample generation: 1536000/24000 = 64
         if (audio_out) {
             if (!as) {
-                as = 64;
+                as = 63;
                 audio_buffer.p[ai++] = tone_sample * 128;
             } else {
                 as--;

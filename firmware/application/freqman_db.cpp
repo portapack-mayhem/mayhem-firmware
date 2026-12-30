@@ -100,7 +100,7 @@ options_t freqman_bandwidths[6] = {
         {"3500k", 3500000},
         {"4000k", 4000000},
         {"4500k", 4500000},
-        {"5000k", 5500000},
+        {"5000k", 5000000},
         {"5500k", 5500000},  // Max capture, needs /4 decimation, (22Mhz sampling ADC).
     },
     {

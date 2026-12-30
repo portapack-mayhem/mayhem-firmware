@@ -64,6 +64,10 @@ class RecordView : public View {
     uint32_t set_sampling_rate(uint32_t new_sampling_rate);
 
     void set_file_type(const FileType v) { file_type = v; }
+    void set_channels(const uint16_t channels) {
+        num_channels = (channels == 2) ? 2 : 1;
+        update_status_display();
+    }
     void set_auto_trim(bool v) { auto_trim = v; }
 
     void start();
@@ -106,6 +110,7 @@ class RecordView : public View {
     const size_t write_size;
     const size_t buffer_count;
     uint32_t sampling_rate{0};
+    uint16_t num_channels{1};
     SignalToken signal_token_tick_second{};
 
     bool auto_trim = false;

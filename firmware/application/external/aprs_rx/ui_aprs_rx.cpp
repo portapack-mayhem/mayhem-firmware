@@ -29,9 +29,322 @@
 #include "portapack_persistent_memory.hpp"
 #include "file_path.hpp"
 
+#include <cctype>
+#include <cstdlib>
+
 using namespace portapack;
 
 namespace ui::external_app::aprs_rx {
+
+namespace parser {
+
+static float parse_lat_str_cmp(const std::string& lat_str) {
+    return 90.0 - ((lat_str.at(0) - 33) * (91 * 91 * 91) + (lat_str.at(1) - 33) * (91 * 91) + (lat_str.at(2) - 33) * 91 + (lat_str.at(3))) / 380926.0;
+}
+
+static float parse_lng_str_cmp(const std::string& lng_str) {
+    return -180.0 + ((lng_str.at(0) - 33) * (91 * 91 * 91) + (lng_str.at(1) - 33) * (91 * 91) + (lng_str.at(2) - 33) * 91 + (lng_str.at(3))) / 190463.0;
+}
+
+static bool is_digits(const std::string& str) {
+    return str.find_last_not_of("0123456789") == std::string::npos;
+}
+
+static uint8_t parse_digits(const std::string& str) {
+    if (str.at(0) == ' ') {
+        return 0;
+    }
+    uint8_t end = str.find_last_not_of(' ') + 1;
+    std::string sub = str.substr(0, end);
+
+    if (!is_digits(sub)) {
+        return 0;
+    } else {
+        return atoi(sub.c_str());
+    }
+}
+
+static float parse_lat_str(const std::string& lat_str) {
+    float lat = 0.0;
+
+    std::string str_lat_deg = lat_str.substr(0, 2);
+    std::string str_lat_min = lat_str.substr(2, 2);
+    std::string str_lat_hund = lat_str.substr(5, 2);
+    std::string dir = lat_str.substr(7, 1);
+
+    uint8_t lat_deg = parse_digits(str_lat_deg);
+    uint8_t lat_min = parse_digits(str_lat_min);
+    uint8_t lat_hund = parse_digits(str_lat_hund);
+
+    lat += lat_deg;
+    lat += (lat_min + (lat_hund / 100.0)) / 60.0;
+
+    if (dir.c_str()[0] == 'S') {
+        lat = -lat;
+    }
+
+    return lat;
+}
+
+static float parse_lng_str(std::string& lng_str) {
+    float lng = 0.0;
+
+    std::string str_lng_deg = lng_str.substr(0, 3);
+    std::string str_lng_min = lng_str.substr(3, 2);
+    std::string str_lng_hund = lng_str.substr(6, 2);
+    std::string dir = lng_str.substr(8, 1);
+
+    uint8_t lng_deg = parse_digits(str_lng_deg);
+    uint8_t lng_min = parse_digits(str_lng_min);
+    uint8_t lng_hund = parse_digits(str_lng_hund);
+
+    lng += lng_deg;
+    lng += (lng_min + (lng_hund / 100.0)) / 60.0;
+
+    if (dir.c_str()[0] == 'W') {
+        lng = -lng;
+    }
+
+    return lng;
+}
+
+static uint8_t get_mic_e_lat_digit(uint8_t ascii) {
+    if (ascii >= '0' && ascii <= '9') {
+        return ascii;
+    }
+    if (ascii >= 'A' && ascii <= 'J') {
+        return ascii - 17;
+    }
+    if (ascii >= 'P' && ascii <= 'Y') {
+        return ascii - 32;
+    }
+    if (ascii == 'K' || ascii == 'L' || ascii == 'Z') {
+        return ' ';
+    }
+
+    return '\0';
+}
+
+static bool is_mic_e_lat_N(uint8_t ascii) {
+    return ascii >= 'P' && ascii <= 'Z';
+}
+
+static bool is_mic_e_lng_W(uint8_t ascii) {
+    return ascii >= 'P' && ascii <= 'Z';
+}
+
+static uint8_t get_mic_e_lng_offset(uint8_t ascii) {
+    return (ascii >= 'P' && ascii <= 'Z') ? 100 : 0;
+}
+
+static std::string get_digipeaters_formatted(aprs::APRSPacket& packet) {
+    uint8_t position = aprs::APRSPacket::DIGIPEATER_START;
+    bool has_more = packet.parse_address(aprs::APRSPacket::SOURCE_START, aprs::REPEATER);
+    if (!has_more) {
+        return "";
+    }
+    std::string repeaters = ",";
+    while (has_more) {
+        has_more = packet.parse_address(position, aprs::REPEATER);
+        repeaters += std::string(packet.address_str());
+
+        position += aprs::APRSPacket::ADDRESS_SIZE;
+
+        if (has_more) {
+            repeaters += ",";
+        }
+    }
+
+    return repeaters;
+}
+
+static uint8_t get_number_of_digipeaters(aprs::APRSPacket& packet) {
+    uint8_t position = aprs::APRSPacket::DIGIPEATER_START;
+    bool has_more = packet.parse_address(aprs::APRSPacket::SOURCE_START, aprs::REPEATER);
+    uint8_t repeaters = 0;
+    while (has_more) {
+        has_more = packet.parse_address(position, aprs::REPEATER);
+        position += aprs::APRSPacket::ADDRESS_SIZE;
+        repeaters++;
+    }
+
+    return repeaters;
+}
+
+static uint8_t get_information_start_index(aprs::APRSPacket& packet) {
+    return aprs::APRSPacket::DIGIPEATER_START + (get_number_of_digipeaters(packet) * aprs::APRSPacket::ADDRESS_SIZE) + 2;
+}
+
+static std::string get_information_text_formatted(aprs::APRSPacket& packet) {
+    std::string information_text = "";
+    for (uint8_t i = get_information_start_index(packet); i < packet.size() - 2; i++) {
+        information_text += static_cast<char>(packet[i]);
+    }
+
+    return information_text;
+}
+
+static std::string get_stream_text(aprs::APRSPacket& packet) {
+    // get_digipeaters_formatted will add the "," to the beginning if there are digipeaters
+    return packet.get_source_formatted() + ">" + packet.get_destination_formatted() + get_digipeaters_formatted(packet) + ":" + get_information_text_formatted(packet);
+}
+
+static char get_data_type_identifier(aprs::APRSPacket& packet) {
+    char ident = '\0';
+    for (uint8_t i = get_information_start_index(packet); i < packet.size() - 2; i++) {
+        ident = static_cast<char>(packet[i]);
+        break;
+    }
+    return ident;
+}
+
+static bool has_position(aprs::APRSPacket& packet) {
+    char ident = get_data_type_identifier(packet);
+
+    return ident == '!' ||
+           ident == '=' ||
+           ident == '/' ||
+           ident == '@' ||
+           ident == ';' ||
+           ident == '`' ||
+           ident == '\'' ||
+           ident == 0x1d ||
+           ident == 0x1c;
+}
+
+static void parse_mic_e_format(aprs::APRSPacket& packet, aprs_pos& pos) {
+    std::string lat_str = "";
+
+    bool is_north = false;
+    bool is_west = false;
+    uint8_t lng_offset = 0;
+    for (uint8_t i = aprs::APRSPacket::DESTINATION_START; i < aprs::APRSPacket::DESTINATION_START + aprs::APRSPacket::ADDRESS_SIZE - 1; i++) {
+        uint8_t ascii = static_cast<uint8_t>(packet[i]) >> 1;
+
+        lat_str += get_mic_e_lat_digit(ascii);
+
+        if (i - aprs::APRSPacket::DESTINATION_START == 3) {
+            lat_str += ".";
+            is_north = is_mic_e_lat_N(ascii);
+        }
+        if (i - aprs::APRSPacket::DESTINATION_START == 4) {
+            lng_offset = get_mic_e_lng_offset(ascii);
+        }
+        if (i - aprs::APRSPacket::DESTINATION_START == 5) {
+            is_west = is_mic_e_lng_W(ascii);
+        }
+    }
+    if (is_north) {
+        lat_str += "N";
+    } else {
+        lat_str += "S";
+    }
+
+    pos.latitude = parse_lat_str(lat_str);
+
+    float lng = 0.0;
+    uint8_t information_start = get_information_start_index(packet) + 1;
+    for (uint8_t i = information_start; i < information_start + 3 && i < packet.size() - 2; i++) {
+        uint8_t ascii = static_cast<uint8_t>(packet[i]);
+
+        if (i - information_start == 0) {  // deg
+            ascii -= 28;
+            ascii += lng_offset;
+
+            if (ascii >= 180 && ascii <= 189) {
+                ascii -= 80;
+            } else if (ascii >= 190 && ascii <= 199) {
+                ascii -= 190;
+            }
+
+            lng += ascii;
+        } else if (i - information_start == 1) {  // min
+            ascii -= 28;
+            if (ascii >= 60) {
+                ascii -= 60;
+            }
+            lng += ascii / 60.0;
+        } else if (i - information_start == 2) {  // hundredth minutes
+            ascii -= 28;
+
+            lng += (ascii / 100.0) / 60.0;
+        }
+    }
+
+    if (is_west) {
+        lng = -lng;
+    }
+
+    pos.longitude = lng;
+}
+
+static aprs_pos get_position(aprs::APRSPacket& packet) {
+    aprs_pos pos{0, 0, 0, 0};
+
+    char ident = get_data_type_identifier(packet);
+    std::string info_text = get_information_text_formatted(packet);
+
+    std::string lat_str, lng_str;
+    char first;
+    bool is_mic_e_format = false;
+    std::string::size_type start = 0;
+
+    switch (ident) {
+        case '/':
+        case '@':
+            start = 8;
+            break;
+        case '=':
+        case '!':
+            start = 1;
+            break;
+        case ';':
+            start = 18;
+            break;
+        case '`':
+        case '\'':
+        case 0x1c:
+        case 0x1d:
+            is_mic_e_format = true;
+            break;
+        default:
+            return pos;
+    }
+    if (is_mic_e_format) {
+        parse_mic_e_format(packet, pos);
+    } else {
+        if (start < info_text.size()) {
+            first = info_text.at(start);
+
+            if (std::isdigit(first)) {
+                if (start + 18 < info_text.size()) {
+                    lat_str = info_text.substr(start, 8);
+                    pos.sym_table_id = info_text.at(start + 8);
+                    lng_str = info_text.substr(start + 9, 9);
+                    pos.symbol_code = info_text.at(start + 18);
+
+                    pos.latitude = parse_lat_str(lat_str);
+                    pos.longitude = parse_lng_str(lng_str);
+                }
+
+            } else {
+                if (start + 9 < info_text.size()) {
+                    pos.sym_table_id = info_text.at(start);
+                    lat_str = info_text.substr(start + 1, 4);
+                    lng_str = info_text.substr(start + 5, 4);
+                    pos.symbol_code = info_text.at(start + 9);
+
+                    pos.latitude = parse_lat_str_cmp(lat_str);
+                    pos.longitude = parse_lng_str_cmp(lng_str);
+                }
+            }
+        }
+    }
+
+    return pos;
+}
+
+}  // namespace parser
 
 void APRSLogger::log_raw_data(const std::string& data) {
     log_file.write_entry(data);
@@ -170,7 +483,7 @@ void APRSRxView::on_packet(const APRSPacketMessage* message) {
 
     aprs::APRSPacket packet = message->packet;
 
-    std::string stream_text = packet.get_stream_text();
+    std::string stream_text = parser::get_stream_text(packet);
     str_console += (char)((console_color++ & 3) + 9);
     str_console += stream_text;
 
@@ -302,7 +615,7 @@ void APRSTableView::on_pkt(const APRSPacketMessage* message) {
     rtc::RTC datetime;
     std::string str_timestamp;
     std::string source_formatted = packet.get_source_formatted();
-    std::string info_string = packet.get_stream_text();
+    std::string info_string = parser::get_stream_text(packet);
 
     rtc_time::now(datetime);
     auto& entry = ::on_packet(recent, packet.get_source());
@@ -314,11 +627,11 @@ void APRSTableView::on_pkt(const APRSPacketMessage* message) {
 
     entry.set_source_formatted(source_formatted);
 
-    if (entry.has_position && !packet.has_position()) {
+    if (entry.has_position && !parser::has_position(packet)) {
         // maintain position info
     } else {
-        entry.set_has_position(packet.has_position());
-        entry.set_pos(packet.get_position());
+        entry.set_has_position(parser::has_position(packet));
+        entry.set_pos(parser::get_position(packet));
     }
 
     if (entry.key() == details_view.entry().key()) {

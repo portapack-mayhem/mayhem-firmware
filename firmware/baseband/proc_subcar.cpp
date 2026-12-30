@@ -154,10 +154,12 @@ void SubCarProcessor::configure(const SubGhzFPRxConfigureMessage& message) {
     // constexpr size_t decim_0_output_fs = baseband_fs / decim_0.decimation_factor; //unused
     // constexpr size_t decim_1_output_fs = decim_0_output_fs / decim_1.decimation_factor; //unused
 
+    configured = false;
     if (modulation != message.modulation) {
         // reload protos to reset them all
         if (protoList) {
             delete protoList;
+            protoList = nullptr;
         }
         protoList = new SubCarProtos();
     }

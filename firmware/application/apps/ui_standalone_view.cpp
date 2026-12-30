@@ -28,8 +28,18 @@
 #include "ui_font_fixed_5x8.hpp"
 #include "ui_font_fixed_8x16.hpp"
 #include "portapack.hpp"
+#include "portapack_persistent_memory.hpp"
 
+#include "audio.hpp"
+#include "baseband_api.hpp"
+#include "core_control.hpp"
 #include "file.hpp"
+#include "lpc43xx_cpp.hpp"
+#include "memory_map.hpp"
+#include "radio.hpp"
+
+#include <algorithm>
+#include <cstring>
 
 namespace ui {
 
@@ -176,6 +186,397 @@ void ext_draw_pixel(const ui::Point p, const ui::Color color) {
 
 StandaloneView* standaloneView = nullptr;
 
+static standalone_baseband_bridge_t standalone_bridge{};
+static bool standalone_bb_running = false;
+static bool standalone_radio_active = false;
+static bool standalone_radio_tx = false;
+static bool standalone_audio_active = false;
+static uint32_t standalone_rx_sample_rate = 0;
+static uint32_t standalone_rx_bandwidth = 0;
+static size_t standalone_bundled_bb_size = 0;
+static uint32_t standalone_bundled_bb_hdr[4] = {};
+
+void standalone_set_bundled_baseband(size_t bb_size) {
+    standalone_bundled_bb_size = bb_size;
+    if (bb_size >= 16U) {
+        const auto* m4 = reinterpret_cast<const uint32_t*>(portapack::memory::map::m4_code.base());
+        for (size_t i = 0; i < 4U; ++i) {
+            standalone_bundled_bb_hdr[i] = m4[i];
+        }
+    }
+}
+
+void standalone_clear_bundled_baseband() {
+    standalone_bundled_bb_size = 0;
+}
+
+static void on_standalone_baseband_event() {
+    if (standaloneView != nullptr) {
+        standaloneView->baseband_event();
+    }
+}
+
+static void halt_m4_with_stub() {
+    // Minimal Cortex-M4 vector table + halt loop:
+    //   0x00: initial SP (bottom 1 KiB of local_sram_0)
+    //   0x04: ResetHandler = 0x00000009 (Thumb)
+    //   0x08: cpsid i (0xB672); wfi (0xBF30)
+    //   0x0C: b.n .-2 (0xE7FD); nop (0xBF00)
+    auto* m4 = reinterpret_cast<volatile uint32_t*>(portapack::memory::map::m4_code.base());
+    m4[0] = portapack::memory::map::local_sram_0.base() + 0x400U;
+    m4[1] = 0x00000009U;
+    m4[2] = 0xBF30B672U;
+    m4[3] = 0xBF00E7FDU;
+    __DMB();
+    m4_init_prepared(portapack::memory::map::m4_code.base(), false);
+    chThdSleepMilliseconds(2);
+}
+
+static void ext_baseband_stop() {
+    lpc43xx::creg::m4txevent::disable();
+    EventDispatcher::set_standalone_baseband_callback(nullptr);
+
+    if (!standalone_bb_running) {
+        return;
+    }
+
+    standalone_bridge.shutdown_requested = 1;
+    __DMB();
+    lpc43xx::creg::m0apptxevent::assert_event();
+
+    // Wait up to 50 ms for cooperative M4 shutdown (DMA/SGPIO/I2S stop).
+    for (uint32_t waited = 0; waited < 50; ++waited) {
+        if (standalone_bridge.status == STANDALONE_BB_STOPPED) {
+            break;
+        }
+        chThdSleepMilliseconds(1);
+    }
+
+    if (standalone_bridge.status != STANDALONE_BB_STOPPED) {
+        halt_m4_with_stub();
+        standalone_bridge.status = STANDALONE_BB_STOPPED;
+    }
+
+    standalone_bb_running = false;
+}
+
+static bool ext_baseband_start_file(const char* path, void* user_ipc, size_t user_ipc_size) {
+    if (standaloneView == nullptr) {
+        return false;
+    }
+    if (standalone_bb_running || baseband::is_image_running()) {
+        return false;
+    }
+
+    bool use_bundled = (path == nullptr || path[0] == '\0');
+    if (!use_bundled) {
+        // Convert ASCII/UTF-8 path into FatFS TCHAR without heap allocation.
+        TCHAR wpath[128];
+        size_t path_len = 0;
+        while (path[path_len] != '\0' && path_len < (sizeof(wpath) / sizeof(wpath[0]) - 1)) {
+            wpath[path_len] = static_cast<TCHAR>(static_cast<unsigned char>(path[path_len]));
+            ++path_len;
+        }
+        if (path[path_len] != '\0') {
+            return false;
+        }
+        wpath[path_len] = 0;
+
+        FIL fp;
+        if (f_open(&fp, wpath, FA_READ) != FR_OK) {
+            // Fall back to embedded .ppbb when app was loaded as a single-file bundle
+            // (from SD card without separate .ppbb, or over I2C with no SD card).
+            if (standalone_bundled_bb_size >= 0x40U) {
+                use_bundled = true;
+            } else {
+                return false;
+            }
+        } else {
+            const size_t file_size = static_cast<size_t>(f_size(&fp));
+            if (file_size < 0x40U || file_size > portapack::memory::map::m4_code.size()) {
+                f_close(&fp);
+                return false;
+            }
+
+            auto* dst = reinterpret_cast<uint8_t*>(portapack::memory::map::m4_code.base());
+            alignas(4) uint8_t sector_buf[std::filesystem::max_file_block_size];
+            size_t offset = 0;
+            while (offset < file_size) {
+                const UINT chunk = static_cast<UINT>(
+                    std::min<size_t>(std::filesystem::max_file_block_size, file_size - offset));
+                UINT bytes_read = 0;
+                if (f_read(&fp, sector_buf, chunk, &bytes_read) != FR_OK || bytes_read != chunk) {
+                    f_close(&fp);
+                    return false;
+                }
+                memcpy(dst + offset, sector_buf, bytes_read);
+                offset += bytes_read;
+            }
+            f_close(&fp);
+            // SD load replaced m4_code, so invalidate any previously staged bundle.
+            standalone_bundled_bb_size = 0;
+        }
+    }
+
+    if (use_bundled) {
+        if (standalone_bundled_bb_size < 0x40U ||
+            standalone_bundled_bb_size > portapack::memory::map::m4_code.size()) {
+            return false;
+        }
+        // Restore first 16 bytes in case a previous hard stop installed halt_m4_with_stub().
+        auto* m4 = reinterpret_cast<volatile uint32_t*>(portapack::memory::map::m4_code.base());
+        for (size_t i = 0; i < 4U; ++i) {
+            m4[i] = standalone_bundled_bb_hdr[i];
+        }
+        __DMB();
+    }
+
+    const auto* hdr_words = reinterpret_cast<const uint32_t*>(portapack::memory::map::m4_code.base());
+    const uint32_t magic = hdr_words[STANDALONE_BASEBAND_MAGIC_VECTOR_OFFSET / 4U];
+    const uint32_t required_ram = hdr_words[STANDALONE_BASEBAND_RAM_SIZE_VECTOR_OFFSET / 4U];
+    const uint32_t abi_ver = hdr_words[STANDALONE_BASEBAND_ABI_VECTOR_OFFSET / 4U];
+
+    if (magic != STANDALONE_BASEBAND_MAGIC ||
+        abi_ver < 1U || abi_ver > STANDALONE_BASEBAND_ABI_VERSION) {
+        return false;
+    }
+
+    const uintptr_t sram0_base = portapack::memory::map::local_sram_0.base();
+    const uintptr_t app_addr = reinterpret_cast<uintptr_t>(standaloneView->app_image());
+    const uint32_t m4_ram_limit = (app_addr > sram0_base)
+                                      ? static_cast<uint32_t>(app_addr - sram0_base)
+                                      : 0U;
+
+    if (required_ram == 0U || required_ram > m4_ram_limit) {
+        return false;
+    }
+
+    // Ensure user_ipc does not overlap the M4 RAM window [sram0_base, sram0_base + required_ram).
+    if (user_ipc != nullptr && user_ipc_size > 0U) {
+        const uintptr_t ipc_start = reinterpret_cast<uintptr_t>(user_ipc);
+        const uintptr_t ipc_end = ipc_start + user_ipc_size;
+        const uintptr_t m4_ram_end = sram0_base + required_ram;
+        if (ipc_end < ipc_start || (ipc_start < m4_ram_end && ipc_end > sram0_base)) {
+            return false;
+        }
+    }
+
+    memset(&standalone_bridge, 0, sizeof(standalone_bridge));
+    standalone_bridge.magic = STANDALONE_BASEBAND_MAGIC;
+    standalone_bridge.abi_version = STANDALONE_BASEBAND_ABI_VERSION;
+    standalone_bridge.status = STANDALONE_BB_BOOTING;
+    standalone_bridge.shutdown_requested = 0;
+    standalone_bridge.user_ipc = user_ipc;
+    standalone_bridge.user_ipc_size = static_cast<uint32_t>(user_ipc_size);
+    standalone_bridge.m4_ram_limit = m4_ram_limit;
+#ifdef PRALINE
+    standalone_bridge.board_flags = STANDALONE_BOARD_FLAG_PRALINE;
+#else
+    standalone_bridge.board_flags = 0;
+#endif
+
+    // Patch bridge pointer into the reserved M4 vector slot before releasing reset.
+    *reinterpret_cast<uint32_t*>(portapack::memory::map::m4_code.base() + STANDALONE_BASEBAND_BRIDGE_VECTOR_OFFSET) =
+        reinterpret_cast<uint32_t>(&standalone_bridge);
+    __DMB();
+
+    lpc43xx::creg::m4txevent::clear();
+    EventDispatcher::set_standalone_baseband_callback(&on_standalone_baseband_event);
+    lpc43xx::creg::m4txevent::enable();
+
+    standalone_bb_running = true;
+    m4_init_prepared(portapack::memory::map::m4_code.base(), false);
+
+    // Wait up to 3 seconds for the standalone baseband to report READY.
+    for (uint32_t waited = 0; waited < 3000; ++waited) {
+        if (standalone_bridge.status != STANDALONE_BB_BOOTING) {
+            break;
+        }
+        chThdSleepMilliseconds(1);
+    }
+
+    if (standalone_bridge.status != STANDALONE_BB_READY) {
+        ext_baseband_stop();
+        return false;
+    }
+
+    return true;
+}
+
+static void ext_baseband_signal() {
+    if (standalone_bb_running) {
+        __DMB();
+        lpc43xx::creg::m0apptxevent::assert_event();
+    }
+}
+
+static bool ext_baseband_is_running() {
+    return standalone_bb_running && (standalone_bridge.status == STANDALONE_BB_READY);
+}
+
+static void apply_standalone_rx_bandwidth(uint32_t sample_rate_hz, uint32_t requested_bw_hz) {
+#ifdef PRALINE
+    uint32_t lpf_bw = requested_bw_hz;
+    const uint8_t quarter_shift = radio::debug::get_cached_quarter_shift();
+    if (quarter_shift != 0 && sample_rate_hz > 0) {
+        const uint8_t resampling_n = portapack::clock_manager.get_resampling_n();
+        const uint32_t afe_rate = sample_rate_hz << resampling_n;
+        const uint32_t min_bw = (sample_rate_hz * 3U) / 4U + (afe_rate / 4U) * 2U;
+        if (lpf_bw < min_bw) {
+            lpf_bw = min_bw;
+        }
+    }
+    radio::set_baseband_filter_bandwidth_rx(lpf_bw);
+#else
+    (void)sample_rate_hz;
+    radio::set_baseband_filter_bandwidth_rx(requested_bw_hz);
+#endif
+}
+
+static void ext_radio_disable() {
+    radio::disable();
+    standalone_radio_active = false;
+    standalone_radio_tx = false;
+}
+
+static bool ext_radio_enable(const standalone_radio_config_t* config) {
+    if (config == nullptr) {
+        return false;
+    }
+
+    if (config->direction == STANDALONE_RADIO_TX) {
+        if (portapack::persistent_memory::config_tx_disabled()) {
+            ext_radio_disable();
+            return false;
+        }
+
+        const bool rf_amp = (config->rf_amp != 0) && !portapack::persistent_memory::config_tx_amp_disabled();
+        const int8_t max_tx_gain = static_cast<int8_t>(portapack::persistent_memory::config_tx_gain_max_db());
+        const int8_t tx_gain = std::min<int8_t>(config->tx_gain_db, max_tx_gain);
+
+        radio::set_direction(rf::Direction::Transmit);
+        radio::set_baseband_rate(config->sample_rate_hz);
+        radio::set_tuning_frequency(config->frequency_hz);
+        radio::set_antenna_bias(config->antenna_bias != 0);
+        radio::set_rf_amp(rf_amp);
+        radio::set_baseband_filter_bandwidth_tx(config->baseband_bandwidth_hz);
+        radio::set_tx_gain(tx_gain);
+        standalone_radio_tx = true;
+    } else {
+        standalone_rx_sample_rate = config->sample_rate_hz;
+        standalone_rx_bandwidth = config->baseband_bandwidth_hz;
+
+        radio::set_direction(rf::Direction::Receive);
+        radio::set_baseband_rate(config->sample_rate_hz);
+        radio::set_tuning_frequency(config->frequency_hz);
+        radio::set_antenna_bias(config->antenna_bias != 0);
+        radio::set_rf_amp(config->rf_amp != 0);
+        apply_standalone_rx_bandwidth(standalone_rx_sample_rate, standalone_rx_bandwidth);
+        radio::set_lna_gain(config->lna_gain_db);
+        radio::set_vga_gain(config->vga_gain_db);
+        standalone_radio_tx = false;
+    }
+
+    standalone_radio_active = true;
+    return true;
+}
+
+static bool ext_radio_set_frequency(uint64_t freq_hz) {
+    const bool ok = radio::set_tuning_frequency(freq_hz);
+#ifdef PRALINE
+    if (ok && standalone_radio_active && !standalone_radio_tx) {
+        apply_standalone_rx_bandwidth(standalone_rx_sample_rate, standalone_rx_bandwidth);
+    }
+#endif
+    return ok;
+}
+
+static void ext_radio_set_sample_rate(uint32_t rate_hz) {
+    radio::set_baseband_rate(rate_hz);
+    if (!standalone_radio_tx) {
+        standalone_rx_sample_rate = rate_hz;
+#ifdef PRALINE
+        if (standalone_radio_active) {
+            apply_standalone_rx_bandwidth(standalone_rx_sample_rate, standalone_rx_bandwidth);
+        }
+#endif
+    }
+}
+
+static void ext_radio_set_baseband_bandwidth(uint32_t bw_hz, bool tx) {
+    if (tx) {
+        radio::set_baseband_filter_bandwidth_tx(bw_hz);
+    } else {
+        standalone_rx_bandwidth = bw_hz;
+        apply_standalone_rx_bandwidth(standalone_rx_sample_rate, standalone_rx_bandwidth);
+    }
+}
+
+static void ext_radio_set_rx_gains(bool rf_amp, int8_t lna_db, int8_t vga_db) {
+    radio::set_rf_amp(rf_amp);
+    radio::set_lna_gain(lna_db);
+    radio::set_vga_gain(vga_db);
+}
+
+static void ext_radio_set_tx_gain(bool rf_amp, int8_t tx_gain_db) {
+    if (portapack::persistent_memory::config_tx_disabled()) {
+        radio::set_rf_amp(false);
+        radio::set_tx_gain(0);
+        return;
+    }
+    const bool allow_amp = rf_amp && !portapack::persistent_memory::config_tx_amp_disabled();
+    const int8_t max_tx_gain = static_cast<int8_t>(portapack::persistent_memory::config_tx_gain_max_db());
+    radio::set_rf_amp(allow_amp);
+    radio::set_tx_gain(std::min<int8_t>(tx_gain_db, max_tx_gain));
+}
+
+static void ext_radio_set_antenna_bias(bool on) {
+    radio::set_antenna_bias(on);
+}
+
+static void ext_audio_output_start(uint32_t rate_hz) {
+    audio::Rate rate = audio::Rate::Hz_48000;
+    if (rate_hz <= 12000U) {
+        rate = audio::Rate::Hz_12000;
+    } else if (rate_hz <= 24000U) {
+        rate = audio::Rate::Hz_24000;
+    }
+    audio::set_rate(rate);
+    audio::headphone::set_volume(portapack::persistent_memory::headphone_volume());
+    audio::output::start();
+    standalone_audio_active = true;
+}
+
+static void ext_audio_output_stop() {
+    audio::output::stop();
+    standalone_audio_active = false;
+}
+
+static void ext_audio_set_volume(uint8_t volume_0_99) {
+    const uint8_t v = std::min<uint8_t>(volume_0_99, 99U);
+    const auto new_volume = volume_t::decibel(static_cast<int>(v) - 99) + audio::headphone::volume_range().max;
+    portapack::persistent_memory::set_headphone_volume(new_volume);
+    audio::headphone::set_volume(new_volume);
+}
+
+static uint8_t ext_audio_get_volume() {
+    const auto cur = portapack::persistent_memory::headphone_volume();
+    const int32_t v = cur.decibel() - audio::headphone::volume_range().max.decibel() + 99;
+    return static_cast<uint8_t>(std::clamp<int32_t>(v, 0, 99));
+}
+
+static void standalone_cleanup_hardware() {
+    if (standalone_bb_running) {
+        ext_baseband_stop();
+    }
+    if (standalone_radio_active) {
+        ext_radio_disable();
+    }
+    if (standalone_audio_active) {
+        ext_audio_output_stop();
+    }
+}
+
 void exit_app() {
     if (standaloneView) standaloneView->exit();
 }
@@ -236,6 +637,23 @@ standalone_application_api_t api = {
     // version 4
     .screen_height = &screen_height,
     .screen_width = &screen_width,
+    // version 5
+    .baseband_start_file = &ext_baseband_start_file,
+    .baseband_stop = &ext_baseband_stop,
+    .baseband_signal = &ext_baseband_signal,
+    .baseband_is_running = &ext_baseband_is_running,
+    .radio_enable = &ext_radio_enable,
+    .radio_disable = &ext_radio_disable,
+    .radio_set_frequency = &ext_radio_set_frequency,
+    .radio_set_sample_rate = &ext_radio_set_sample_rate,
+    .radio_set_baseband_bandwidth = &ext_radio_set_baseband_bandwidth,
+    .radio_set_rx_gains = &ext_radio_set_rx_gains,
+    .radio_set_tx_gain = &ext_radio_set_tx_gain,
+    .radio_set_antenna_bias = &ext_radio_set_antenna_bias,
+    .audio_output_start = &ext_audio_output_start,
+    .audio_output_stop = &ext_audio_output_stop,
+    .audio_set_volume = &ext_audio_set_volume,
+    .audio_get_volume = &ext_audio_get_volume,
 };
 
 StandaloneView::StandaloneView(NavigationView& nav, uint8_t* app_image)
@@ -244,6 +662,11 @@ StandaloneView::StandaloneView(NavigationView& nav, uint8_t* app_image)
     if (app_image == nullptr) {
         chDbgPanic("Invalid application image");
     }
+
+    // A standalone game can't reach the firmware itself; turn the chord gestures off
+    // for it here, as the built-in games do.
+    if (get_application_information()->menu_location == app_location_t::GAMES)
+        EventDispatcher::set_chords_suppressed(true);
 
     set_focusable(true);
 
@@ -302,8 +725,12 @@ void StandaloneView::frame_sync() {
     if (!initialized) {
         initialized = true;
     } else {
-        get_application_information()->on_event(1);
+        get_application_information()->on_event(STANDALONE_EVENT_FRAME_SYNC);
     }
+}
+
+void StandaloneView::baseband_event() {
+    get_application_information()->on_event(STANDALONE_EVENT_BASEBAND);
 }
 
 void StandaloneView::on_after_attach() {
@@ -313,6 +740,9 @@ void StandaloneView::on_after_attach() {
 
 void StandaloneView::on_before_detach() {
     get_application_information()->shutdown();
+    standalone_cleanup_hardware();
+    standalone_clear_bundled_baseband();
+    standaloneView = nullptr;
     context().focus_manager().clearMirror();
 }
 

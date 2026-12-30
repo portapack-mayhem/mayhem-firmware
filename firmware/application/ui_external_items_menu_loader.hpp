@@ -61,10 +61,12 @@ class ExternalItemsMenuLoader {
 
     static std::vector<GridItemEx> load_external_items(app_location_t, NavigationView&);
     ExternalItemsMenuLoader() = delete;
-    static bool run_external_app(ui::NavigationView&, std::filesystem::path);
+    static bool run_external_app(ui::NavigationView&, const std::string& app_name);
     static bool run_standalone_app(ui::NavigationView&, std::filesystem::path);
     static bool run_module_app(ui::NavigationView&, uint8_t*, size_t);
     static void load_all_external_items_callback(std::function<void(AppInfoConsole&)> callback, bool module_included = false);
+    // The icons of the tiles made by load_external_items(); only for when those tiles are gone.
+    static void free_bitmaps();
 
    private:
     static std::vector<DynamicBitmap<16, 16>> bitmaps;

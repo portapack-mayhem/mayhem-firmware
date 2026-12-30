@@ -41,7 +41,6 @@
 #include "usb_serial_asyncmsg.hpp"
 #include "sha512.h"
 
-#include <deque>
 #include <string>
 
 using namespace ui;
@@ -78,7 +77,11 @@ class RandomPasswordView : public View {
     unsigned int seed = 0;  // extern void srand (unsigned int __seed) __THROW;
     std::string password = "";
 
-    std::deque<unsigned int> seeds_deque = {0};
+    static constexpr size_t kSeedCap = MAX_DIGITS * 2;
+    unsigned int seeds_[kSeedCap]{0};
+    uint8_t seeds_head_{0};
+    uint8_t seeds_count_{1};
+    unsigned int seed_at(size_t i) const { return seeds_[(seeds_head_ + i) % kSeedCap]; }
     bool seeds_buffer_not_full = true;
     bool in_benchmark = false;
     bool flooding = false;

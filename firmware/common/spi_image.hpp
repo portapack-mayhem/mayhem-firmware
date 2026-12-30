@@ -106,6 +106,7 @@ constexpr image_tag_t image_tag_adsb_tx{'P', 'A', 'D', 'T'};
 constexpr image_tag_t image_tag_afsk{'P', 'A', 'F', 'T'};
 constexpr image_tag_t image_tag_audio_tx{'P', 'A', 'T', 'X'};
 constexpr image_tag_t image_tag_fsktx{'P', 'F', 'S', 'K'};
+constexpr image_tag_t image_tag_satellite_tx{'P', 'S', 'A', 'T'};
 constexpr image_tag_t image_tag_fskrx{'P', 'F', 'S', 'R'};
 constexpr image_tag_t image_tag_jammer{'P', 'J', 'A', 'M'};
 constexpr image_tag_t image_tag_mic_tx{'P', 'M', 'T', 'X'};
@@ -128,6 +129,8 @@ constexpr image_tag_t image_tag_protoview{'P', 'P', 'V', 'W'};
 constexpr image_tag_t image_tag_wefaxrx{'P', 'W', 'F', 'X'};
 constexpr image_tag_t image_tag_noaaapt_rx{'P', 'N', 'O', 'A'};
 constexpr image_tag_t image_tag_ft8_rx{'P', 'F', 'T', '8'};
+constexpr image_tag_t image_tag_wspr_rx{'P', 'W', 'S', 'R'};
+constexpr image_tag_t image_tag_horus_rx{'P', 'H', 'R', 'S'};
 constexpr image_tag_t image_tag_sstv_rx{'P', 'S', 'R', 'X'};
 constexpr image_tag_t image_tag_morse{'P', 'M', 'R', 'S'};
 constexpr image_tag_t image_tag_morsetx{'P', 'M', 'R', 'T'};
@@ -139,6 +142,22 @@ constexpr image_tag_t image_tag_tonedetect{'P', 'T', 'N', 'E'};
 constexpr image_tag_t image_tag_tetrarx{'P', 'T', 'E', 'T'};
 constexpr image_tag_t image_tag_rds_rx{'P', 'R', 'R', 'D'};
 constexpr image_tag_t image_tag_wmbus_rx{'P', 'W', 'M', 'B'};
+constexpr image_tag_t image_tag_vdl2_rx{'P', 'V', 'D', 'L'};
+constexpr image_tag_t image_tag_subghz_chat{'P', 'C', 'H', 'T'};
+constexpr image_tag_t image_tag_gsm_rx{'P', 'G', 'S', 'M'};
+constexpr image_tag_t image_tag_lte_rx{'P', 'L', 'T', 'E'};
+constexpr image_tag_t image_tag_iridium_rx{'P', 'I', 'R', 'A'};
+constexpr image_tag_t image_tag_nr_rx{'P', 'N', 'R', '5'};
+constexpr image_tag_t image_tag_umts_rx{'P', 'U', 'M', 'T'};
+constexpr image_tag_t image_tag_wifi_rx{'P', 'W', 'I', 'F'};
+constexpr image_tag_t image_tag_wifi_tx{'P', 'W', 'F', 'T'};
+constexpr image_tag_t image_tag_antplus_rx{'P', 'A', 'N', 'T'};
+constexpr image_tag_t image_tag_antplus_tx{'P', 'A', 'N', 'X'};
+constexpr image_tag_t image_tag_tv_tx{'P', 'T', 'V', 'X'};
+constexpr image_tag_t image_tag_tempest_rx{'P', 'T', 'M', 'P'};
+constexpr image_tag_t image_tag_gps_tx{'P', 'G', 'T', 'X'};
+constexpr image_tag_t image_tag_lrpt_rx{'P', 'L', 'R', 'P'};
+constexpr image_tag_t image_tag_fpv_rx{'P', 'F', 'P', 'V'};
 
 constexpr image_tag_t image_tag_noop{'P', 'N', 'O', 'P'};
 
@@ -149,7 +168,7 @@ constexpr image_tag_t image_tag_signal_hunter{'H', 'U', 'N', 'T'};
 struct chunk_t {
     const image_tag_t tag;
     const uint32_t length;
-    const uint32_t compressed_data_size;
+    const uint32_t data_size;
     const uint8_t data[];
 
     const chunk_t* next() const {

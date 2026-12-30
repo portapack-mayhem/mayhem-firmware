@@ -51,10 +51,13 @@ class ViewWavView : public View {
 
     void update_scale(int32_t new_scale);
     void refresh_waveform();
+    int16_t read_waveform_sample(uint32_t frame_index);
+    void refresh_overview();
     void refresh_measurements();
     void on_pos_time_changed();
     void on_pos_sample_changed();
     void load_wav(std::filesystem::path file_path);
+    void reset_position();
     void reset_controls();
     bool is_active();
     void stop();
@@ -77,14 +80,14 @@ class ViewWavView : public View {
     std::vector<uint8_t> amplitude_buffer{};
     int32_t scale{1};
     uint64_t ns_per_pixel{};
-    uint64_t position{};
+    uint32_t position{};
     bool updating_position{false};
     bool playback_in_progress{false};
     bool waveform_update_needed{false};
+    bool overview_update_needed{false};
 
     Labels labels{
         {{UI_POS_X(0), UI_POS_Y(0)}, "File:", Theme::getInstance()->fg_light->foreground},
-        {{2 * 8, 1 * 16}, "-bit mono", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(0), 2 * 16}, "Title:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(0), 3 * 16}, "Duration:", Theme::getInstance()->fg_light->foreground},
         {{UI_POS_X(0), 12 * 16}, "Position:    .   s Scale:", Theme::getInstance()->fg_light->foreground},
@@ -98,7 +101,7 @@ class ViewWavView : public View {
         {UI_POS_X(5), UI_POS_Y(0), UI_POS_WIDTH_REMAINING(12), UI_POS_HEIGHT(1)},
         ""};
     Text text_samplerate{
-        {12 * 8, 1 * 16, 10 * 8, UI_POS_HEIGHT(1)},
+        {UI_POS_X(14), UI_POS_Y(1), UI_POS_WIDTH(10), UI_POS_HEIGHT(1)},
         ""};
     Text text_title{
         {6 * 8, 2 * 16, 17 * 8, UI_POS_HEIGHT(1)},
@@ -106,9 +109,13 @@ class ViewWavView : public View {
     Text text_duration{
         {9 * 8, 3 * 16, 20 * 8, UI_POS_HEIGHT(1)},
         ""};
-    Text text_bits_per_sample{
-        {UI_POS_X(0), 1 * 16, 2 * 8, UI_POS_HEIGHT(1)},
-        "16"};
+    Text text_format{
+        {UI_POS_X(0), UI_POS_Y(1), UI_POS_WIDTH(14), UI_POS_HEIGHT(1)},
+        "16-bit Mono"};
+    OptionsField options_waveform_channel{
+        {UI_POS_X_RIGHT(6), UI_POS_Y(4)},
+        6,
+        {{"Wave L", 0}, {"Wave R", 1}}};
     Button button_open{
         {UI_POS_X_RIGHT(6), 8, UI_POS_WIDTH(6), UI_POS_HEIGHT(2)},
         "Open"};

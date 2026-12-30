@@ -25,6 +25,7 @@
 #include "ui_fileman.hpp"
 #include "audio.hpp"
 #include "baseband_api.hpp"
+#include "radio.hpp"
 #include "string_format.hpp"
 
 using namespace portapack;
@@ -34,7 +35,7 @@ namespace ui::external_app::view_wav {
 
 void ViewWavView::update_scale(int32_t new_scale) {
     scale = new_scale;
-    ns_per_pixel = (1000000000UL / wav_reader->sample_rate()) * scale;
+    ns_per_pixel = wav_reader->sample_rate() ? (1000000000UL / wav_reader->sample_rate()) * scale : 0;
     refresh_waveform();
     refresh_measurements();
 }
@@ -47,28 +48,59 @@ void ViewWavView::refresh_waveform() {
         return;
     }
 
-    uint8_t bits_per_sample = wav_reader->bits_per_sample();
+    if (overview_update_needed) {
+        refresh_overview();
+        overview_update_needed = false;
+    }
 
     for (size_t i = 0; i < screen_width; i++) {
-        wav_reader->data_seek(position + (i * scale));
-        if (bits_per_sample == 8) {
-            uint8_t sample;
-            wav_reader->read(&sample, 1);
-            waveform_buffer[i] = (sample - 0x80) * 256;
-        } else {
-            wav_reader->read(&waveform_buffer.data()[i], 2);
-        }
+        waveform_buffer[i] = read_waveform_sample(position + uint32_t(i) * scale);
     }
 
     waveform.set_dirty();
 
-    // Window
-    uint64_t w_start = (position * screen_width) / wav_reader->sample_count();
-    uint64_t w_width = (scale * screen_width) / (wav_reader->sample_count() / screen_width);
+    // Window: all coordinates refer to source frames, including very short files.
     display.fill_rectangle({0, 10 * 16 + 1, screen_width, 16}, Theme::getInstance()->bg_darkest->background);
-    display.fill_rectangle({(Coord)w_start, 21 * 8, (Dim)w_width + 1, 8}, Theme::getInstance()->bg_darkest->foreground);
+    const auto frames = wav_reader->sample_count();
+    if (!frames)
+        return;
+    const uint32_t w_start = std::min<uint64_t>(screen_width, uint64_t(position) * screen_width / frames);
+    const uint32_t w_width = std::min<uint64_t>(screen_width - w_start, uint64_t(scale) * screen_width * screen_width / frames + 1);
+    display.fill_rectangle({(Coord)w_start, 21 * 8, (Dim)w_width, 8}, Theme::getInstance()->bg_darkest->foreground);
     display.draw_line({0, 10 * 16 + 1}, {(Coord)w_start, 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
     display.draw_line({screen_width - 1, 10 * 16 + 1}, {(Coord)(w_start + w_width), 21 * 8}, Theme::getInstance()->bg_darkest->foreground);
+}
+
+int16_t ViewWavView::read_waveform_sample(uint32_t frame_index) {
+    if (frame_index >= wav_reader->sample_count())
+        return 0;
+
+    wav_reader->data_seek(frame_index);
+    const auto bits = wav_reader->bits_per_sample();
+    const uint32_t frame_size = (bits / 8) * wav_reader->channels();
+    uint32_t frame = 0;
+    const auto result = wav_reader->read(&frame, frame_size);
+    if (result.is_error() || result.value() != frame_size)
+        return 0;
+
+    frame >>= options_waveform_channel.selected_index_value() * bits;
+    return (bits == 8) ? (int32_t(frame & 0xff) - 0x80) * 256 : static_cast<int16_t>(frame);
+}
+
+void ViewWavView::refresh_overview() {
+    const auto frames = wav_reader->sample_count();
+    const uint32_t skip = frames / (screen_width * subsampling_factor);
+    const auto bits = wav_reader->bits_per_sample();
+    for (size_t i = 0; i < screen_width; i++) {
+        uint32_t average = 0;
+        for (size_t s = 0; frames && s < subsampling_factor; s++) {
+            const int32_t sample = read_waveform_sample(((i * subsampling_factor) + s) * skip);
+            // Retain the existing PCM8 overview mapping; PCM16 shows magnitude.
+            average += (bits == 8) ? ((sample >> 8) + 0x80) >> 1 : abs(sample) >> 8;
+        }
+        amplitude_buffer[i] = std::min<uint32_t>(127, average / subsampling_factor);
+    }
+    set_dirty();
 }
 
 void ViewWavView::refresh_measurements() {
@@ -91,30 +123,22 @@ void ViewWavView::paint(Painter& painter) {
 }
 
 void ViewWavView::on_pos_time_changed() {
-    position = (uint64_t)((field_pos_seconds.value() * 1000) + field_pos_milliseconds.value()) * wav_reader->sample_rate() / 1000;
+    position = uint64_t((field_pos_seconds.value() * 1000) + field_pos_milliseconds.value()) * wav_reader->sample_rate() / 1000;
     field_pos_milliseconds.set_range(0, ((uint32_t)field_pos_seconds.value() == wav_reader->ms_duration() / 1000) ? wav_reader->ms_duration() % 1000 : 999);
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_samples.set_value(position);
-        updating_position = false;
-    }
+    field_pos_samples.set_value(position, false);
     refresh_waveform();
 }
 
 void ViewWavView::on_pos_sample_changed() {
+    const auto sample_rate = wav_reader->sample_rate();
+    if (!sample_rate) return;
     position = field_pos_samples.value();
-    if (!updating_position) {
-        updating_position = true;  // prevent recursion
-        field_pos_seconds.set_value(field_pos_samples.value() / wav_reader->sample_rate());
-        field_pos_milliseconds.set_value((field_pos_samples.value() * 1000ull / wav_reader->sample_rate()) % 1000);
-        updating_position = false;
-    }
+    field_pos_seconds.set_value(position / sample_rate, false);
+    field_pos_milliseconds.set_value((uint64_t(position) * 1000 / sample_rate) % 1000, false);
     refresh_waveform();
 }
 
 void ViewWavView::load_wav(std::filesystem::path file_path) {
-    uint32_t average;
-
     wav_file_path = file_path;
 
     text_filename.set(file_path.filename().string());
@@ -124,46 +148,35 @@ void ViewWavView::load_wav(std::filesystem::path file_path) {
     wav_reader->rewind();
 
     text_samplerate.set(to_string_dec_uint(wav_reader->sample_rate()) + "Hz");
-    text_bits_per_sample.set(to_string_dec_uint(wav_reader->bits_per_sample(), 2));
+    text_format.set(to_string_dec_uint(wav_reader->bits_per_sample(), 2) + "-bit " + (wav_reader->channels() == 2 ? "Stereo" : "Mono"));
+    updating_position = true;
+    options_waveform_channel.set_selected_index(0, false);
+    updating_position = false;
+    options_waveform_channel.hidden(wav_reader->channels() != 2);
     text_title.set(wav_reader->title());
 
-    // Fill amplitude buffer, world's worst downsampling
-    uint64_t skip = wav_reader->sample_count() / (screen_width * subsampling_factor);
-    uint8_t bits_per_sample = wav_reader->bits_per_sample();
-
-    for (size_t i = 0; i < screen_width; i++) {
-        average = 0;
-
-        for (size_t s = 0; s < subsampling_factor; s++) {
-            wav_reader->data_seek(((i * subsampling_factor) + s) * skip);
-            if (bits_per_sample == 8) {
-                uint8_t sample;
-                wav_reader->read(&sample, 1);
-                average += sample / 2;
-            } else {
-                int16_t sample;
-                wav_reader->read(&sample, 2);
-                average += (abs(sample) >> 8);
-            }
-        }
-
-        amplitude_buffer[i] = average / subsampling_factor;
-    }
-
+    overview_update_needed = true;
     reset_controls();
     update_scale(1);
 }
 
+void ViewWavView::reset_position() {
+    position = 0;
+    field_pos_seconds.set_value(0, false);
+    field_pos_milliseconds.set_value(0, false);
+    field_pos_samples.set_value(0, false);
+}
+
 void ViewWavView::reset_controls() {
-    field_scale.set_value(1);
-    field_pos_seconds.set_value(0);
-    field_pos_samples.set_value(0);
-    field_cursor_a.set_value(0);
-    field_cursor_b.set_value(0);
+    const auto frames = wav_reader->sample_count();
     field_pos_seconds.set_range(0, wav_reader->ms_duration() / 1000);
     field_pos_milliseconds.set_range(0, (wav_reader->ms_duration() < 1000) ? wav_reader->ms_duration() % 1000 : 999);
-    field_pos_samples.set_range(0, wav_reader->sample_count() - 1);
-    field_scale.set_range(1, std::min(99999ul, wav_reader->sample_count() / screen_width));
+    field_pos_samples.set_range(0, std::min<uint32_t>(INT32_MAX, frames ? frames - 1 : 0));
+    field_scale.set_range(1, std::max(1ul, std::min(99999ul, frames / screen_width)));
+    field_scale.set_value(1, false);
+    reset_position();
+    field_cursor_a.set_value(0);
+    field_cursor_b.set_value(0);
 }
 
 bool ViewWavView::is_active() {
@@ -178,23 +191,26 @@ void ViewWavView::stop() {
 
     button_play.set_bitmap(&bitmap_play);
     ready_signal = false;
-}
-
-void ViewWavView::handle_replay_thread_done(const uint32_t return_code) {
-    (void)return_code;
-
-    stop();
     progressbar.set_value(0);
-
-    if (return_code == ReplayThread::READ_ERROR)
-        file_error();
 
     // Playback complete - now it's safe to update waveform view
     playback_in_progress = false;
+    options_waveform_channel.set_focusable(true);
     if (waveform_update_needed) {
         waveform_update_needed = false;
         refresh_waveform();
     }
+}
+
+void ViewWavView::handle_replay_thread_done(const uint32_t return_code) {
+    if (return_code == ReplayThread::END_OF_FILE && playback_in_progress) {
+        reset_position();
+        waveform_update_needed = true;
+    }
+    stop();
+
+    if (return_code == ReplayThread::READ_ERROR)
+        file_error();
 }
 
 void ViewWavView::set_ready() {
@@ -213,12 +229,18 @@ void ViewWavView::start_playback() {
 
     stop();
 
-    if (!reader->open(wav_file_path)) {
+    if (!reader->open(wav_file_path) || !reader->sample_count()) {
         file_error();
         return;
     }
 
+    reset_position();
+    refresh_waveform();
+
     playback_in_progress = true;
+    if (options_waveform_channel.has_focus())
+        button_play.focus();
+    options_waveform_channel.set_focusable(false);
 
     button_play.set_bitmap(&bitmap_stop);
 
@@ -226,6 +248,26 @@ void ViewWavView::start_playback() {
     bits_per_sample = reader->bits_per_sample();
 
     progressbar.set_max(reader->sample_count());
+
+    baseband::set_audiotx_config(
+        1536000 / 20,     // Rate of sending progress updates
+        0,                // No modulation; analog RF remains disabled
+        0,                // Gain - unused
+        8,                // shift_bits_s16, default 8 bits - unused
+        bits_per_sample,  // bits_per_sample
+        0,                // tone key disabled
+        false,            // AM
+        false,            // DSB
+        false,            // USB
+        false,            // LSB
+        reader->channels());
+    baseband::set_sample_rate(sample_rate);
+#ifndef PRALINE
+    transmitter_model.set_sampling_rate(1536000);
+    radio::set_baseband_rate(1536000);
+#endif
+    audio::set_rate(audio::Rate::Hz_48000);
+    audio::output::start();
 
     replay_thread = std::make_unique<ReplayThread>(
         std::move(reader),
@@ -235,28 +277,15 @@ void ViewWavView::start_playback() {
             ReplayThreadDoneMessage message{return_code};
             EventDispatcher::send_message(message);
         });
-
-    baseband::set_audiotx_config(
-        1536000 / 20,     // Rate of sending progress updates
-        0,                // Transmit BW = 0 = not transmitting
-        0,                // Gain - unused
-        8,                // shift_bits_s16, default 8 bits - unused
-        bits_per_sample,  // bits_per_sample
-        0,                // tone key disabled
-        false,            // AM
-        false,            // DSB
-        false,            // USB
-        false             // LSB
-    );
-    baseband::set_sample_rate(sample_rate);
-    transmitter_model.set_sampling_rate(1536000);
-
-    audio::output::start();
 }
 
 void ViewWavView::on_playback_progress(const uint32_t progress) {
+    if (!playback_in_progress) return;
+
     progressbar.set_value(progress);
-    field_pos_samples.set_value(progress);
+    const auto frames = wav_reader->sample_count();
+    // Progress is a consumed-frame count; the position control is a frame index.
+    field_pos_samples.set_value(std::min<uint32_t>(progress, std::min<uint32_t>(INT32_MAX, frames ? frames - 1 : 0)));
 }
 
 ViewWavView::ViewWavView(
@@ -268,6 +297,11 @@ ViewWavView::ViewWavView(
     waveform.set_data((int16_t*)waveform_buffer.data());
     for (auto& v : waveform_buffer) v = 0;
     for (auto& v : amplitude_buffer) v = 0;
+    transmitter_model.disable();
+#ifdef PRALINE
+    // Establish AudioTX's digital TX timing before streaming; leave analog RF disabled.
+    clock_manager.set_sampling_frequency(1536000, true);
+#endif
     baseband::run_image(portapack::spi_flash::image_tag_audio_tx);
     wav_reader = std::make_unique<WAVFileReader>();
 
@@ -276,7 +310,8 @@ ViewWavView::ViewWavView(
                   &text_samplerate,
                   &text_title,
                   &text_duration,
-                  &text_bits_per_sample,
+                  &text_format,
+                  &options_waveform_channel,
                   &button_open,
                   &button_play,
                   &waveform,
@@ -291,18 +326,21 @@ ViewWavView::ViewWavView(
                   &field_volume});
 
     reset_controls();
+    options_waveform_channel.hidden(true);
+    options_waveform_channel.on_change = [this](size_t, OptionsField::value_t) {
+        if (updating_position) return;
+        overview_update_needed = true;
+        refresh_waveform();
+    };
 
     button_open.on_select = [this, &nav](Button&) {
+        stop();
         auto open_view = nav.push<FileLoadView>(".WAV");
         open_view->on_changed = [this, &nav](std::filesystem::path file_path) {
             // Can't show new dialogs in an on_changed handler, so use continuation.
-            nav.set_on_pop([this, &nav, file_path]() {
+            nav.set_on_pop([this, file_path]() {
                 if (!wav_reader->open(file_path)) {
                     file_error();
-                    return;
-                }
-                if ((wav_reader->channels() != 1) || ((wav_reader->bits_per_sample() != 8) && (wav_reader->bits_per_sample() != 16))) {
-                    nav_.display_modal("Error", "Wrong format.\nWav viewer only accepts\n8 or 16-bit mono files.");
                     return;
                 }
                 load_wav(file_path);
@@ -311,7 +349,9 @@ ViewWavView::ViewWavView(
         };
     };
 
-    field_volume.set_value(field_volume.value());
+    auto oldvolume = field_volume.value();
+    field_volume.set_value(0);
+    field_volume.set_value(oldvolume);  // To fix volume bug on startup
 
     button_play.on_select = [this, &nav](ImageButton&) {
         if (this->is_active())

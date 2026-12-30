@@ -37,6 +37,7 @@
 #include "ch.h"
 
 #include <cstdint>
+#include <type_traits>
 
 constexpr auto EVT_MASK_RTC_TICK = EVENT_MASK(0);
 constexpr auto EVT_MASK_LCD_FRAME_SYNC = EVENT_MASK(1);
@@ -46,6 +47,7 @@ constexpr auto EVT_MASK_TOUCH = EVENT_MASK(5);
 constexpr auto EVT_MASK_APPLICATION = EVENT_MASK(6);
 constexpr auto EVT_MASK_LOCAL = EVENT_MASK(7);
 constexpr auto EVT_MASK_USB = EVENT_MASK(8);
+constexpr auto EVT_MASK_STANDALONE_BB = EVENT_MASK(9);
 
 class EventDispatcher {
    public:
@@ -68,6 +70,14 @@ class EventDispatcher {
     /* Deliver pending M4 messages now, from inside a long-running handler
      * (e.g. a frame render) that would otherwise hold them up. */
     static void pump_application_queue();
+
+    // Views that read the d-pad diagonals themselves (games, the on-screen keyboard)
+    // turn the global chord gestures (Settings > Buttons, off by default) off while they are open: true from their
+    // constructor, false from their destructor. Counted, so nested views (a keyboard
+    // opened from a game) each keep their own request.
+    static void set_chords_suppressed(const bool suppressed);
+
+    static void set_standalone_baseband_callback(void (*callback)());
 
     static inline void check_fifo_isr() {
         if (!shared_memory.application_queue.is_empty()) {
@@ -96,12 +106,26 @@ class EventDispatcher {
     void emulateTouch(ui::TouchEvent event);
     void emulateKeyboard(ui::KeyboardEvent event);
 
+    /* Runs fn(arg) on the event loop's own thread and returns when it has run.
+     * For the serial shell: whatever builds or destroys a view belongs on the
+     * thread, and the stack, that the views live on. */
+    void run_in_event_loop(void (*fn)(void*), void* arg);
+
+    template <typename F>
+    void run_in_event_loop(F&& fn) {
+        run_in_event_loop([](void* p) { (*static_cast<std::remove_reference_t<F>*>(p))(); }, &fn);
+    }
+
     void wait_finish_frame();
     void enter_shell_working_mode();
     void exit_shell_working_mode();
 
     ui::Widget* getTopWidget();
     ui::Widget* getFocusedWidget();
+
+    static void drop_touch_capture() {
+        captured_widget = nullptr;
+    }
 
    private:
     static Thread* thread_event_loop;
@@ -114,12 +138,16 @@ class EventDispatcher {
     static bool is_running;
     bool sd_card_present = false;
     static bool display_sleep;
+    static uint8_t chords_suppressed;  // number of open views that turned the chords off
     bool in_key_event = false;
+    bool combo_fired_ = false;  // latches a multi-key chord gesture so it fires once per press
     volatile bool waiting_for_frame = false;
     volatile bool waiting_for_shellmode = false;
     volatile bool shellmode_active = false;
     ui::TouchEvent* volatile injected_touch_event = nullptr;
     ui::KeyboardEvent* volatile injected_keyboard_event = nullptr;
+    void (*volatile injected_call)(void*) = nullptr;
+    void* volatile injected_call_arg = nullptr;
 
     eventmask_t wait();
     void dispatch(const eventmask_t events);
@@ -133,7 +161,7 @@ class EventDispatcher {
 
     static ui::Widget* touch_widget(ui::Widget* const w, ui::TouchEvent event);
 
-    ui::Widget* captured_widget{nullptr};
+    static ui::Widget* captured_widget;
 
     void on_touch_event(ui::TouchEvent event);
     void on_keyboard_event(ui::KeyboardEvent event);
@@ -141,6 +169,8 @@ class EventDispatcher {
     // void blink_timer();
     void handle_lcd_frame_sync(bool screen_on);
     void handle_switches();
+    void handle_switches_plain();
+    void handle_switches_chords();
     void handle_encoder();
     void handle_touch();
 

@@ -45,6 +45,7 @@ do
             mkdir -p $mountpoint/APPS
             cp application/*.ppma $mountpoint/APPS
             cp standalone/*/*.ppmp $mountpoint/APPS
+            find standalone -maxdepth 2 -name '*.ppbb' -exec cp {} $mountpoint/APPS \;
 
             echo "Unmounting" $mountpoint
             umount $mountpoint

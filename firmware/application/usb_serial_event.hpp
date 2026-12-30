@@ -30,6 +30,7 @@ extern "C" {
 #endif
 void on_channel_opened(void);
 void on_channel_closed(void);
+void on_configuration_changed(void);
 #ifdef __cplusplus
 }
 #endif

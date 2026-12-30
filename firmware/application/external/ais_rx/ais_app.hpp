@@ -134,7 +134,7 @@ class AISRecentEntryDetailView : public View {
     GeoMapView* get_geomap_view() { return geomap_view; }
 
    private:
-    AISRecentEntry entry_{};
+    AISRecentEntry entry_{AISRecentEntry::invalid_key};
 
     Button button_done{
         {UI_POS_X_CENTER(12) + UI_POS_WIDTH(6), UI_POS_Y(14), UI_POS_WIDTH(12), UI_POS_HEIGHT(2)},

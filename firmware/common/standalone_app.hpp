@@ -28,8 +28,9 @@
 
 #include "ui.hpp"
 #include "file.hpp"
+#include "standalone_baseband_abi.hpp"
 
-#define CURRENT_STANDALONE_APPLICATION_API_VERSION 4
+#define CURRENT_STANDALONE_APPLICATION_API_VERSION 5
 
 struct standalone_application_api_t {
     // Version 1
@@ -110,7 +111,25 @@ struct standalone_application_api_t {
     uint16_t* screen_height;
     uint16_t* screen_width;
 
-    // TODO: add baseband access functions
+    // Version 5 - Standalone baseband loading, IPC signaling, radio & audio control
+    bool (*baseband_start_file)(const char* path, void* user_ipc, size_t user_ipc_size);
+    void (*baseband_stop)();
+    void (*baseband_signal)();
+    bool (*baseband_is_running)();
+
+    bool (*radio_enable)(const standalone_radio_config_t* config);
+    void (*radio_disable)();
+    bool (*radio_set_frequency)(uint64_t freq_hz);
+    void (*radio_set_sample_rate)(uint32_t rate_hz);
+    void (*radio_set_baseband_bandwidth)(uint32_t bw_hz, bool tx);
+    void (*radio_set_rx_gains)(bool rf_amp, int8_t lna_db, int8_t vga_db);
+    void (*radio_set_tx_gain)(bool rf_amp, int8_t tx_gain_db);
+    void (*radio_set_antenna_bias)(bool on);
+
+    void (*audio_output_start)(uint32_t rate_hz);
+    void (*audio_output_stop)();
+    void (*audio_set_volume)(uint8_t volume_0_99);
+    uint8_t (*audio_get_volume)();
 
     // HOW TO extend this interface:
     // to keep everything backward compatible: add new fields at the end

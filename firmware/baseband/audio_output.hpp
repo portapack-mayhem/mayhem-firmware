@@ -45,11 +45,13 @@ class AudioOutput {
         const iir_biquad_config_t& deemph_config = iir_config_passthrough,
         const float squelch_threshold = 0.0f);
 
+    // Input must contain one complete block matching the selected TX DMA geometry.
     void write_unprocessed(const buffer_s16_t& audio);
     void apt_write(const buffer_s16_t& audio);
     void apt_write(const buffer_s16_t& audio, std::array<float, 32>& audio_f);
     void write(const buffer_s16_t& audio);
     void write(const buffer_f32_t& audio);
+    void write_stereo(const buffer_s16_t& sum, const buffer_s16_t& diff, const float diff_gain, const float stereo_blend);
 
     void set_stream(std::unique_ptr<StreamInput> new_stream) {
         stream = std::move(new_stream);
@@ -65,11 +67,12 @@ class AudioOutput {
 
     float cur = 0.0f, cur2 = 0.0f, prev = 0.0f, prev2 = 0.0f, mag_am = 0.0f;
 
-    BlockDecimator<int16_t, 32> block_buffer_s16{1};
     BlockDecimator<float, 32> block_buffer{1};
 
     IIRBiquadFilter hpf{};
     IIRBiquadFilter deemph{};
+    IIRBiquadFilter hpf_diff{};
+    IIRBiquadFilter deemph_diff{};
     FMSquelch squelch{};
 
     std::unique_ptr<StreamInput> stream{};
@@ -80,6 +83,7 @@ class AudioOutput {
 
     bool audio_present = false;
     bool do_processing = true;
+    int16_t prev_upsample_sample = 0;
 
     void on_block(const buffer_f32_t& audio);
 

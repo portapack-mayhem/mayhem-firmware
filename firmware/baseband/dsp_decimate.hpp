@@ -88,8 +88,8 @@ class FIR64AndDecimateBy2Real {
         const buffer_s16_t& dst);
 
    private:
-    std::array<int16_t, taps_count + 2> z{};
-    std::array<int16_t, taps_count> taps{};
+    alignas(4) std::array<int16_t, taps_count + 2> z{};
+    alignas(4) std::array<int16_t, taps_count> taps{};
 };
 
 class FIRC8xR16x24FS4Decim4 {

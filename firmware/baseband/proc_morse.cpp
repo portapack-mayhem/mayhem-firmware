@@ -25,7 +25,7 @@
 #include "event_m4.hpp"
 #include <cmath>
 
-void MorseProcessor::configure(uint8_t mode) {
+void MorseProcessor::configure(uint8_t mode, bool sidetone_enabled_, uint16_t sidetone_freq) {
     configured = false;
 
     modulation = static_cast<ModulationMode>((uint8_t)mode);
@@ -80,6 +80,14 @@ void MorseProcessor::configure(uint8_t mode) {
 
     current_freq = 700.0f;
     update_goertzel_coeff(current_freq);
+
+    // Sidetone: phase step per audio sample at the mode's audio rate.
+    sidetone_enabled = sidetone_enabled_;
+    sidetone_phase = 0.0f;
+    float audio_rate = (modulation == ModulationMode::FM) ? 24000.0f : 12000.0f;
+    if (sidetone_freq < 100) sidetone_freq = 100;
+    if (sidetone_freq > 3000) sidetone_freq = 3000;
+    sidetone_phase_inc = 2.0f * (float)M_PI * (float)sidetone_freq / audio_rate;
 
     configured = true;
 }
@@ -308,6 +316,15 @@ void MorseProcessor::execute(const buffer_c8_t& buffer) {
         if (modulation == ModulationMode::FM && !squelch_is_open) {
             audio_buf.p[i] = 0.0f;  // mute nfm on squelch
         }
+
+        // Sidetone: replace the audio with a keyed tone so CW is heard as clean
+        // beeps. Gated on the decoder's on/off state; phase runs continuously.
+        if (sidetone_enabled) {
+            audio_buf.p[i] = was_signaling ? (sinf(sidetone_phase) * 0.6f) : 0.0f;
+            sidetone_phase += sidetone_phase_inc;
+            if (sidetone_phase >= 2.0f * (float)M_PI)
+                sidetone_phase -= 2.0f * (float)M_PI;
+        }
     }
 
     audio_output.write(audio_buf);
@@ -317,7 +334,7 @@ void MorseProcessor::on_message(const Message* const p) {
     switch (p->id) {
         case Message::ID::MorseRXConfig: {
             auto morse_rx_msg = *reinterpret_cast<const MorseRXConfigureMessage*>(p);
-            configure(morse_rx_msg.mode);
+            configure(morse_rx_msg.mode, morse_rx_msg.sidetone_enabled, morse_rx_msg.sidetone_freq);
             break;
         }
 

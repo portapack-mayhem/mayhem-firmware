@@ -228,8 +228,37 @@ void TetraProcessor::push_dnb_to_ui() {
     pending_dnb.valid = false;
 }
 
+void TetraProcessor::reset_sync() {
+    pll_phase = 0u;
+    pll_freq = 0;
+    symbol_phase = 0u;
+    symbol_phase_inc = kNominalSymbolPhaseInc;
+    prompt_sample = {0, 0};
+    prev_prompt = {0, 0};
+    mid_sample = {0, 0};
+    delay_sample = {0, 0};
+    sync_register = 0u;
+    bit_history_buffer.fill(0u);
+    history_write_idx = 0u;
+    bit_count = 0u;
+    pending_dsb.valid = false;
+    pending_dnb.valid = false;
+}
+
 void TetraProcessor::on_message(const Message* const msg) {
-    (void)msg;
+    if (msg->id == Message::ID::RequestSignal) {
+        reset_sync();
+    } else if (msg->id == Message::ID::RxFs4Config) {
+        const auto dir = static_cast<const RxFs4ConfigMessage*>(msg)->direction;
+        if (dir != fs4_dir_) {
+            fs4_dir_ = dir;
+            using Shift = dsp::decimate::FIRC8xR16x24FS4Decim8::Shift;
+            decim_0.configure(
+                taps_25k0_tetra_decim_0.taps,
+                dsp::decimate::c8_to_c32_sat_scalar,
+                (dir == RxFs4Direction::Up) ? Shift::Up : Shift::Down);
+        }
+    }
 }
 
 int main() {

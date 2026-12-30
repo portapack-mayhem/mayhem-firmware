@@ -4,7 +4,7 @@
  * Copyright (C) 2019 Elia Yehuda (z4ziggy)
  * Copyright (C) 2023 Mark Thompson
  * Copyright (C) 2024 u-foka
- * copyleft 2024 zxkmm
+ * Copyright (C) 2024 zxkmm
  *
  * This file is part of PortaPack.
  *
@@ -135,15 +135,18 @@ void BtnGridView::set_arrow_down_enabled(bool enabled) {
 };
 
 void BtnGridView::clear() {
-    // clear vector, not using swap since it's causing capture to glitch/fault
+    // The lists' own blocks go back to the heap too (54 tiles reserve 3 kB): the menu
+    // is cleared when something is opened on top of it, and that something needs the room.
+    // A tile's on_select may be running right now: on_key() calls a copy for that reason.
     menu_items.clear();
+    menu_items.shrink_to_fit();
 
     // TODO(u-foka): Clean up my mess, move this somewhere to clear memory when the view is not visible, but not to be confused with clearing the menu items...
     for (auto& item : menu_item_views)
         remove_child(item.get());
 
-    // clear vector, not using swap since it's causing capture to glitch/fault
     menu_item_views.clear();
+    menu_item_views.shrink_to_fit();
 }
 
 void BtnGridView::add_items(std::initializer_list<GridItem> new_items, bool inhibit_update) {
@@ -356,6 +359,10 @@ void BtnGridView::on_hide() {
     set_arrow_down_enabled(false);
 }
 
+void BtnGridView::on_before_detach() {
+    clear();
+}
+
 bool BtnGridView::on_key(const KeyEvent key) {
     switch (key) {
         case KeyEvent::Up:
@@ -372,8 +379,10 @@ bool BtnGridView::on_key(const KeyEvent key) {
 
         case KeyEvent::Select:
             if (!menu_items.empty() && highlighted_item < menu_items.size()) {
-                if (menu_items[highlighted_item].on_select) {
-                    menu_items[highlighted_item].on_select();
+                // A copy: what the tile opens hides this menu, and clear() then frees the list.
+                const auto on_select = menu_items[highlighted_item].on_select;
+                if (on_select) {
+                    on_select();
                 }
             }
             return true;

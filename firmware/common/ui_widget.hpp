@@ -138,8 +138,6 @@ class Widget {
    private:
     /* Widget rectangle relative to parent pos(). */
     Rect _parent_rect;
-    const Style* style_{nullptr};
-    Widget* parent_{nullptr};
 
     struct flags_t {
         bool dirty : 1;        // Widget content has changed.
@@ -147,6 +145,7 @@ class Widget {
         bool focusable : 1;    // Widget can receive focus.
         bool highlighted : 1;  // Show in a highlighted style.
         bool drawn : 1;        // Object was drawn during last paint.
+        uint8_t _unused : 3;
     };
 
     flags_t flags{
@@ -155,7 +154,11 @@ class Widget {
         .focusable = false,
         .highlighted = false,
         .drawn = false,
+        ._unused = 0,
     };
+
+    const Style* style_{nullptr};
+    Widget* parent_{nullptr};
 
     static const std::vector<Widget*> no_children;
 };
@@ -250,6 +253,7 @@ class Labels : public Widget {
     Labels(std::initializer_list<Label> labels);
 
     void set_labels(std::initializer_list<Label> labels);
+    void change_label(size_t index, std::string label);
 
     void paint(Painter& painter) override;
     void getAccessibilityText(std::string& result) override;
@@ -872,7 +876,7 @@ class NumberField : public Widget {
     NumberField(NumberField&&) = delete;
 
     int32_t value() const;
-    void set_value(int32_t new_value, bool trigger_change = true);
+    void set_value(int32_t new_value, bool trigger_change = true, bool snap_to_step = true);
     void set_range(const int32_t min, const int32_t max);
     void set_step(const int32_t new_step);
 

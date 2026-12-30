@@ -1,6 +1,7 @@
 /*
  * Copyright (C) 2014 Jared Boone, ShareBrained Technology, Inc.
  * Copyright (C) 2018 Furrtek
+ * Copyright (C) 2026 gullradriel, Nilorea Studio Inc.
  *
  * This file is part of PortaPack.
  *
@@ -32,6 +33,10 @@
 #include "app_settings.hpp"
 #include "radio_state.hpp"
 #include "tone_key.hpp"
+#include "spec_an_sweep.hpp"
+
+#include <array>
+#include <memory>
 
 namespace ui {
 
@@ -41,6 +46,9 @@ class AnalogAudioView;
 class PralineOptionsView : public View {
    public:
     PralineOptionsView(Rect parent_rect, const Style* style);
+
+    // Called after SR changed the sampling rate.
+    std::function<void()> on_sampling_rate_changed{};
 
    private:
     // Layout: SR (Sample Rate), DC (DC Block), QI (Q-Invert), QS (Quarter Shift), D (Decim)
@@ -169,7 +177,9 @@ class NBFMOptionsView : public View {
 
 class WFMOptionsView : public View {
    public:
-    WFMOptionsView(Rect parent_rect, const Style* style);
+    WFMOptionsView(AnalogAudioView* view, Rect parent_rect, const Style* style);
+    void update_stereo_status(bool enabled, bool locked, uint8_t blend_pct);
+    void update_rds_ps(const std::string& ps);
 
    private:
     Text label_config{
@@ -182,6 +192,19 @@ class WFMOptionsView : public View {
         {
             // Using common messages from freqman_ui.cpp
         }};
+    OptionsField options_stereo{
+        {UI_POS_X(8), UI_POS_Y(0)},
+        4,
+        {
+            {"MONO", 0},
+            {"ST  ", 1},
+        }};
+    Text text_stereo_status{
+        {UI_POS_X(13), UI_POS_Y(0), UI_POS_WIDTH(7), UI_POS_HEIGHT(1)},
+        ""};
+    Text text_rds_ps{
+        {UI_POS_X(21), UI_POS_Y(0), UI_POS_WIDTH(9), UI_POS_HEIGHT(1)},
+        ""};
 };
 
 class WFMAMAptOptionsView : public View {
@@ -224,8 +247,8 @@ class SPECOptionsView : public View {
         }};
 
     Text text_speed{
-        {UI_POS_X(9), UI_POS_Y(0), UI_POS_WIDTH(8), UI_POS_HEIGHT(1)},
-        "SP   /63"};
+        {UI_POS_X(9), UI_POS_Y(0), UI_POS_WIDTH(2), UI_POS_HEIGHT(1)},
+        "SP"};
     NumberField field_speed{
         {UI_POS_X(12), UI_POS_Y(0)},
         2,
@@ -233,6 +256,16 @@ class SPECOptionsView : public View {
         1,
         ' ',
     };
+    // CLS: classic spectrum. FST: the spectrum analyzer engine (windowed,
+    // power averaged FFT, no DC spike on H1), SP sets the speed as in CLS
+    // and the averaging.
+    OptionsField options_sweep{
+        {UI_POS_X(15), UI_POS_Y(0)},
+        3,
+        {
+            {"CLS", 0},
+            {"FST", 1},
+        }};
     Text text_rx_cal{
         {UI_POS_X(19), UI_POS_Y(0), UI_POS_WIDTH(11), UI_POS_HEIGHT(1)},  // 18 (x col.) x char_size,  12 (length) x 8 blanking space to delete previous chars.
         "Rx_IQ_CAL  "};
@@ -249,6 +282,8 @@ class AnalogAudioView : public View {
    public:
     AnalogAudioView(NavigationView& nav);
     AnalogAudioView(NavigationView& nav, ReceiverModel::settings_t override);
+    AnalogAudioView(const AnalogAudioView&) = delete;
+    AnalogAudioView& operator=(const AnalogAudioView&) = delete;
     ~AnalogAudioView();
 
     void set_parent_rect(Rect new_parent_rect) override;
@@ -262,8 +297,14 @@ class AnalogAudioView : public View {
     uint16_t get_spec_trigger();
     void set_spec_trigger(uint16_t trigger);
 
+    uint8_t get_spec_sweep();
+    void set_spec_sweep(uint8_t sweep);
+
     uint8_t get_spec_iq_phase_calibration_value();
     void set_spec_iq_phase_calibration_value(uint8_t cal_value);
+
+    bool get_wfm_stereo() const { return wfm_stereo != 0; }
+    void set_wfm_stereo(bool enabled);
 
     uint8_t get_zoom_factor(uint8_t mode);
     void set_zoom_factor(uint8_t mode, uint8_t zoom);
@@ -289,6 +330,20 @@ class AnalogAudioView : public View {
     uint8_t zoom_factor_amfm{0};
     uint8_t previous_AM_mode_option{0};
     uint8_t previous_zoom{0};
+    uint8_t wfm_stereo{1};
+    bool stereo_locked{false};
+    uint8_t stereo_blend_pct{0};
+    WFMOptionsView* wfm_options_view{nullptr};
+
+    // WFM RDS decoded state (cleared on frequency/mode change)
+    bool rds_active{false};
+    bool rds_ps_valid{false};
+    bool rds_rt_valid{false};
+    uint16_t rds_pi{0};
+    uint32_t rds_generation{0};
+    int8_t rds_last_ab{-1};
+    char rds_ps[9]{};
+    char rds_rt[65]{};
     static constexpr int32_t sliding_limit_zoom_x1 = 50000;
     static constexpr int32_t sliding_limit_zoom_x2 = 30000;
     static constexpr int32_t sliding_limit_zoom_x3 = 15000;
@@ -305,6 +360,8 @@ class AnalogAudioView : public View {
             {"zoom_factor_amfm"sv, &zoom_factor_amfm},                // we are saving and restoring AMFM ZOOM factor from Settings.
             {"previous_AM_mode_option"sv, &previous_AM_mode_option},  // we are saving and restoring AMFM ZOOM factor from Settings.
             {"previous_zoom"sv, &previous_zoom},                      // we are saving and restoring AMFM ZOOM factor from Settings.
+            {"spec_sweep"sv, &spec_sweep},                            // SPEC: 0 classic spectrum, 1 spectrum analyzer engine
+            {"wfm_stereo"sv, &wfm_stereo},                            // WFM: 0 mono, 1 stereo
         }};
 
     const Rect options_view_rect{UI_POS_X(0), UI_POS_Y(1), UI_POS_MAXWIDTH, UI_POS_HEIGHT(1)};
@@ -313,6 +370,28 @@ class AnalogAudioView : public View {
     size_t spec_bw_index = 0;
     uint32_t spec_bw = 20000000;
     uint16_t spec_trigger = 63;
+    uint8_t spec_sweep = 0;
+
+    // SPEC with the spectrum analyzer engine (see spec_an_shared.hpp), only
+    // allocated while in use. Lines go to the waterfall at the classic rate
+    // for the BW and SP, each the average of its own whole sweeps, in the
+    // classic 256 bin layout.
+    static constexpr uint16_t spec_points = 256;
+    static constexpr uint32_t spec_lines = 4;  // per frame at most, as the classic FIFO
+    struct SpecSweep {
+        spec_an::Sweep sweep{};
+        std::array<uint8_t, spec_points> power{};                         // the sweep in progress, by point
+        std::array<int16_t, spec_points> bin_point{};                     // display bin to nearest swept point, -1 if not swept
+        std::array<std::array<uint16_t, spec_points>, spec_lines> sum{};  // whole sweeps, by display bin
+        std::array<uint16_t, spec_lines> sweeps{};                        // in each sum
+        uint8_t next_acc{0};                                              // sum the next sweep goes into
+        int16_t level_offset{0};                                          // to the classic noise level at this SP
+        uint32_t line_samples{0};                                         // the classic takes (SP + 1) DMA buffers per line
+        uint32_t samples{0};                                              // received since the last line
+        systime_t frame_at{0};
+        ChannelSpectrum line{};
+    };
+    std::unique_ptr<SpecSweep> spec_an_sweep{};
 
     RSSI rssi{
         {UI_POS_X(21), 0, UI_POS_WIDTH_REMAINING(21) - UI_POS_WIDTH(2), 4}};
@@ -362,7 +441,15 @@ class AnalogAudioView : public View {
         4096,
         4};
 
+    Text text_rds_bar{
+        {UI_POS_X(0), header_height, UI_POS_MAXWIDTH, UI_POS_HEIGHT(1)},
+        ""};
+
     spectrum::WaterfallView waterfall{true};
+
+    void reset_rds_state();
+    void update_rds_ui();
+    void update_waterfall_layout();
 
     void on_baseband_bandwidth_changed(uint32_t bandwidth_hz);
     void on_modulation_changed(ReceiverModel::Mode modulation);
@@ -377,7 +464,15 @@ class AnalogAudioView : public View {
 
     void update_modulation(ReceiverModel::Mode modulation);
 
+    bool spec_sweep_wanted() const;
+    void start_spec_sweep();
+    void stop_spec_sweep();
+    void on_spec_slice(const SpecAnSliceMessage& message);
+    void on_waterfall_frame();
+
     void handle_coded_squelch(uint32_t value);
+    void handle_stereo_status(bool locked, uint8_t blend_pct);
+    void handle_rds_group(const RDSGroupMessage& message);
 
     void on_freqchg(int64_t freq);
     bool on_frequency_changed(rf::Frequency frequency);
@@ -390,6 +485,33 @@ class AnalogAudioView : public View {
         [this](const Message* p) {
             const auto message = *reinterpret_cast<const CodedSquelchMessage*>(p);
             this->handle_coded_squelch(message.value);
+        }};
+
+    MessageHandlerRegistration message_handler_stereo_status{
+        Message::ID::WFMStereoStatus,
+        [this](const Message* p) {
+            const auto message = *reinterpret_cast<const WFMStereoStatusMessage*>(p);
+            this->handle_stereo_status(message.locked, message.blend_pct);
+        }};
+
+    MessageHandlerRegistration message_handler_rds{
+        Message::ID::RdsData,
+        [this](const Message* p) {
+            const auto message = *reinterpret_cast<const RDSGroupMessage*>(p);
+            this->handle_rds_group(message);
+        }};
+
+    MessageHandlerRegistration message_handler_spec_captured{
+        Message::ID::SpecAnCaptured,
+        [this](const Message* const p) {
+            if (this->spec_an_sweep)
+                this->spec_an_sweep->sweep.on_captured(*reinterpret_cast<const SpecAnCapturedMessage*>(p));
+        }};
+
+    MessageHandlerRegistration message_handler_spec_slice{
+        Message::ID::SpecAnSlice,
+        [this](const Message* const p) {
+            this->on_spec_slice(*reinterpret_cast<const SpecAnSliceMessage*>(p));
         }};
 
     MessageHandlerRegistration message_handler_freqchg{

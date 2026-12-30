@@ -31,6 +31,7 @@
 #include "jammer.hpp"
 #include "lfsr_random.hpp"
 #include "radio_state.hpp"
+#include "app_settings.hpp"
 
 using namespace jammer;
 
@@ -122,6 +123,39 @@ class JammerView : public View {
     uint16_t seconds{0};
     int16_t mscounter{0};
     lfsr_word_t lfsr_v{1};
+
+    // Persisted settings (#2881). Defaults mirror the app's original defaults,
+    // so a first run (no settings file) behaves exactly as before. These must
+    // be declared before settings_ so they are constructed before it loads
+    // into them, and are written back from the widgets in the destructor.
+    int32_t setting_type_{3};
+    int32_t setting_speed_{3};
+    int32_t setting_hop_{0};
+    int32_t setting_timetx_{30};
+    int32_t setting_timepause_{0};
+    int32_t setting_jitter_{0};
+    bool setting_range_en_[3]{true, false, false};
+    int64_t setting_range_center_[3]{315'000'000, 0, 0};
+    uint32_t setting_range_width_[3]{1'000'000, 0, 0};
+
+    app_settings::SettingsManager settings_{
+        "tx_jammer",
+        app_settings::Mode::TX,
+        {{"type", &setting_type_},
+         {"speed", &setting_speed_},
+         {"hop", &setting_hop_},
+         {"timetx", &setting_timetx_},
+         {"timepause", &setting_timepause_},
+         {"jitter", &setting_jitter_},
+         {"r1_en", &setting_range_en_[0]},
+         {"r2_en", &setting_range_en_[1]},
+         {"r3_en", &setting_range_en_[2]},
+         {"r1_center", &setting_range_center_[0]},
+         {"r2_center", &setting_range_center_[1]},
+         {"r3_center", &setting_range_center_[2]},
+         {"r1_width", &setting_range_width_[0]},
+         {"r2_width", &setting_range_width_[1]},
+         {"r3_width", &setting_range_width_[2]}}};
 
     const Style& style_val = *Theme::getInstance()->fg_green;
     const Style& style_cancel = *Theme::getInstance()->fg_red;

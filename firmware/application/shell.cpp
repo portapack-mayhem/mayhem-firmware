@@ -31,6 +31,7 @@
 #include "shell.hpp"
 #include "chprintf.h"
 #include "portapack.hpp"
+#include "usb_serial_host_to_device.hpp"
 
 extern "C" {
 #include "platform_detect.h"
@@ -163,6 +164,9 @@ static void cmd_info(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 #endif
     chprintf(chp, "Device:           %s\r\n", device_str);
+
+    // Hosts use this to tell whether USB writes over 64 bytes are safe.
+    chprintf(chp, "USB RX Packet:    %d\r\n", USB_BULK_OUT_TRANSFER_SIZE);
 
     // Flash info: build-time allowed MB, runtime-detected limit, current firmware size
     // Use explicit uint32_t cast: FLASH_SIZE_LIMIT_MB may be a float (e.g. 3.5 for HPro)

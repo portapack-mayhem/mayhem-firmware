@@ -26,22 +26,24 @@
 
 namespace ui::external_app::lge {
 
-uint32_t RFM69::gen_frame(std::vector<uint8_t>& payload) {
+uint32_t RFM69::gen_frame(ByteBuf& payload) {
     CRC<16> crc{0x1021, 0x1D0F, 0xFFFF};
-    std::vector<uint8_t> frame{};
+    ByteBuf frame{};
     uint8_t byte_out = 0;
 
     // Preamble
     // Really is 0xAA but the RFM69 skips the very last bit (bug ?)
     // so the whole preamble is shifted right to simulate that
-    frame.insert(frame.begin(), num_preamble_, 0x55);
+    for (uint8_t i = 0; i < num_preamble_; ++i) {
+        frame.push_back(0x55);
+    }
 
     // Sync word
     frame.push_back(sync_word_ >> 8);
     frame.push_back(sync_word_ & 0xFF);
 
     // Payload length
-    payload.insert(payload.begin(), payload.size());
+    payload.prepend_byte(static_cast<uint8_t>(payload.size()));
 
     crc.process_bytes(payload.data(), payload.size());
 
@@ -68,7 +70,7 @@ uint32_t RFM69::gen_frame(std::vector<uint8_t>& payload) {
             }
         }
     } else {
-        frame.insert(frame.end(), payload.begin(), payload.end());
+        frame.append(payload.data(), payload.size());
     }
 
     memcpy(shared_memory.bb_data.data, frame.data(), frame.size());

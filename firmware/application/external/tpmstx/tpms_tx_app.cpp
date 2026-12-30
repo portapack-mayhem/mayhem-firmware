@@ -31,6 +31,8 @@
 #include "encoders.hpp"
 #include "crc.hpp"
 
+#include <cstdlib>
+
 using namespace portapack;
 using namespace tpms;
 
@@ -722,7 +724,7 @@ TPMSTXView::TPMSTXView(NavigationView& nav)
                     std::string signal_type_str = parse_line("SignalType");
 
                     if (!type_str.empty()) {
-                        int type = std::stoi(type_str);
+                        int type = static_cast<int>(std::strtol(type_str.c_str(), nullptr, 10));
                         if (type < static_cast<int>(tpms::Reading::Type::FLM_64) ||
                             type > static_cast<int>(tpms::Reading::Type::GMC_96)) {
                             // A receive-only protocol (e.g. Hyundai-VDO) the transmitter
@@ -737,23 +739,23 @@ TPMSTXView::TPMSTXView(NavigationView& nav)
                     }
 
                     if (!id_str.empty()) {
-                        transponder_id_ = std::stoul(id_str, nullptr, 16);
+                        transponder_id_ = std::strtoul(id_str.c_str(), nullptr, 16);
                         field_transponder_id_24.set_value(transponder_id_ & 0x00FFFFFF);
                         field_transponder_id_32.set_value(transponder_id_);
                     }
 
                     if (!pressure_str.empty()) {
-                        pressure_kpa_ = std::stoi(pressure_str);
+                        pressure_kpa_ = static_cast<int>(std::strtol(pressure_str.c_str(), nullptr, 10));
                         on_pressure_unit_change();
                     }
 
                     if (!temp_str.empty()) {
-                        temperature_c_ = std::stoi(temp_str);
+                        temperature_c_ = static_cast<int>(std::strtol(temp_str.c_str(), nullptr, 10));
                         field_temperature.set_value(temperature_c_);
                     }
 
                     if (!flags_str.empty()) {
-                        uint8_t loaded_flags = std::stoul(flags_str, nullptr, 16);
+                        uint8_t loaded_flags = static_cast<uint8_t>(std::strtoul(flags_str.c_str(), nullptr, 16));
                         // Handle old format files: extract bits 6-4 if value > 7
                         flags_ = (loaded_flags > 7) ? ((loaded_flags >> 4) & 0x07) : (loaded_flags & 0x07);
                         field_flags.set_value(flags_);
@@ -761,7 +763,7 @@ TPMSTXView::TPMSTXView(NavigationView& nav)
 
                     // Load signal type if available, otherwise auto-select based on packet type
                     if (!signal_type_str.empty()) {
-                        int signal_type = std::stoi(signal_type_str);
+                        int signal_type = static_cast<int>(std::strtol(signal_type_str.c_str(), nullptr, 10));
                         if (signal_type >= 1 && signal_type <= 3) {
                             signal_type_ = static_cast<tpms::SignalType>(signal_type);
                         } else {

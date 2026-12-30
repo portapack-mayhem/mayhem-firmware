@@ -232,6 +232,10 @@ size_t MenuView::item_count() const {
 }
 
 void MenuView::add_item(MenuItem&& new_item) {
+    // Grow in steps, not by doubling: a list filled one item at a time (App Manager:
+    // 140 apps) asked for 256 entries, 12 kB in one block beside the 6 kB it already
+    // had, and the M0 does not have that.
+    if (menu_items.size() == menu_items.capacity()) menu_items.reserve(menu_items.size() + 16);
     menu_items.push_back(std::move(new_item));
 
     update_items();

@@ -26,6 +26,7 @@
 #include "portapack_shared_memory.hpp"
 
 #include "event_m4.hpp"
+#include "audio_dma.hpp"
 
 inline float BTLERxProcessor::get_phase_diff(const complex16_t& sample0, const complex16_t& sample1) {
     // Calculate the phase difference between two samples.
@@ -146,6 +147,7 @@ inline void BTLERxProcessor::resetBitPacketIndex() {
 
 inline void BTLERxProcessor::resetToDefaultState() {
     parseState = Parse_State_Begin;
+    access_address = 0;
     resetOffsetTracking();
     resetBitPacketIndex();
     crc_init_internal = crc_init_reorder(crc_initalVale);
@@ -161,8 +163,8 @@ inline void BTLERxProcessor::demodulateFSKBits(int num_demod_byte) {
             float phaseSum = 0.0f;
             for (int k = 0; k < SAMPLE_PER_SYMBOL; ++k) {
                 float phase = get_phase_diff(
-                    dst_buffer.p[samples_eaten + k],
-                    dst_buffer.p[samples_eaten + k + 1]);
+                    dst_buffer.p[samples_eaten + k - 1],
+                    dst_buffer.p[samples_eaten + k]);
                 phaseSum += phase;
             }
 
@@ -190,7 +192,6 @@ inline void BTLERxProcessor::demodulateFSKBits(int num_demod_byte) {
 
 inline void BTLERxProcessor::handleBeginState() {
     uint32_t validAccessAddress = DEFAULT_ACCESS_ADDR;
-    static uint32_t accesssAddress = 0;
 
     int hit_idx = (-1);
 
@@ -198,7 +199,7 @@ inline void BTLERxProcessor::handleBeginState() {
         float phaseDiff = 0;
 
         for (int j = 0; j < SAMPLE_PER_SYMBOL; j++) {
-            phaseDiff += get_phase_diff(dst_buffer.p[i + j], dst_buffer.p[i + j + 1]);
+            phaseDiff += get_phase_diff(dst_buffer.p[i + j - 1], dst_buffer.p[i + j]);
         }
 
         // disabled, due to not used anywhere
@@ -208,9 +209,9 @@ inline void BTLERxProcessor::handleBeginState() {
 
         bool bitDecision = (phaseDiff > 0);
 
-        accesssAddress = (accesssAddress >> 1 | (bitDecision << 31));
+        access_address = (access_address >> 1) | (static_cast<uint32_t>(bitDecision) << 31);
 
-        int errors = __builtin_popcount(accesssAddress ^ validAccessAddress) & 0xFFFFFFFF;
+        int errors = __builtin_popcount(access_address ^ validAccessAddress) & 0xFFFFFFFF;
 
         if (!errors) {
             hit_idx = i + SAMPLE_PER_SYMBOL;
@@ -228,24 +229,23 @@ inline void BTLERxProcessor::handleBeginState() {
 
     if (hit_idx == -1) {
         // Process more samples.
-        samples_eaten = (int)dst_buffer.count + 1;
+        samples_eaten = (int)dst_buffer.count;
         return;
     }
 
-    samples_eaten += hit_idx;
+    samples_eaten = hit_idx;
 
     parseState = Parse_State_PDU_Header;
 }
 
 inline void BTLERxProcessor::handlePDUHeaderState() {
-    if (samples_eaten > (int)dst_buffer.count) {
+    if (samples_eaten >= (int)dst_buffer.count) {
         return;
     }
 
     demodulateFSKBits(NUM_PDU_HEADER_BYTE);
 
     if (packet_index < NUM_PDU_HEADER_BYTE || bit_index != 0) {
-        resetToDefaultState();
         return;
     }
 
@@ -268,14 +268,13 @@ inline void BTLERxProcessor::handlePDUHeaderState() {
 inline void BTLERxProcessor::handlePDUPayloadState() {
     const int num_demod_byte = (payload_len + 3);
 
-    if (samples_eaten > (int)dst_buffer.count) {
+    if (samples_eaten >= (int)dst_buffer.count) {
         return;
     }
 
     demodulateFSKBits(num_demod_byte + NUM_PDU_HEADER_BYTE);
 
     if (packet_index < (num_demod_byte + NUM_PDU_HEADER_BYTE) || bit_index != 0) {
-        resetToDefaultState();
         return;
     }
 
@@ -370,21 +369,32 @@ void BTLERxProcessor::execute(const buffer_c8_t& buffer) {
             handlePDUPayloadState();
         }
     }
+
+    dst[0] = dst[dst_buffer.count];
 }
 
 void BTLERxProcessor::on_message(const Message* const message) {
     if (message->id == Message::ID::BTLERxConfigure)
         configure(*reinterpret_cast<const BTLERxConfigureMessage*>(message));
+    else if (message->id == Message::ID::AudioBeep)
+        on_beep_message(*reinterpret_cast<const AudioBeepMessage*>(message));
+}
+
+void BTLERxProcessor::on_beep_message(const AudioBeepMessage& message) {
+    audio::dma::beep_start(message.freq, message.sample_rate, message.duration_ms);
 }
 
 void BTLERxProcessor::configure(const BTLERxConfigureMessage& message) {
     channel_number = message.channel_number;
     decim_0.configure(taps_BTLE_Dual_PHY.taps);
+    dst[0] = {0, 0};
+    resetToDefaultState();
 
     configured = true;
 }
 
 int main() {
+    audio::dma::init_audio_out();
     EventDispatcher event_dispatcher{std::make_unique<BTLERxProcessor>()};
     event_dispatcher.run();
     return 0;

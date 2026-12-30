@@ -86,7 +86,7 @@ set(LDSCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/external.ld)
 # C sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
 FILE(GLOB_RECURSE Sources_C ${CMAKE_CURRENT_LIST_DIR}/*.c)
-FILE(GLOB_RECURSE Sources_C_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common/*.c)
+FILE(GLOB_RECURSE Sources_C_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common/ui/*.c)
 set(CSRC
 	${Sources_C} ${Sources_C_COMMON}
 )
@@ -94,7 +94,7 @@ set(CSRC
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
 FILE(GLOB_RECURSE Sources_CPP ${CMAKE_CURRENT_LIST_DIR}/*.cpp)
-FILE(GLOB_RECURSE Sources_CPP_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common/*.cpp)
+FILE(GLOB_RECURSE Sources_CPP_COMMON ${CMAKE_CURRENT_LIST_DIR}/../common/ui/*.cpp)
 set(CPPSRC
 	${Sources_CPP} ${Sources_CPP_COMMON}
 )
@@ -224,11 +224,13 @@ target_link_libraries(${PROJECT_NAME}.elf -Wl,-Map=${PROJECT_NAME}.map)
 # redirect std lib memory allocations
 target_link_libraries(${PROJECT_NAME}.elf "-Wl,-wrap,_malloc_r")
 target_link_libraries(${PROJECT_NAME}.elf "-Wl,-wrap,_free_r")
-target_link_libraries(${PROJECT_NAME}.elf "-Wl,--print-memory-usage")
+if(VERBOSE_BUILD)
+	target_link_libraries(${PROJECT_NAME}.elf "-Wl,--print-memory-usage")
+endif()
 
 add_custom_command(
 	OUTPUT ${PROJECT_NAME}.ppmp
-	COMMAND ${CMAKE_OBJCOPY} -v -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.ppmp
+	COMMAND ${CMAKE_OBJCOPY} ${OBJCOPY_VERBOSE_FLAG} -O binary ${PROJECT_NAME}.elf ${PROJECT_NAME}.ppmp
 	DEPENDS ${PROJECT_NAME}.elf
 )
 

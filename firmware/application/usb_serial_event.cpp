@@ -22,6 +22,8 @@
 #include "usb_serial_event.hpp"
 
 #include "portapack.hpp"
+#include "usb_serial_device_to_host.h"
+#include "usb_serial_host_to_device.hpp"
 
 extern "C" {
 void on_channel_opened() {
@@ -30,5 +32,10 @@ void on_channel_opened() {
 
 void on_channel_closed() {
     portapack::usb_serial.on_channel_closed();
+}
+
+void on_configuration_changed() {
+    reset_transfer_queues();
+    usb_serial_tx_reset();
 }
 }

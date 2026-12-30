@@ -176,7 +176,12 @@ void SigGenProcessor::on_message(const Message* const msg) {
             } else
                 auto_off = false;
 
-            fm_delta = message.bw * (0xFFFFFFULL / 1536000);
+            // Peak frequency deviation (±Hz) at full-scale modulation.
+            // 2^25 = 2^32 / 128 for a signed 8-bit modulation sample.
+            // Positive peak: +127 * fm_delta * Fs / 2^32.
+            // Negative peak: -128 * fm_delta * Fs / 2^32.
+            fm_delta = message.bw *
+                       (static_cast<float>(0x2000000ULL) / 1536000);
             tone_shape = message.shape & 0xF;
             modulation = (message.shape & 0xF0) >> 4;
 

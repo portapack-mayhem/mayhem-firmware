@@ -311,12 +311,21 @@ include_directories(. ${INCDIR})
 set(BASEBAND_IMAGES)
 set(BASEBAND_EXTERNAL_IMAGES)
 
+# PNFM (nfm_audio) is stored uncompressed and acts as the shared LZ4 dictionary
+# for all other internal M4 baseband images (must match core_control.cpp::m4_init).
+set(LZ4_DICTIONARY_TAG PNFM)
+
+# An optional third argument supplies a replacement list of shared objects.
 macro(DeclareTargets chunk_tag name)
 	project("baseband_${name}")
 
 	include(${RULESPATH}/rules.cmake)
 	set_source_files_properties(${MODE_CPPSRC} PROPERTIES COMPILE_FLAGS "${MODE_FLAGS}")
-	add_executable(${PROJECT_NAME}.elf $<TARGET_OBJECTS:baseband_shared> ${MODE_CPPSRC} ${HALSRC} ${PLATFORMSRC})
+	set(shared_objects $<TARGET_OBJECTS:baseband_shared>)
+	if(NOT "${ARGN}" STREQUAL "")
+		set(shared_objects "${ARGN}")
+	endif()
+	add_executable(${PROJECT_NAME}.elf ${shared_objects} ${MODE_CPPSRC} ${HALSRC} ${PLATFORMSRC})
 	set_target_properties(${PROJECT_NAME}.elf PROPERTIES LINK_DEPENDS ${LDSCRIPT})
 	add_definitions(${DEFS})
 	target_compile_definitions(${PROJECT_NAME}.elf PUBLIC "-DBASEBAND_${name}")
@@ -325,18 +334,30 @@ macro(DeclareTargets chunk_tag name)
 	target_link_libraries(${PROJECT_NAME}.elf ${LIBS})
 
 	target_link_libraries(${PROJECT_NAME}.elf -Wl,-Map=${PROJECT_NAME}.map)
-	target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+	if(VERBOSE_BUILD)
+		target_link_libraries(${PROJECT_NAME}.elf -Wl,--print-memory-usage)
+	endif()
 
 	if(add_to_firmware)
 
-		add_custom_command(
-			OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
-			COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
-			COMMAND ${LZ4} -f -9 ${chunk_tag}.bin ${PROJECT_NAME}.lz4
-			COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
-			DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
-			VERBATIM
-		)
+		if("${chunk_tag}" STREQUAL "${LZ4_DICTIONARY_TAG}")
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${MAKE_IMAGE_CHUNK} --raw ${chunk_tag}.bin ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		else()
+			add_custom_command(
+				OUTPUT ${chunk_tag}.bin ${PROJECT_NAME}.img
+				COMMAND ${CMAKE_OBJCOPY} -O binary ${PROJECT_NAME}.elf ${chunk_tag}.bin
+				COMMAND ${LZ4} ${LZ4_FLAGS} -D ${LZ4_DICTIONARY_TAG}.bin ${chunk_tag}.bin ${PROJECT_NAME}.lz4
+				COMMAND ${MAKE_IMAGE_CHUNK} ${PROJECT_NAME}.lz4 ${chunk_tag} ${PROJECT_NAME}.img
+				DEPENDS ${PROJECT_NAME}.elf ${LZ4_DICTIONARY_TAG}.bin ${MAKE_IMAGE_CHUNK}
+				VERBATIM
+			)
+		endif()
 
 		set(BASEBAND_IMAGES ${BASEBAND_IMAGES} ${PROJECT_NAME}.img)
 
@@ -407,13 +428,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PSON sonde)
 
-### FSK RX
-
-set(MODE_CPPSRC
-	proc_fsk_rx.cpp
-)
-DeclareTargets(PFSR fskrx)
-
 ### FSK TX
 
 set(MODE_CPPSRC
@@ -470,6 +484,7 @@ DeclareTargets(PREP replay)
 
 set(MODE_CPPSRC
 	proc_wideband_spectrum.cpp
+	spec_an_engine.cpp
 )
 DeclareTargets(PSPE wideband_spectrum)
 
@@ -549,6 +564,48 @@ set(MODE_CPPSRC
 )
 DeclareTargets(POSK bintstream)
 
+### SSTV RX
+
+set(MODE_CPPSRC
+	proc_sstvrx.cpp
+)
+DeclareTargets(PSRX sstvrx)
+
+### RDSRX
+
+set(MODE_CPPSRC
+    proc_rds_rx.cpp
+)
+DeclareTargets(PRRD rds_rx)
+
+### Sub-GHz chat Rx
+
+set(MODE_CPPSRC
+	proc_subghz_chat.cpp
+	cc1101_decoder.cpp
+)
+DeclareTargets(PCHT subghz_chat)
+
+### FLEX RX
+
+set(MODE_CPPSRC
+	proc_flex.cpp
+)
+DeclareTargets(PFLX flex)
+
+### Wi-Fi 802.11b RX
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
+set(MODE_CPPSRC
+	proc_wifi_rx.cpp
+	wifi_dsp.cpp
+)
+DeclareTargets(PWIF wifi_rx)
+set(MODE_FLAGS "-O3")
+
 
 
 ###### AFTER THIS LINE ALL LISTED BASEBANDS WILL BE EXTERNAL ON TIER 0, 1, but will be internal on T2
@@ -572,6 +629,147 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PPVW protoview)
 
+### Tetra Rx
+
+set(MODE_CPPSRC
+	proc_tetra.cpp
+)
+DeclareTargets(PTET tetra_rx)
+
+### Spectrum painter
+
+set(MODE_CPPSRC
+	proc_spectrum_painter.cpp
+)
+DeclareTargets(PSPT spectrum_painter)
+
+### Signal generator
+
+set(MODE_CPPSRC
+	proc_siggen.cpp
+)
+DeclareTargets(PSIG siggen)
+
+### WeFax Rx
+
+set(MODE_CPPSRC
+	proc_wefaxrx.cpp
+)
+DeclareTargets(PWFX wefaxrx)
+
+### Spectrum Analyzer
+
+set(MODE_CPPSRC
+	proc_spec_an.cpp
+	spec_an_engine.cpp
+)
+DeclareTargets(PSAN spec_an)
+
+### FT8 RX
+
+set(MODE_CPPSRC
+	proc_ft8_rx.cpp
+	ft8_lib/constants.c
+	ft8_lib/crc.c
+	ft8_lib/decode.c
+	ft8_portapack.c
+	ft8_lib/ldpc.c
+	ft8_lib/message.c
+	ft8_lib/text.c
+)
+# The decoder plus its tables sit close to the 32k external app ceiling, so this image is
+# built for size rather than speed. message.c sets LOG_LEVEL, which makes ft8_lib's
+# debug.h reach for fprintf; defining LOG_PRINTF empty keeps stdio out of the image and
+# leaves the vendored header byte-identical to upstream.
+set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
+DeclareTargets(PFT8 ft8_rx)
+set(MODE_FLAGS "-O3")
+
+### Horus RX
+
+set(MODE_CPPSRC
+	proc_horus_rx.cpp
+	horus/horus_demod.cpp
+	horus/horus_frame.cpp
+)
+DeclareTargets(PHRS horus_rx)
+
+### VDL2 Rx
+
+set(MODE_CPPSRC
+	proc_vdl2.cpp
+	vdl2_decoder.cpp
+)
+DeclareTargets(PVDL vdl2_rx)
+
+### TEMPEST Monitor RX
+
+set(MODE_FLAGS "-O3 -falign-functions=2 -fmerge-all-constants")
+
+set(MODE_CPPSRC
+	proc_tempest_rx.cpp
+)
+DeclareTargets(PTMP tempest_rx)
+set(MODE_FLAGS "-O3")
+
+### GSM RX / LTE RX / Iridium IRA RX / 5G NR RX / 3G UMTS RX / Analog FPV video RX / ANT+ RX / ANT+ TX
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
+set(MODE_CPPSRC
+	proc_gsm_rx.cpp
+	gsm_l1_l2_l3.cpp
+)
+DeclareTargets(PGSM gsm_rx)
+
+set(MODE_CPPSRC
+	proc_lte_rx.cpp
+	lte_dsp.cpp
+)
+DeclareTargets(PLTE lte_rx)
+
+set(MODE_CPPSRC
+	proc_iridium_rx.cpp
+	iridium_dsp.cpp
+)
+DeclareTargets(PIRA iridium_rx)
+
+set(MODE_CPPSRC
+	proc_nr_rx.cpp
+	nr_dsp.cpp
+)
+DeclareTargets(PNR5 nr_rx)
+
+set(MODE_CPPSRC
+	proc_umts_rx.cpp
+	umts_dsp.cpp
+)
+DeclareTargets(PUMT umts_rx)
+
+### Analog FPV video RX
+#
+# External app image (fpv_rx). The decoder is fpv_video.hpp, which also builds on a PC.
+
+set(MODE_CPPSRC
+	proc_fpv_rx.cpp
+)
+DeclareTargets(PFPV fpv_rx)
+
+set(MODE_CPPSRC
+	proc_antplus_rx.cpp
+	antplus_dsp.cpp
+)
+DeclareTargets(PANT antplus_rx)
+
+set(MODE_CPPSRC
+	proc_antplus_tx.cpp
+)
+DeclareTargets(PANX antplus_tx)
+
+set(MODE_FLAGS "-O3")
+
 
 
 
@@ -580,6 +778,13 @@ if(FLASH_TIER GREATER_EQUAL 2)
 	set(add_to_firmware FALSE)
 endif()
 
+
+### FSK RX
+
+set(MODE_CPPSRC
+	proc_fsk_rx.cpp
+)
+DeclareTargets(PFSR fskrx)
 
 ### VOR TX
 
@@ -594,13 +799,6 @@ set(MODE_CPPSRC
 	proc_vor_rx.cpp
 )
 DeclareTargets(PVRX vor_rx)
-
-### FLEX RX
-
-set(MODE_CPPSRC
-	proc_flex.cpp
-)
-DeclareTargets(PFLX flex)
 
 ### ACARS RX
 
@@ -630,6 +828,13 @@ set(MODE_CPPSRC
 	proc_epirb_tx.cpp
 )
 DeclareTargets(PEPT epirb_tx)
+
+### Satellite TX
+
+set(MODE_CPPSRC
+	proc_satellite_tx.cpp
+)
+DeclareTargets(PSAT satellite_tx)
 
 
 ### P25 TX
@@ -662,13 +867,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PGPS gps_sim)
 
-### Spectrum painter
-
-set(MODE_CPPSRC
-	proc_spectrum_painter.cpp
-)
-DeclareTargets(PSPT spectrum_painter)
-
 ### Test
 
 set(MODE_CPPSRC
@@ -693,38 +891,12 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PSTX sstvtx)
 
-### SSTV RX
-
-set(MODE_CPPSRC
-	proc_sstvrx.cpp
-)
-DeclareTargets(PSRX sstvrx)
-
 ### TPMS
 
 set(MODE_CPPSRC
 	proc_tpms.cpp
 )
 DeclareTargets(PTPM tpms)
-
-
-
-
-### Signal generator
-
-set(MODE_CPPSRC
-	proc_siggen.cpp
-)
-DeclareTargets(PSIG siggen)
-
-
-### WeFax Rx
-
-set(MODE_CPPSRC
-	proc_wefaxrx.cpp
-)
-DeclareTargets(PWFX wefaxrx)
-
 
 ### NoaaApt Rx
 
@@ -809,15 +981,6 @@ set(MODE_CPPSRC
 )
 DeclareTargets(HUNT signal_hunter)
 
-### RDSRX
-
-set(MODE_CPPSRC
-    proc_rds_rx.cpp
-)
-DeclareTargets(PRRD rds_rx)
-
-
-
 ### Time Sink
 
 set(MODE_CPPSRC
@@ -825,39 +988,61 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PTSK time_sink)
 
-### Spectrum Analyzer
+### WSPR RX
 
 set(MODE_CPPSRC
-	proc_spec_an.cpp
+	proc_wspr_rx.cpp
+	wspr_portapack.cpp
+	wspr_lib/wspr_unpack.cpp
+	wspr_lib/wspr_decode.cpp
 )
-DeclareTargets(PSAN spec_an)
+set(MODE_FLAGS "-Os")
 
+# This image runs the decimator with -O3 instead of the -Os object in
+# baseband_shared, the mode itself is built for size. The file is added after
+# DeclareTargets() so it does not receive MODE_FLAGS; the option is bound to
+# this target because the source property is also seen by baseband_shared.
+DeclareTargets(PWSR wspr_rx
+	"$<FILTER:$<TARGET_OBJECTS:baseband_shared>,EXCLUDE,/dsp_decimate[.]cpp[.](o|obj)$>")
+set(MODE_FLAGS "-O3")
 
-### Tetra Rx
+target_sources(baseband_wspr_rx.elf PRIVATE dsp_decimate.cpp)
+set_property(SOURCE dsp_decimate.cpp APPEND PROPERTY COMPILE_OPTIONS
+	"$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,baseband_wspr_rx.elf>:-O3>")
+target_compile_definitions(baseband_wspr_rx.elf PRIVATE WSPR_RX_EARLY_REPORTS)
+
+# Reserve RAM for the 16 KiB capture DMA buffer and the other startup
+# allocations. FEC runs on its own stack. Only WSPR uses this process stack size.
+target_link_options(baseband_wspr_rx.elf PRIVATE "LINKER:--defsym,__process_stack_size__=0x400")
+
+### DAB Rx
+#
+# External app image (dab_rx). Keep in step with application/external/external.cmake.
+# The subchannel cap (dab::kMaxCodedBitsPerCif, dab_common.hpp) sizes DabProcessor's
+# largest members.
+
+# -Os -falign-functions=2: fits the code bank while preserving hot-loop inlining on PRALINE;
+# on HackRF One, -fno-inline-small-functions shrinks cold code while hot leaves use always_inline.
+if(BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2")
+else()
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
 
 set(MODE_CPPSRC
-	proc_tetra.cpp
+	proc_dab.cpp
+	dab_audio_out.cpp
+	${COMMON}/dab/dab_common.cpp
+	${COMMON}/dab/dab_ofdm.cpp
+	${COMMON}/dab/dab_fec.cpp
+	${COMMON}/dab/dab_plus.cpp
+	${COMMON}/dab/dab_aac.cpp
 )
-DeclareTargets(PTET tetra_rx)
+if(BOARD STREQUAL "PRALINE")
+	list(APPEND MODE_CPPSRC ${COMMON}/dab/dab_sbr.cpp)
+endif()
+DeclareTargets(PDAB dab_rx)
 
-### FT8 RX
-
-set(MODE_CPPSRC
-	proc_ft8_rx.cpp
-	ft8_lib/constants.c
-	ft8_lib/crc.c
-	ft8_lib/decode.c
-	ft8_portapack.c
-	ft8_lib/ldpc.c
-	ft8_lib/message.c
-	ft8_lib/text.c
-)
-# The decoder plus its tables sit close to the 32k external app ceiling, so this image is
-# built for size rather than speed. message.c sets LOG_LEVEL, which makes ft8_lib's
-# debug.h reach for fprintf; defining LOG_PRINTF empty keeps stdio out of the image and
-# leaves the vendored header byte-identical to upstream.
-set(MODE_FLAGS "-Os -DLOG_PRINTF\\(...\\)=")
-DeclareTargets(PFT8 ft8_rx)
 set(MODE_FLAGS "-O3")
 
 ### SD over USB
@@ -877,6 +1062,42 @@ set(MODE_CPPSRC
 )
 DeclareTargets(PWMB wmbus_rx)
 
+### Meteor LRPT Rx
+
+set(MODE_CPPSRC
+	proc_lrpt_rx.cpp
+	lrpt_demod.cpp
+)
+DeclareTargets(PLRP lrpt_rx)
+
+### Wi-Fi 802.11b TX
+
+if(NOT BOARD STREQUAL "PRALINE")
+	set(MODE_FLAGS "-Os -falign-functions=2 -fno-inline-small-functions -fmerge-all-constants")
+endif()
+
+set(MODE_CPPSRC
+	proc_wifi_tx.cpp
+)
+DeclareTargets(PWFT wifi_tx)
+
+### PAL / NTSC TV TX
+
+set(MODE_FLAGS "-O3 -falign-functions=2 -fmerge-all-constants")
+
+set(MODE_CPPSRC
+	proc_tv_tx.cpp
+)
+DeclareTargets(PTVX tv_tx)
+
+### GPS L1 C/A Real-Time TX
+
+set(MODE_CPPSRC
+	proc_gps_tx.cpp
+)
+DeclareTargets(PGTX gps_tx)
+
+set(MODE_FLAGS "-O3")
 
 set(MODE_CPPSRC
 	sd_over_usb/proc_sd_over_usb.cpp
@@ -945,7 +1166,7 @@ DeclareTargets(PUSB sd_over_usb)
 set_source_files_properties(${HACKRF_FIRMWARE_BIN_IMAGE} PROPERTIES GENERATED TRUE)
 add_custom_command(
 	OUTPUT hackrf.img
-	COMMAND ${LZ4} -f -9 ${HACKRF_FIRMWARE_BIN_IMAGE} hackrf.lz4
+	COMMAND ${LZ4} ${LZ4_FLAGS} ${HACKRF_FIRMWARE_BIN_IMAGE} hackrf.lz4
 	COMMAND ${MAKE_IMAGE_CHUNK} hackrf.lz4 HRF1 hackrf.img
 	DEPENDS ${HACKRF_FIRMWARE_BIN_IMAGE} hackrf_usb_ram.bin ${MAKE_IMAGE_CHUNK}
 	VERBATIM

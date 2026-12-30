@@ -1023,7 +1023,7 @@ class Playfield {
             }
 
             if (!cheat_lifes) {
-                for (byte i = 0; i < LIFES; i++) {
+                for (byte i = 0; i < LIFES && i < sizeof(_icons); i++) {
                     _icons[0 + i] = PACMANICON;
                 }
             } else {
@@ -1144,7 +1144,7 @@ class Playfield {
                 // reset all icons
                 memset(_icons, 0, sizeof(_icons));
 
-                for (byte i = 0; i < LIFES; i++) {
+                for (byte i = 0; i < LIFES && i < sizeof(_icons); i++) {
                     _icons[0 + i] = PACMANICON;
                 }
             }
@@ -1217,7 +1217,7 @@ class Playfield {
 
             LIFES++;  // EVERY 10000 points = 1UP
 
-            for (byte i = 0; i < LIFES; i++) {
+            for (byte i = 0; i < LIFES && i < sizeof(_icons); i++) {
                 _icons[0 + i] = PACMANICON;
             }
 
@@ -1319,7 +1319,7 @@ class Playfield {
                 _icons[0 + i] = PACMANICON;
             }
         } else {
-            for (byte i = 0; i < LIFES; i++) {
+            for (byte i = 0; i < LIFES && i < sizeof(_icons); i++) {
                 _icons[0 + i] = PACMANICON;
             }
         }
@@ -1365,7 +1365,7 @@ class Playfield {
             GAMEPAUSED = 1;
         } else if (but_LEFT && DEMO == 1 && GAMEPAUSED == 0) {  // -level
 
-            if ((cheat_code[cheat_code_index] == 2) && (cheat_code_index <= 8)) {
+            if ((cheat_code_index < 8) && (cheat_code[cheat_code_index] == 2)) {
                 cheat_code_index++;
             }
 
@@ -1381,7 +1381,7 @@ class Playfield {
 
         } else if (but_RIGHT && DEMO == 1 && GAMEPAUSED == 0) {  // +level
 
-            if ((cheat_code[cheat_code_index] == 3) && (cheat_code_index <= 8)) {
+            if ((cheat_code_index < 8) && (cheat_code[cheat_code_index] == 3)) {
                 cheat_code_index++;
             }
 
@@ -1397,7 +1397,7 @@ class Playfield {
 
         } else if (but_UP && DEMO == 1 && GAMEPAUSED == 0) {  // full of lifes
 
-            if ((cheat_code[cheat_code_index] == 0) && (cheat_code_index <= 8)) {
+            if ((cheat_code_index < 8) && (cheat_code[cheat_code_index] == 0)) {
                 cheat_code_index++;
             }
 
@@ -1410,7 +1410,7 @@ class Playfield {
 
         } else if (but_DOWN && DEMO == 1 && GAMEPAUSED == 0) {  // reset
 
-            if ((cheat_code[cheat_code_index] == 1) && (cheat_code_index <= 8)) {
+            if ((cheat_code_index < 8) && (cheat_code[cheat_code_index] == 1)) {
                 cheat_code_index++;
             }
 

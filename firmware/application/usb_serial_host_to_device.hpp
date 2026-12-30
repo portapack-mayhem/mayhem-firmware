@@ -28,6 +28,10 @@
 
 #define USB_BULK_BUFFER_SIZE 64
 
+// Must hold a full high speed bulk packet, a larger packet halts the endpoint.
+#define USB_BULK_OUT_TRANSFER_SIZE 512
+#define USB_BULK_OUT_BUFFER_COUNT 2
+
 void init_host_to_device();
 void reset_transfer_queues();
 void serial_bulk_transfer_complete(void* user_data, unsigned int bytes_transferred);

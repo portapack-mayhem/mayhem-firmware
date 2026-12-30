@@ -282,9 +282,19 @@ ADSBRxDetailsView::ADSBRxDetailsView(
          &text_frame_pos_odd,
          &button_aircraft_details,
          &button_see_map,
+         &check_log,
          &opt_map_list});
 
     text_icao_address.set(entry_.icao_str);
+
+    check_log.on_select = [this](Checkbox&, bool v) {
+        ac_logging_ = v;
+        if (v) {
+            ensure_directory(adsb_dir / u"Logs");
+            ac_header_written_ = false;
+            ac_log_file_.append(adsb_dir / u"Logs" / ("AC_" + entry_.icao_str + ".TXT"));
+        }
+    };
 
     opt_map_list.on_change = [this](size_t, uint32_t mf) {
         map_filter = mf;
@@ -325,6 +335,9 @@ void ADSBRxDetailsView::focus() {
 void ADSBRxDetailsView::update(const AircraftRecentEntry& entry) {
     entry_ = entry;
 
+    if (ac_logging_)
+        write_log(entry);
+
     if (aircraft_details_view_) {
         // AC Details view is showing, nothing to update.
     } else if (geomap_view_) {
@@ -339,6 +352,37 @@ void ADSBRxDetailsView::update(const AircraftRecentEntry& entry) {
         // Details is showing, update details.
         refresh_ui();
     }
+}
+
+void ADSBRxDetailsView::write_log(const AircraftRecentEntry& entry) {
+    // One-time header with the static identity; keeps the telemetry lines compact.
+    if (!ac_header_written_) {
+        std::string header = "ICAO:" + entry.icao_str;
+        if (!entry.callsign.empty())
+            header += " Callsign:" + entry.callsign;
+        if (!entry.info_string.empty())
+            header += " " + entry.info_string;
+        ac_log_file_.write_entry(rtc_time::now(), header);
+        ac_header_written_ = true;
+    }
+
+    std::string line;
+    if (entry.pos.alt_valid)
+        line += " Alt:" + to_string_dec_int(entry.pos.altitude);
+    if (entry.pos.pos_valid)
+        line += " Lat:" + to_string_decimal(entry.pos.latitude, 5) +
+                " Lon:" + to_string_decimal(entry.pos.longitude, 5);
+    if (entry.velo.valid)
+        line += " Spd:" + to_string_dec_int(entry.get_ground_speed()) +
+                " Hdg:" + to_string_dec_uint(entry.velo.heading) +
+                " Vrate:" + to_string_dec_int(entry.velo.v_rate);
+    if (entry.sqwk)
+        line += " Sqwk:" + to_string_dec_uint(entry.sqwk, 4, '0');
+
+    // Skip ticks that carry no new telemetry (keeps the file useful, not a heartbeat).
+    if (line.empty())
+        return;
+    ac_log_file_.write_entry(rtc_time::now(), line.substr(1));
 }
 
 void ADSBRxDetailsView::get_altitude_color(int32_t alt_ft, uint8_t* r, uint8_t* g, uint8_t* b) {

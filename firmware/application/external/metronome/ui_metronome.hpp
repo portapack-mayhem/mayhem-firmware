@@ -1,5 +1,5 @@
 /*
- * copyleft 2024 zxkmm
+ * Copyright (C) 2024 zxkmm
  *
  * This file is part of PortaPack.
  *
@@ -26,8 +26,6 @@
 #include "ui_receiver.hpp"
 #include "audio.hpp"
 #include "ch.h"
-
-#include <deque>
 
 namespace ui::external_app::metronome {
 
@@ -144,8 +142,9 @@ class MetronomeTapTempoView : public View {
     NavigationView& nav_;
 
     uint16_t bpm_{0};
-    uint16_t bpm_when_entered_{0};          // this pass from MetronomeView and need to restore if user cancel
-    std::deque<uint16_t> bpms_deque = {0};  // take average for recent taps to debounce
+    uint16_t bpm_when_entered_{0};  // this pass from MetronomeView and need to restore if user cancel
+    uint16_t bpms_[4]{0};           // take average for recent taps to debounce
+    uint8_t bpms_count_{1};
     uint32_t last_tap_time{0};
 
     std::string input_buffer{""};  // needed by text_prompt

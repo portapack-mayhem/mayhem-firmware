@@ -472,6 +472,13 @@ void Labels::set_labels(std::initializer_list<Label> labels) {
     set_dirty();
 }
 
+void Labels::change_label(size_t index, std::string label) {
+    if (index < labels_.size()) {
+        labels_[index].text = label;
+        set_dirty();
+    }
+}
+
 void Labels::paint(Painter& painter) {
     for (auto& label : labels_) {
         painter.draw_string(
@@ -1466,8 +1473,9 @@ void NewButton::on_focus() {
 
 bool NewButton::on_key(const KeyEvent key) {
     if (key == KeyEvent::Select) {
-        if (on_select) {
-            on_select();
+        // Copy before invoking: the callback may hide/clear this button's parent grid.
+        if (const auto cb = on_select) {
+            cb();
             return true;
         }
     } else {
@@ -1481,8 +1489,8 @@ bool NewButton::on_key(const KeyEvent key) {
 
 bool NewButton::on_keyboard(const KeyboardEvent key) {
     if (key == 32 || key == 10) {
-        if (on_select) {
-            on_select();
+        if (const auto cb = on_select) {
+            cb();
             return true;
         }
     }
@@ -1499,8 +1507,8 @@ bool NewButton::on_touch(const TouchEvent event) {
         case TouchEvent::Type::End:
             set_highlighted(false);
             set_dirty();
-            if (on_select) {
-                on_select();
+            if (const auto cb = on_select) {
+                cb();
             }
             return true;
 
@@ -2350,7 +2358,7 @@ void NumberField::getWidgetName(std::string& result) {
     result = "NumberField";
 }
 
-void NumberField::set_value(int32_t new_value, bool trigger_change) {
+void NumberField::set_value(int32_t new_value, bool trigger_change, bool snap_to_step) {
     const int32_t lo = range.first;
     const int32_t hi = range.second;
 
@@ -2366,7 +2374,9 @@ void NumberField::set_value(int32_t new_value, bool trigger_change) {
         return (r < 0) ? (r + m) : r;
     };
 
-    if (can_loop) {
+    if (!snap_to_step) {
+        new_value = clip(new_value, lo, hi);
+    } else if (can_loop) {
         // number of discrete positions
         const int64_t count = (int64_t)(hi - lo) / step + 1;
 

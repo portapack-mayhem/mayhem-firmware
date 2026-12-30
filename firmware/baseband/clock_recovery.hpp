@@ -131,7 +131,7 @@ class ClockRecovery {
         const float symbol_rate,
         ErrorFilter error_filter) {
         resampler.configure(sampling_rate, symbol_rate * timing_error_detector.samples_per_symbol);
-        error_filter = error_filter;
+        this->error_filter = error_filter;
     }
 
     void operator()(

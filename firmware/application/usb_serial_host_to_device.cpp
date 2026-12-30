@@ -29,20 +29,20 @@ extern "C" {
 #include <hackrf_usb/usb_endpoint.h>
 }
 
-#include <queue>
-#include <vector>
-
 static Thread* thread_usb_event = NULL;
 usb_serial_input_handler_t usb_serial_active_input_handler = nullptr;
 
 struct usb_bulk_buffer_t {
-    uint8_t* data;
-    size_t length;
-    bool completed;
+    uint8_t data[USB_BULK_OUT_TRANSFER_SIZE];
+    volatile size_t length;
+    volatile bool completed;
 };
 
-std::queue<usb_bulk_buffer_t*> usb_bulk_buffer_queue;
-std::queue<usb_bulk_buffer_t*> usb_bulk_buffer_spare;
+// Ring of buffers, only touched by the event thread. The ISR just sets length/completed.
+static usb_bulk_buffer_t bulk_buffers[USB_BULK_OUT_BUFFER_COUNT];
+static size_t bulk_head = 0;
+static size_t bulk_count = 0;
+static volatile bool bulk_reset_pending = false;
 
 void serial_bulk_transfer_complete(void* user_data, unsigned int bytes_transferred) {
     usb_bulk_buffer_t* transfer_data = (usb_bulk_buffer_t*)user_data;
@@ -55,59 +55,51 @@ void init_host_to_device() {
     thread_usb_event = chThdSelf();
 }
 
+// Called from the USB ISR, so the actual reset is deferred to the event thread.
 void reset_transfer_queues() {
-    while (usb_bulk_buffer_queue.empty() == false)
-        usb_bulk_buffer_queue.pop();
+    bulk_reset_pending = true;
+}
 
-    while (usb_bulk_buffer_spare.empty() == false)
-        usb_bulk_buffer_spare.pop();
+static void handle_pending_reset() {
+    if (!bulk_reset_pending)
+        return;
+
+    bulk_reset_pending = false;
+    usb_endpoint_flush(&usb_endpoint_bulk_out);
+    bulk_head = 0;
+    bulk_count = 0;
 }
 
 void schedule_host_to_device_transfer() {
-    if (usb_bulk_buffer_queue.size() >= 8)
-        return;
+    // One packet per transfer. A longer one would stall after a full packet if the host sends no ZLP.
+    const uint32_t transfer_size = (usb_speed(&usb_device) == USB_SPEED_HIGH) ? USB_BULK_OUT_TRANSFER_SIZE : USB_BULK_BUFFER_SIZE;
 
-    static usb_bulk_buffer_t* transfer_data = nullptr;
+    while (bulk_count < USB_BULK_OUT_BUFFER_COUNT) {
+        usb_bulk_buffer_t* transfer_data = &bulk_buffers[(bulk_head + bulk_count) % USB_BULK_OUT_BUFFER_COUNT];
+        transfer_data->length = 0;
+        transfer_data->completed = false;
 
-    int ret;
-
-    do {
-        if (transfer_data == nullptr) {
-            if (usb_bulk_buffer_spare.empty() == false) {
-                transfer_data = usb_bulk_buffer_spare.front();
-                transfer_data->length = 0;
-                transfer_data->completed = false;
-                usb_bulk_buffer_spare.pop();
-            } else {
-                transfer_data = new usb_bulk_buffer_t{
-                    .data = new uint8_t[USB_BULK_BUFFER_SIZE],
-                    .length = 0,
-                    .completed = false};
-            }
-        }
-
-        ret = usb_transfer_schedule(
+        int ret = usb_transfer_schedule(
             &usb_endpoint_bulk_out,
             transfer_data->data,
-            USB_BULK_BUFFER_SIZE,
+            transfer_size,
             serial_bulk_transfer_complete,
             transfer_data);
 
-        if (ret != -1) {
-            usb_bulk_buffer_queue.push(transfer_data);
-            transfer_data = nullptr;
+        if (ret == -1)
+            return;
 
-            if (usb_bulk_buffer_queue.size() >= 8)
-                return;
-        }
-    } while (ret != -1);
+        bulk_count++;
+    }
 }
 
 void complete_host_to_device_transfer() {
-    for (; !usb_bulk_buffer_queue.empty(); usb_bulk_buffer_queue.pop()) {
-        usb_bulk_buffer_t* transfer_data = usb_bulk_buffer_queue.front();
+    handle_pending_reset();
 
-        while (transfer_data->completed == false)
+    while (bulk_count > 0) {
+        usb_bulk_buffer_t* transfer_data = &bulk_buffers[bulk_head];
+
+        if (!transfer_data->completed)
             return;
 
         chSysLock();
@@ -133,6 +125,7 @@ void complete_host_to_device_transfer() {
             chSysUnlock();
         }
 
-        usb_bulk_buffer_spare.push(transfer_data);
+        bulk_head = (bulk_head + 1) % USB_BULK_OUT_BUFFER_COUNT;
+        bulk_count--;
     }
 }
