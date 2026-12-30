@@ -312,6 +312,10 @@ SettingsManager::SettingsManager(
 }
 
 SettingsManager::~SettingsManager() {
+    save();
+}
+
+void SettingsManager::save() {
     copy_from_radio_model(settings_);
 
     save_settings(app_name_, bindings_);
