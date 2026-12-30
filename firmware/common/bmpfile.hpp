@@ -47,7 +47,7 @@ class BMPFile {
 
     bool read_next_px(ui::Color& px, bool seek);
     bool read_next_px_cnt(ui::Color* px, uint32_t count, bool seek);
-    bool read_row_strided(ui::Color* px, uint32_t count, uint32_t step_px);
+    bool read_row_scaled(ui::Color* px, uint32_t dst_count, uint32_t src_count);
     bool write_next_px(ui::Color& px);
     uint32_t get_real_height();
     uint32_t get_width();

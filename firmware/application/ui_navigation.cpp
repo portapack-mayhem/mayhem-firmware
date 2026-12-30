@@ -1287,6 +1287,7 @@ void SplashScreenView::focus() {
 
 SplashScreenView::SplashScreenView(NavigationView& nav)
     : nav_(nav) {
+    bmp_view.set_focusable(false);
     bmp_view.hidden(true);
     add_children({
         &button_done,

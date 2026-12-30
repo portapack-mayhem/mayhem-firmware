@@ -236,230 +236,254 @@ bool BMPFile::read_next_px_cnt(ui::Color* px, uint32_t count, bool seek) {
     const size_t max_chunk = (byte_per_px == 3) ? 516U : 512U;
     size_t bytesneeded = byte_per_px * count;
 
-        while (bytesneeded > 0) {
-            const size_t currusedbytes = (bytesneeded > max_chunk) ? max_chunk : bytesneeded;
-            auto res = bmpimage.read(buffer, currusedbytes);
-            if (res.is_error()) return false;
+    while (bytesneeded > 0) {
+        const size_t currusedbytes = (bytesneeded > max_chunk) ? max_chunk : bytesneeded;
+        auto res = bmpimage.read(buffer, currusedbytes);
+        if (res.is_error()) return false;
 
-                        switch (type) {
-                            case 5:
-                                for (size_t i = 0; i < currusedbytes; i += 2, px++) {
-                                    *px = decode_bmp_px(5, &buffer[i]);
-                                }
-                                break;
-                            case 2:
-                                for (size_t i = 0; i < currusedbytes; i += 4, px++) {
-                                    *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
-                                    }
-                                        break;
-                                    case 4:
-                                        px += currusedbytes;
-                                        break;
-                                    case 1:
-                                    default:
-                                        for (size_t i = 0; i < currusedbytes; i += 3, px++) {
-                                            *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
-                                }
-                                break;
-                        }
-                        bytesneeded -= currusedbytes;
+        switch (type) {
+            case 5:
+                for (size_t i = 0; i < currusedbytes; i += 2, px++) {
+                    *px = decode_bmp_px(5, &buffer[i]);
+                }
+                break;
+            case 2:
+                for (size_t i = 0; i < currusedbytes; i += 4, px++) {
+                    *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
+                }
+                break;
+            case 4:
+                px += currusedbytes;
+                break;
+            case 1:
+            default:
+                for (size_t i = 0; i < currusedbytes; i += 3, px++) {
+                    *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
+                }
+                break;
+        }
+        bytesneeded -= currusedbytes;
+    }
+    if (seek) advance_curr_px(count);
+    return true;
+}
+
+bool BMPFile::read_row_scaled(ui::Color* px, uint32_t dst_count, uint32_t src_count) {
+    if (!is_opened) return false;
+    if (dst_count == 0) return true;
+    if (src_count <= dst_count) return read_next_px_cnt(px, dst_count, false);
+
+    const uint32_t q = src_count / dst_count;
+    const uint32_t r = src_count % dst_count;
+
+    if (q * byte_per_px > 256) {
+        const size_t base_pos = file_pos;
+        uint32_t sx = 0;
+        uint32_t err = 0;
+        for (uint32_t i = 0; i < dst_count; ++i) {
+            if (i > 0) bmpimage.seek(base_pos + static_cast<size_t>(sx) * byte_per_px);
+            if (!read_next_px(px[i], false)) return false;
+            sx += q;
+            err += r;
+            if (err >= dst_count) {
+                err -= dst_count;
+                sx++;
+            }
+        }
+        return true;
+    }
+
+    alignas(4) uint8_t buffer[512];
+    uint8_t partial[4];
+    uint8_t partial_len = 0;
+    uint32_t skip = 0;
+    uint32_t err = 0;
+    const uint32_t last_sx = static_cast<uint32_t>((static_cast<uint64_t>(dst_count - 1) * src_count) / dst_count);
+    size_t remaining = static_cast<size_t>(last_sx) * byte_per_px + byte_per_px;
+    uint32_t out_idx = 0;
+
+    while (remaining > 0 && out_idx < dst_count) {
+        const size_t to_read = (remaining > sizeof(buffer)) ? sizeof(buffer) : remaining;
+        auto res = bmpimage.read(buffer, to_read);
+        if (res.is_error() || res.value() == 0) return false;
+        const size_t got = res.value();
+        remaining -= got;
+
+        size_t pos = 0;
+        while (pos < got && out_idx < dst_count) {
+            if (partial_len > 0) {
+                while (partial_len < byte_per_px && pos < got) {
+                    partial[partial_len++] = buffer[pos++];
+                }
+                if (partial_len == byte_per_px) {
+                    px[out_idx++] = decode_bmp_px(type, partial);
+                    partial_len = 0;
+                    uint32_t step = q;
+                    err += r;
+                    if (err >= dst_count) {
+                        err -= dst_count;
+                        step++;
                     }
-                        if (seek) advance_curr_px(count);
-                        return true;
+                    skip = (step - 1) * byte_per_px;
                 }
-
-                bool BMPFile::read_row_strided(ui::Color * px, uint32_t count, uint32_t step_px) {
-                    if (!is_opened) return false;
-                    if (count == 0) return true;
-                    if (step_px <= 1) return read_next_px_cnt(px, count, false);
-
-                    const uint32_t step_bytes = step_px * byte_per_px;
-                    if (step_bytes > 256) {
-                        const size_t base_pos = file_pos;
-                        for (uint32_t i = 0; i < count; ++i) {
-                            if (i > 0) bmpimage.seek(base_pos + i * step_bytes);
-                            if (!read_next_px(px[i], false)) return false;
-                        }
-                        return true;
-                    }
-
-                    alignas(4) uint8_t buffer[512];
-                    uint8_t partial[4];
-                    uint8_t partial_len = 0;
-                    uint32_t skip = 0;
-                    size_t remaining = static_cast<size_t>(count - 1) * step_bytes + byte_per_px;
-                    uint32_t out_idx = 0;
-
-                    while (remaining > 0 && out_idx < count) {
-                        const size_t to_read = (remaining > sizeof(buffer)) ? sizeof(buffer) : remaining;
-                        auto res = bmpimage.read(buffer, to_read);
-                        if (res.is_error() || res.value() == 0) return false;
-                        const size_t got = res.value();
-                        remaining -= got;
-
-                        size_t pos = 0;
-                        while (pos < got && out_idx < count) {
-                            if (partial_len > 0) {
-                                while (partial_len < byte_per_px && pos < got) {
-                                    partial[partial_len++] = buffer[pos++];
-                                }
-                                if (partial_len == byte_per_px) {
-                                    px[out_idx++] = decode_bmp_px(type, partial);
-                                    partial_len = 0;
-                                    skip = step_bytes - byte_per_px;
-                                }
-                            } else if (skip > 0) {
-                                const size_t s = (got - pos < skip) ? (got - pos) : skip;
-                                pos += s;
-                                skip -= s;
-                            } else if (got - pos >= byte_per_px) {
-                                px[out_idx++] = decode_bmp_px(type, &buffer[pos]);
-                                pos += byte_per_px;
-                                skip = step_bytes - byte_per_px;
-                            } else {
-                                while (pos < got) {
-                                    partial[partial_len++] = buffer[pos++];
-                                }
-                            }
-                        }
-                    }
-                    return out_idx == count;
+            } else if (skip > 0) {
+                const size_t s = (got - pos < skip) ? (got - pos) : skip;
+                pos += s;
+                skip -= s;
+            } else if (got - pos >= byte_per_px) {
+                px[out_idx++] = decode_bmp_px(type, &buffer[pos]);
+                pos += byte_per_px;
+                uint32_t step = q;
+                err += r;
+                if (err >= dst_count) {
+                    err -= dst_count;
+                    step++;
                 }
-
-                // if you set this, then the expanded part (or the newly created) will be filled with this color. but the expansion or the creation will be slower.
-                void BMPFile::set_bg_color(ui::Color background) {
-                    bg = background;
-                    use_bg = true;
+                skip = (step - 1) * byte_per_px;
+            } else {
+                while (pos < got) {
+                    partial[partial_len++] = buffer[pos++];
                 }
+            }
+        }
+    }
+    return out_idx == dst_count;
+}
 
-                // delete bg color. default. creation or expansion will be fast, but the file will contain random garbage. no problem if you write all pixels later.
-                void BMPFile::delete_bg_color() {
-                    use_bg = false;
-                }
+// if you set this, then the expanded part (or the newly created) will be filled with this color. but the expansion or the creation will be slower.
+void BMPFile::set_bg_color(ui::Color background) {
+    bg = background;
+    use_bg = true;
+}
 
-                // writes a color data to the current position, and advances 1 px. true on success, false on error
-                bool BMPFile::write_next_px(ui::Color & px) {
-                    if (!is_opened || is_read_only) return false;
-                    uint8_t buffer[4];
-                    switch (type) {
-                        case 5:
-                        case 0:  // R5G6B5
-                        case 3:  // A1R5G5B5
-                            if (!type) {
-                                buffer[0] = (px.r() << 3) | (px.g() >> 3);
-                                buffer[1] = (px.g() << 5) | px.b();
-                            } else {
-                                buffer[0] = (1 << 7) | (px.r() << 2) | (px.g() >> 3);
-                                buffer[1] = (px.g() << 5) | px.b();
-                            }
-                            break;
-                        case 1:  // 24
-                        default:
-                            buffer[2] = px.r();
-                            buffer[1] = px.g();
-                            buffer[0] = px.b();
-                            break;
-                        case 2:  // 32
-                            buffer[2] = px.r();
-                            buffer[1] = px.g();
-                            buffer[0] = px.b();
-                            buffer[3] = 255;
-                            break;
-                        case 4:  // 8-bit
-                            return false;
-                    }
-                    auto res = bmpimage.write(buffer, byte_per_px);
-                    if (res.is_error()) return false;
-                    advance_curr_px();
-                    return true;
-                }
+// delete bg color. default. creation or expansion will be fast, but the file will contain random garbage. no problem if you write all pixels later.
+void BMPFile::delete_bg_color() {
+    use_bg = false;
+}
 
-                // writes raw row data (BGR, rows padded to 4 bytes) after the last row; see commit_rows()
-                bool BMPFile::append_rows(const uint8_t* data, size_t bytes) {
-                    if (!is_opened || is_read_only) return false;
-                    const auto res = bmpimage.write(data, bytes);
-                    // a full card writes less, without an error
-                    if (res.is_error() || res.value() != bytes) return false;
-                    pending_bytes += bytes;
-                    return true;
-                }
+// writes a color data to the current position, and advances 1 px. true on success, false on error
+bool BMPFile::write_next_px(ui::Color& px) {
+    if (!is_opened || is_read_only) return false;
+    uint8_t buffer[4];
+    switch (type) {
+        case 5:
+        case 0:  // R5G6B5
+        case 3:  // A1R5G5B5
+            if (!type) {
+                buffer[0] = (px.r() << 3) | (px.g() >> 3);
+                buffer[1] = (px.g() << 5) | px.b();
+            } else {
+                buffer[0] = (1 << 7) | (px.r() << 2) | (px.g() >> 3);
+                buffer[1] = (px.g() << 5) | px.b();
+            }
+            break;
+        case 1:  // 24
+        default:
+            buffer[2] = px.r();
+            buffer[1] = px.g();
+            buffer[0] = px.b();
+            break;
+        case 2:  // 32
+            buffer[2] = px.r();
+            buffer[1] = px.g();
+            buffer[0] = px.b();
+            buffer[3] = 255;
+            break;
+        case 4:  // 8-bit
+            return false;
+    }
+    auto res = bmpimage.write(buffer, byte_per_px);
+    if (res.is_error()) return false;
+    advance_curr_px();
+    return true;
+}
 
-                // counts the whole rows appended since the last commit in the header, then back to the end
-                bool BMPFile::commit_rows() {
-                    if (!is_opened || is_read_only) return false;
-                    const uint32_t rows = pending_bytes / byte_per_row;
-                    if (!rows) return true;
-                    const uint32_t delta = rows * byte_per_row;
-                    // the rows stay pending until their header is in the file, so that a later commit tries again
-                    auto header = bmp_header;
-                    header.size += delta;
-                    header.data_size += delta;
-                    header.height = -1 * (int32_t)(get_real_height() + rows);
-                    bool ok = !bmpimage.seek(0).is_error();
-                    if (ok) {
-                        const auto res = bmpimage.write(&header, sizeof(header));
-                        ok = !res.is_error() && res.value() == sizeof(header);
-                    }
-                    // back to the end of the rows in any case, for the next append
-                    if (bmpimage.seek(bmp_header.size + pending_bytes).is_error() || !ok) return false;
-                    bmp_header = header;
-                    pending_bytes -= delta;
-                    return true;
-                }
+// writes raw row data (BGR, rows padded to 4 bytes) after the last row; see commit_rows()
+bool BMPFile::append_rows(const uint8_t* data, size_t bytes) {
+    if (!is_opened || is_read_only) return false;
+    const auto res = bmpimage.write(data, bytes);
+    // a full card writes less, without an error
+    if (res.is_error() || res.value() != bytes) return false;
+    pending_bytes += bytes;
+    return true;
+}
 
-                // positions in the file to the given pixel. 0 based indexing
-                bool BMPFile::seek(uint32_t x, uint32_t y) {
-                    if (!is_opened) return false;
-                    if (x >= bmp_header.width) return false;
-                    if (y >= get_real_height()) return false;
-                    if (!BMPFile::is_bottomup()) {
-                        file_pos = bmp_header.image_data;  // nav to start pos.
-                        file_pos += y * byte_per_row;
-                        file_pos += x * byte_per_px;
-                        bmpimage.seek(file_pos);
-                        currx = x;
-                        curry = y;
-                    } else {
-                        file_pos = bmp_header.image_data;  // nav to start pos.
-                        file_pos += (get_real_height() - y - 1) * byte_per_row;
-                        file_pos += x * byte_per_px;
-                        bmpimage.seek(file_pos);
-                        currx = x;
-                        curry = y;
-                    }
-                    return true;
-                }
+// counts the whole rows appended since the last commit in the header, then back to the end
+bool BMPFile::commit_rows() {
+    if (!is_opened || is_read_only) return false;
+    const uint32_t rows = pending_bytes / byte_per_row;
+    if (!rows) return true;
+    const uint32_t delta = rows * byte_per_row;
+    // the rows stay pending until their header is in the file, so that a later commit tries again
+    auto header = bmp_header;
+    header.size += delta;
+    header.data_size += delta;
+    header.height = -1 * (int32_t)(get_real_height() + rows);
+    bool ok = !bmpimage.seek(0).is_error();
+    if (ok) {
+        const auto res = bmpimage.write(&header, sizeof(header));
+        ok = !res.is_error() && res.value() == sizeof(header);
+    }
+    // back to the end of the rows in any case, for the next append
+    if (bmpimage.seek(bmp_header.size + pending_bytes).is_error() || !ok) return false;
+    bmp_header = header;
+    pending_bytes -= delta;
+    return true;
+}
 
-                // expands the image with a delta (y). also seek's t it's begining. in bottumup format, it should be used carefully!
-                bool BMPFile::expand_y_delta(uint32_t delta_y) {
-                    return expand_y(get_real_height() + delta_y);
-                }
+// positions in the file to the given pixel. 0 based indexing
+bool BMPFile::seek(uint32_t x, uint32_t y) {
+    if (!is_opened) return false;
+    if (x >= bmp_header.width) return false;
+    if (y >= get_real_height()) return false;
+    if (!BMPFile::is_bottomup()) {
+        file_pos = bmp_header.image_data;  // nav to start pos.
+        file_pos += y * byte_per_row;
+        file_pos += x * byte_per_px;
+        bmpimage.seek(file_pos);
+        currx = x;
+        curry = y;
+    } else {
+        file_pos = bmp_header.image_data;  // nav to start pos.
+        file_pos += (get_real_height() - y - 1) * byte_per_row;
+        file_pos += x * byte_per_px;
+        bmpimage.seek(file_pos);
+        currx = x;
+        curry = y;
+    }
+    return true;
+}
 
-                // expands the image to a new y size. also seek's t it's begining. in bottumup format, it should be used carefully!
-                bool BMPFile::expand_y(uint32_t new_y) {
-                    if (!is_opened) return false;  // not yet opened
-                    uint32_t old_height = get_real_height();
-                    if (new_y < old_height) return true;  // already bigger
-                    if (is_read_only) return false;       // can't expand
-                    uint32_t delta = (new_y - old_height) * byte_per_row;
-                    bmp_header.size += delta;
-                    bmp_header.data_size += delta;
-                    bmp_header.height = -1 * new_y;  //-1*, so no bottom-up structure needed. easier to expand.
-                    bmpimage.seek(0);
-                    bmpimage.write(&bmp_header, sizeof(bmp_header));  // overwrite header
-                    bmpimage.seek(bmp_header.size);                   // seek to new end to expand
-                    // fill with bg color if needed
-                    if (use_bg) {
-                        seek(0, old_height);  // to the new begin
-                        size_t newpxcount = ((new_y - old_height) * bmp_header.width);
-                        for (size_t i = 0; i < newpxcount; ++i)
-                            write_next_px(bg);
-                    }
+// expands the image with a delta (y). also seek's t it's begining. in bottumup format, it should be used carefully!
+bool BMPFile::expand_y_delta(uint32_t delta_y) {
+    return expand_y(get_real_height() + delta_y);
+}
 
-                    if (is_bottomup()) {
-                        seek(0, new_y - old_height);  // seek to the new chunk begin
-                    } else {
-                        seek(0, curry + 1);  // seek to the begin of the new chunk
-                    }
-                    return true;
-                }
+// expands the image to a new y size. also seek's t it's begining. in bottumup format, it should be used carefully!
+bool BMPFile::expand_y(uint32_t new_y) {
+    if (!is_opened) return false;  // not yet opened
+    uint32_t old_height = get_real_height();
+    if (new_y < old_height) return true;  // already bigger
+    if (is_read_only) return false;       // can't expand
+    uint32_t delta = (new_y - old_height) * byte_per_row;
+    bmp_header.size += delta;
+    bmp_header.data_size += delta;
+    bmp_header.height = -1 * new_y;  //-1*, so no bottom-up structure needed. easier to expand.
+    bmpimage.seek(0);
+    bmpimage.write(&bmp_header, sizeof(bmp_header));  // overwrite header
+    bmpimage.seek(bmp_header.size);                   // seek to new end to expand
+    // fill with bg color if needed
+    if (use_bg) {
+        seek(0, old_height);  // to the new begin
+        size_t newpxcount = ((new_y - old_height) * bmp_header.width);
+        for (size_t i = 0; i < newpxcount; ++i)
+            write_next_px(bg);
+    }
+
+    if (is_bottomup()) {
+        seek(0, new_y - old_height);  // seek to the new chunk begin
+    } else {
+        seek(0, curry + 1);  // seek to the begin of the new chunk
+    }
+    return true;
+}
