@@ -292,8 +292,7 @@ class DabProcessor : public BasebandProcessor {
     bool sym_want_fic_last_;
     bool sym_want_msc_;
     bool sym_want_prs_;
-    int32_t sym_freq_re_;
-    int32_t sym_freq_im_;
+    int32_t sym_freq_[2];
     uint32_t sym0_en_;
     uint32_t sym0_power_sum_;
     int32_t gate_re_[3];

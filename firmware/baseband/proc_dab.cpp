@@ -22,6 +22,7 @@
 #include "proc_dab.hpp"
 
 #include "dab_audio_out.hpp"
+#include "dab/dab_simd.hpp"
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 
@@ -76,9 +77,69 @@ __asm__(
 
 namespace {
 
-inline uint32_t sample_power(int32_t i, int32_t q) {
-    return static_cast<uint32_t>(i * i + q * q) >> 4;
+#if defined(__ARM_FEATURE_SIMD32)
+inline __attribute__((always_inline)) uint32_t iq8_pack(const void* p) {
+    uint16_t raw;
+    __builtin_memcpy(&raw, p, sizeof(raw));
+    const uint32_t spread = static_cast<uint32_t>(raw) | (static_cast<uint32_t>(raw) << 8);
+    uint32_t out;
+    __asm("sxtb16 %0, %1" : "=r"(out) : "r"(spread));
+    return out;
 }
+
+inline __attribute__((always_inline)) uint32_t sample_mag2(const void* p) {
+    const uint32_t x = iq8_pack(p);
+    return static_cast<uint32_t>(dsp_smuad(x, x));
+}
+
+inline __attribute__((always_inline)) uint32_t sample_power(const void* p) {
+    return sample_mag2(p) >> 4;
+}
+
+/* Two complex8 samples per iteration via 32-bit LDR + SXTB16 + SMLAD/SMUAD.
+ * noinline gives the loop its own register frame (zero stack spills). */
+__attribute__((noinline)) void guard_correlate(const dab::Iq8* __restrict a,
+                                               const complex8_t* __restrict b,
+                                               size_t count,
+                                               int32_t acc[2]) {
+    int32_t re = acc[0];
+    int32_t im = acc[1];
+    size_t pairs = count >> 1;
+    while (pairs--) {
+        uint32_t wa, wb;
+        __builtin_memcpy(&wa, a, sizeof(wa));
+        __builtin_memcpy(&wb, b, sizeof(wb));
+        a += 2;
+        b += 2;
+        uint32_t ai, aq, bi, bq;
+        __asm("sxtb16 %0, %1" : "=r"(ai) : "r"(wa));
+        __asm("sxtb16 %0, %1, ror #8" : "=r"(aq) : "r"(wa));
+        __asm("sxtb16 %0, %1" : "=r"(bi) : "r"(wb));
+        __asm("sxtb16 %0, %1, ror #8" : "=r"(bq) : "r"(wb));
+        re = dsp_smlad(bi, ai, re);
+        re = dsp_smlad(bq, aq, re);
+        im = dsp_smlad(bq, ai, im);
+        im -= dsp_smuad(bi, aq);
+    }
+    if (count & 1u) {
+        const uint32_t pa = iq8_pack(a);
+        const uint32_t pb = iq8_pack(b);
+        re = dsp_smlad(pb, pa, re);
+        im = dsp_smlsdx(pa, pb, im);
+    }
+    acc[0] = re;
+    acc[1] = im;
+}
+#else
+inline uint32_t sample_mag2(const complex8_t* p) {
+    const int32_t i = p->real();
+    const int32_t q = p->imag();
+    return static_cast<uint32_t>(i * i + q * q);
+}
+inline uint32_t sample_power(const complex8_t* p) {
+    return sample_mag2(p) >> 4;
+}
+#endif
 constexpr uint32_t kQuietRatio = 4;
 
 /* The envelope uses one sample in kPowerDecim. Block and reference are built
@@ -406,7 +467,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
 
             for (size_t k = 0; k < n; k++) {
                 if (phase == 0)
-                    power += sample_power(src[k].real(), src[k].imag());
+                    power += sample_power(&src[k]);
                 if (++phase == kPowerDecim)
                     phase = 0;
             }
@@ -465,7 +526,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
         {
             const size_t first = (kPowerDecim - (block_fill_ % kPowerDecim)) % kPowerDecim;
             for (size_t kk = first; kk < n; kk += kPowerDecim)
-                power += sample_power(src[kk].real() >> kInputShift, src[kk].imag() >> kInputShift);
+                power += sample_power(&src[kk]);
         }
 
         static_assert(sizeof(dab::Iq8) == sizeof(complex8_t) && kInputShift == 0,
@@ -494,11 +555,8 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
             if (s & 1u)
                 ++s;
             uint32_t sum = sym0_power_sum_;
-            for (; s < end; s += 2) {
-                const int32_t ii = src[s - pos].real();
-                const int32_t qq = src[s - pos].imag();
-                sum += static_cast<uint32_t>(ii * ii + qq * qq);
-            }
+            for (; s < end; s += 2)
+                sum += sample_mag2(&src[s - pos]);
             sym0_power_sum_ = sum;
         }
 
@@ -506,9 +564,12 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
          * guard_[0..kGuardSamples). */
         if (end > dab::kFftSize) {
             const size_t c_from = pos > dab::kFftSize ? pos : dab::kFftSize;
-            int32_t re = sym_freq_re_;
-            int32_t im = sym_freq_im_;
             if (symbol_index_ != 0) {
+#if defined(__ARM_FEATURE_SIMD32)
+                guard_correlate(&guard_[c_from - dab::kFftSize], &src[c_from - pos], end - c_from, sym_freq_);
+#else
+                int32_t re = sym_freq_[0];
+                int32_t im = sym_freq_[1];
                 for (size_t s = c_from; s < end; ++s) {
                     const auto& a = guard_[s - dab::kFftSize];
                     const int32_t bi = src[s - pos].real();
@@ -516,7 +577,12 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     re += bi * a.i + bq * a.q;
                     im += bq * a.i - bi * a.q;
                 }
+                sym_freq_[0] = re;
+                sym_freq_[1] = im;
+#endif
             } else {
+                int32_t re = sym_freq_[0];
+                int32_t im = sym_freq_[1];
                 constexpr size_t kGateEarly = static_cast<size_t>(kGateBias);
                 constexpr size_t kGateCentre = static_cast<size_t>(64 + kGateBias);
                 constexpr size_t kGateLate = static_cast<size_t>(128 + kGateBias);
@@ -526,6 +592,15 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                 uint32_t en = sym0_en_;
                 for (size_t s = c_from; s < end; ++s) {
                     const size_t gn = s - dab::kFftSize;
+#if defined(__ARM_FEATURE_SIMD32)
+                    const uint32_t pa = iq8_pack(&guard_[gn]);
+                    const uint32_t pb = iq8_pack(&src[s - pos]);
+                    const int32_t pr = dsp_smuad(pb, pa);
+                    const int32_t pi = dsp_smusdx(pa, pb);
+                    re += pr;
+                    im += pi;
+                    en += static_cast<uint32_t>(dsp_smuad(pa, pa)) + static_cast<uint32_t>(dsp_smuad(pb, pb));
+#else
                     const auto& a = guard_[gn];
                     const int32_t bi = src[s - pos].real();
                     const int32_t bq = src[s - pos].imag();
@@ -535,6 +610,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     im += pi;
                     en += static_cast<uint32_t>(static_cast<int32_t>(a.i) * a.i + static_cast<int32_t>(a.q) * a.q +
                                                 bi * bi + bq * bq);
+#endif
                     if ((gn & 3u) == (kGateEarly & 3u)) {
 #ifdef PRALINE
                         if (gn >= kGateEarly && gn < kGateEarly + 256u) {
@@ -561,9 +637,9 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     }
                 }
                 sym0_en_ = en;
+                sym_freq_[0] = re;
+                sym_freq_[1] = im;
             }
-            sym_freq_re_ = re;
-            sym_freq_im_ = im;
         }
 
         block_power_ = power;
@@ -682,8 +758,8 @@ void DabProcessor::begin_symbol() {
     const bool need_slot = sym_want_fic_ || sym_want_msc_ || sym_want_prs_;
     write_slot_ = need_slot ? find_free_slot() : kNoSlot;
 
-    sym_freq_re_ = 0;
-    sym_freq_im_ = 0;
+    sym_freq_[0] = 0;
+    sym_freq_[1] = 0;
     if (symbol_index_ == 0) {
         sym0_en_ = 0;
         sym0_power_sum_ = 0;
@@ -707,8 +783,8 @@ void DabProcessor::set_fft_boost() {
 void DabProcessor::on_symbol_complete() {
     /* Symbol 0 is skipped, as the references do. */
     if (symbol_index_ != 0) {
-        freq_acc_re_ += sym_freq_re_ >> 6;
-        freq_acc_im_ += sym_freq_im_ >> 6;
+        freq_acc_re_ += sym_freq_[0] >> 6;
+        freq_acc_im_ += sym_freq_[1] >> 6;
         if (freq_acc_n_ < 0xFFFF)
             ++freq_acc_n_;
     }
@@ -780,8 +856,8 @@ void DabProcessor::on_symbol_complete() {
          * enough: symbol 0 alone is far noisier. */
         guard_quality_ = 0;
         if (sym0_en_ > 0) {
-            const float re_f = static_cast<float>(sym_freq_re_);
-            const float im_f = static_cast<float>(sym_freq_im_);
+            const float re_f = static_cast<float>(sym_freq_[0]);
+            const float im_f = static_cast<float>(sym_freq_[1]);
             const float energy_f = 0.5f * static_cast<float>(sym0_en_);
             const float ratio = __builtin_sqrtf(re_f * re_f + im_f * im_f) / energy_f;
             const uint32_t scaled = static_cast<uint32_t>(ratio * 1000.0f);
@@ -789,7 +865,7 @@ void DabProcessor::on_symbol_complete() {
         }
         float error = (freq_acc_n_ >= kFreqAccMinSymbols)
                           ? dab::frequency_offset_from_sum(freq_acc_re_, freq_acc_im_)
-                          : dab::frequency_offset_from_sum(sym_freq_re_, sym_freq_im_);
+                          : dab::frequency_offset_from_sum(sym_freq_[0], sym_freq_[1]);
         freq_acc_re_ = 0;
         freq_acc_im_ = 0;
         freq_acc_n_ = 0;

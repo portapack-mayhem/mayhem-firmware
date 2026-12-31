@@ -78,6 +78,16 @@ static inline int32_t dsp_smusdx(uint32_t a, uint32_t b) {
     return static_cast<int32_t>(x - y);
 }
 
+/* SMLAD: Ra + Rn[15:0]*Rm[15:0] + Rn[31:16]*Rm[31:16] */
+static inline int32_t dsp_smlad(uint32_t a, uint32_t b, int32_t acc) {
+    return acc + dsp_smuad(a, b);
+}
+
+/* SMLSDX: Ra + Rn[15:0]*Rm[31:16] - Rn[31:16]*Rm[15:0] */
+static inline int32_t dsp_smlsdx(uint32_t a, uint32_t b, int32_t acc) {
+    return acc + dsp_smusdx(a, b);
+}
+
 /* PKHBT Rd, Rn, Rm, LSL #1: Rd[31:16] = Rm[30:15], the low half of Rm ASR #15. */
 static inline uint32_t dsp_pack_lsl1(uint32_t lo_shifted, uint32_t hi_raw) {
     return ((hi_raw << 1) & 0xFFFF0000u) | (lo_shifted & 0xFFFFu);
@@ -157,6 +167,17 @@ static inline int32_t dsp_smlawb(int32_t a, uint32_t b, int32_t acc) {
 static inline int32_t dsp_smlawt(int32_t a, uint32_t b, int32_t acc) {
     int32_t r;
     __asm("smlawt %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
+    return r;
+}
+
+static inline int32_t dsp_smlad(uint32_t a, uint32_t b, int32_t acc) {
+    int32_t r;
+    __asm("smlad %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
+    return r;
+}
+static inline int32_t dsp_smlsdx(uint32_t a, uint32_t b, int32_t acc) {
+    int32_t r;
+    __asm("smlsdx %0, %1, %2, %3" : "=r"(r) : "r"(a), "r"(b), "r"(acc));
     return r;
 }
 #endif
