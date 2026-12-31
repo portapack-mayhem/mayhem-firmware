@@ -39,13 +39,8 @@ using namespace ui;
 
 namespace ui::external_app::scanner {
 
-#define SCANNER_SLEEP_MS 50  // ms that Scanner Thread sleeps per loop
-#define STATISTICS_UPDATES_PER_SEC 10
-#define MAX_FREQ_LOCK 10  // # of 50ms cycles scanner locks into freq when signal detected, to verify signal is not spurious
-
-// TODO: There is too much duplicated data in these classes.
-// ScannerThread should just use more from the View.
-// Or perhaps ScannerThread should just be in the View.
+#define STATISTICS_UPDATES_PER_SEC 10  // while paused on a frequency
+#define MAX_FREQ_LOCK 10               // # of levels in a row above the squelch before pausing, to verify signal is not spurious
 
 // TODO: Too many functions mix work and UI update.
 // Consolidate UI fixup to a single function.
@@ -59,47 +54,6 @@ struct scanner_entry_t {
 struct scanner_range_t {
     int64_t min;
     int64_t max;
-};
-
-class ScannerThread {
-   public:
-    ScannerThread(std::vector<rf::Frequency> frequency_list);
-    ScannerThread(const scanner_range_t& frequency_range, size_t def_step_hz);
-    ~ScannerThread();
-
-    void set_scanning(const bool v);
-    bool is_scanning();
-
-    void set_freq_lock(const uint32_t v);
-    uint32_t is_freq_lock();
-
-    void set_freq_del(const rf::Frequency v);
-    void set_index_stepper(const int32_t v);
-    void set_scanning_direction(bool fwd);
-
-    void stop();
-
-    ScannerThread(const ScannerThread&) = delete;
-    ScannerThread(ScannerThread&&) = delete;
-    ScannerThread& operator=(const ScannerThread&) = delete;
-    ScannerThread& operator=(ScannerThread&&) = delete;
-
-   private:
-    std::vector<rf::Frequency> frequency_list_{};
-    scanner_range_t frequency_range_{0, 0};
-    size_t def_step_hz_{0};
-    Thread* thread{nullptr};
-
-    bool _scanning{true};
-    bool _manual_search{false};
-    uint32_t _freq_lock{0};
-    rf::Frequency _freq_del{0};
-    uint32_t _freq_idx{0};
-    int32_t _stepper{1};
-    int32_t _index_stepper{0};
-    static msg_t static_fn(void* arg);
-    void run();
-    void create_thread();
 };
 
 class ScannerView : public View {
@@ -136,8 +90,8 @@ class ScannerView : public View {
 
     NavigationView& nav_;
 
-    void start_scan_thread();
     void restart_scan();
+    void step_frequency(int32_t step);
     void change_mode(freqman_index_t mod_type);
     void show_max_index();
     void scan_pause();
@@ -147,7 +101,6 @@ class ScannerView : public View {
     void bigdisplay_update(int32_t);
     void update_squelch_while_paused(int32_t max_db);
     void on_statistics_update(const ChannelStatistics& statistics);
-    void handle_retune(int64_t freq, uint32_t freq_idx);
     void handle_encoder(EncoderEvent delta);
     std::string loaded_filename() const;
 
@@ -158,12 +111,14 @@ class ScannerView : public View {
     rf::Frequency bigdisplay_current_frequency{0};
 
     std::vector<scanner_entry_t> entries{};
-    uint32_t current_index{0};
+    int64_t current_index{0};  // in entries, or in steps from the start of the manual range
     rf::Frequency current_frequency{0};
 
+    bool scanning{true};  // false when paused, by the user or on a signal
+    uint32_t freq_lock{0};
     bool userpause{false};
     bool manual_search{false};
-    bool fwd{true};  // to preserve direction setting even if scan_thread restarted
+    bool fwd{true};
 
     enum bigdisplay_color_type {
         BDC_GREY,
@@ -304,15 +259,6 @@ class ScannerView : public View {
     Button button_clear{
         {UI_POS_X_RIGHT(6), UI_POS_Y(4), UI_POS_WIDTH(6), 22},
         "MCLR"};
-
-    std::unique_ptr<ScannerThread> scan_thread{};
-
-    MessageHandlerRegistration message_handler_retune{
-        Message::ID::Retune,
-        [this](const Message* const p) {
-            const auto message = *reinterpret_cast<const RetuneMessage*>(p);
-            this->handle_retune(message.freq, message.range);
-        }};
 
     MessageHandlerRegistration message_handler_stats{
         Message::ID::ChannelStatistics,

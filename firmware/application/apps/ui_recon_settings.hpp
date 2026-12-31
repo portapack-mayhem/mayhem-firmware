@@ -30,6 +30,7 @@
 #include "ui_widget.hpp"
 #include "ui_tabview.hpp"
 #include "ui_navigation.hpp"
+#include "ui_receiver.hpp"
 #include "string_format.hpp"
 
 // 1Mhz helper
@@ -125,62 +126,56 @@ class ReconSetupViewMore : public View {
 
    private:
     Checkbox checkbox_load_freqs{
-        {1 * 8, 12},
+        {1 * 8, 4},
         3,
         "load freq",
         true};
 
     Checkbox checkbox_load_repeaters{
-        {14 * 8, 12},
+        {14 * 8, 4},
         3,
         "load repeater",
         true};
 
     Checkbox checkbox_load_ranges{
-        {1 * 8, 42},
+        {1 * 8, 34},
         3,
         "load range",
         true};
 
-    Text text_level_time{
-        {15 * 8, 46, 9 * 8, 16},
-        "measure:"};
-
-    OptionsField field_level_time;
-
     Checkbox checkbox_load_hamradios{
-        {1 * 8, 72},
+        {14 * 8, 34},
         3,
         "load hamradio",
         true};
 
     Checkbox checkbox_update_ranges_when_recon{
-        {1 * 8, 102},
+        {1 * 8, 62},
         3,
         "auto update m-ranges"};
 
     Checkbox checkbox_auto_record_locked{
-        {1 * 8, 132},
+        {1 * 8, 92},
         3,
         "record locked periods"};
 
     Checkbox checkbox_repeat_recorded{
-        {1 * 8, 162},
+        {1 * 8, 122},
         0,
         ""};
 
     OptionsField field_repeat_file_mode{
-        {4 * 8 + 3, 165},
+        {4 * 8 + 3, 125},
         13,
         {{"repeat,delete", RECON_REPEAT_AND_DELETE},
          {"repeat,keep  ", RECON_REPEAT_AND_KEEP}}};
 
     Text text_repeat_nb{
-        {20 * 8, 165, 3 * 8, 22},
+        {20 * 8, 125, 3 * 8, 22},
         "nb:"};
 
     NumberField field_repeat_nb{
-        {23 * 8, 165},
+        {23 * 8, 125},
         2,
         {1, 99},
         1,
@@ -188,16 +183,16 @@ class ReconSetupViewMore : public View {
     };
 
     Checkbox checkbox_repeat_amp{
-        {1 * 8, 192},
+        {1 * 8, 152},
         3,
         "AMP,"};
 
     Text text_repeat_gain{
-        {9 * 8, 196, 5 * 8, 22},
+        {9 * 8, 156, 5 * 8, 22},
         "GAIN:"};
 
     NumberField field_repeat_gain{
-        {14 * 8, 196},
+        {14 * 8, 156},
         2,
         {0, 47},
         1,
@@ -205,16 +200,25 @@ class ReconSetupViewMore : public View {
     };
 
     Text text_repeat_delay{
-        {16 * 8, 196, 8 * 8, 22},
+        {16 * 8, 156, 8 * 8, 22},
         ", delay:"};
 
     NumberField field_repeat_delay{
-        {24 * 8, 196},
+        {24 * 8, 156},
         3,
         {0, 254},
         1,
         ' ',
     };
+
+    Text text_level_time{
+        {1 * 8, 182, 22 * 8, 16},
+        "measure each freq for:"};
+
+    OptionsField field_level_time;
+
+    LevelTimeHelp help_level_time{
+        {1 * 8, 198, UI_POS_WIDTH_REMAINING(1), 2 * 16}};
 };
 
 class ReconSetupViewOpera : public View {

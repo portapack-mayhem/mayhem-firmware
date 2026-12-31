@@ -205,9 +205,11 @@ OperaCakeRadarView::OperaCakeRadarView(NavigationView& nav, uint8_t board)
                   &options_used,
                   &field_bearing,
                   &text_error,
+                  &help_level_time,
                   &radar});
 
     text_error.set_style(Theme::getInstance()->fg_red);
+    help_level_time.set_style(Theme::getInstance()->bg_darkest_small);
 
     options_port.on_change = [this](size_t, OptionsField::value_t) {
         refresh_antenna();
@@ -222,10 +224,12 @@ OperaCakeRadarView::OperaCakeRadarView(NavigationView& nav, uint8_t board)
 
     options_level_time.on_change = [this](size_t, OptionsField::value_t ms) {
         level_time_ = ms;
+        help_level_time.set(ms);
         baseband::set_channel_stats_interval(ms);
     };
     options_level_time.set_by_value(level_time_);
     level_time_ = options_level_time.selected_index_value();
+    help_level_time.set(level_time_);
     baseband::set_channel_stats_interval(level_time_);
 
     baseband::run_image(portapack::spi_flash::image_tag_nfm_audio);

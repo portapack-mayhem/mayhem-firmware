@@ -313,6 +313,37 @@ SetFrequencyCorrectionModel SetRadioView::form_collect() {
     };
 }
 
+/* SetScanView ************************************/
+
+SetScanView::SetScanView(NavigationView& nav) {
+    add_children({
+        &labels,
+        &field_level_time,
+        &help_level_time,
+        &button_save,
+        &button_cancel,
+    });
+
+    field_level_time.on_change = [this](size_t, OptionsField::value_t ms) {
+        help_level_time.set(ms);
+    };
+    field_level_time.set_by_value(pmem::scan_level_time());
+    help_level_time.set(field_level_time.selected_index_value());
+
+    button_save.on_select = [&nav, this](Button&) {
+        pmem::set_scan_level_time(field_level_time.selected_index_value());
+        nav.pop();
+    };
+
+    button_cancel.on_select = [&nav](Button&) {
+        nav.pop();
+    };
+}
+
+void SetScanView::focus() {
+    field_level_time.focus();
+}
+
 /* SetTXLimitView ************************************/
 
 SetTXLimitView::SetTXLimitView(NavigationView& nav) {
@@ -1288,6 +1319,7 @@ void SettingsMenuView::on_populate() {
         {"Freq. Correct", ui::Color::dark_cyan(), &bitmap_icon_options_radio, [this]() { nav_.push<SetFrequencyCorrectionView>(); }},
         {"P.Memory Mgmt", ui::Color::dark_cyan(), &bitmap_icon_memory, [this]() { nav_.push<SetPersistentMemoryView>(); }},
         {"Radio", ui::Color::dark_cyan(), &bitmap_icon_options_radio, [this]() { nav_.push<SetRadioView>(); }},
+        {"Scan Speed", ui::Color::dark_cyan(), &bitmap_icon_options_radio, [this]() { nav_.push<SetScanView>(); }},
         {"TX Limit", ui::Color::dark_cyan(), &bitmap_icon_options_radio, [this]() { nav_.push<SetTXLimitView>(); }},
         {"SD Card", ui::Color::dark_cyan(), &bitmap_icon_sdcard, [this]() { nav_.push<SetSDCardView>(); }},
         {"User Interface", ui::Color::dark_cyan(), &bitmap_icon_options_ui, [this]() { nav_.push<SetUIView>(); }},

@@ -617,6 +617,7 @@ void TetraCellDetailView::refresh_fields() {
 TetraRxView::TetraRxView(NavigationView& nav)
     : nav_{nav} {
     baseband::run_image(portapack::spi_flash::image_tag_tetrarx);
+    radio::set_fast_retune(true);  // restart_channel_stats() drops what is received while it settles
 
     add_children({
         &field_mode,
@@ -781,6 +782,8 @@ TetraRxView::~TetraRxView() {
     rtc_time::signal_tick_second -= signal_token_tick_second_;
     receiver_model.disable();
     baseband::shutdown();
+    radio::set_fast_retune(false);
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);
 }
 
 void TetraRxView::set_parent_rect(const Rect new_parent_rect) {
@@ -826,8 +829,7 @@ void TetraRxView::tune_freq(TetraBand band, uint32_t freq_hz) {
     active_freq_hz_ = freq_hz;
     cur_got_sync_ = false;
     cur_got_full_ = false;
-    scan_ticks_ = 0u;
-    cur_sync_tick_ = 0u;
+    level_known_ = false;
     last_mcc_ = 0xFFFFu;
     last_mnc_ = 0xFFFFu;
     decoder_.reset();
@@ -836,7 +838,10 @@ void TetraRxView::tune_freq(TetraBand band, uint32_t freq_hz) {
     field_frequency.set_value(static_cast<rf::Frequency>(freq_hz));
     syncing_fields_ = false;
 
+    baseband::set_channel_stats_interval(scanning_ ? portapack::persistent_memory::scan_level_time() : baseband::default_channel_stats_interval);
     receiver_model.set_target_frequency(static_cast<rf::Frequency>(freq_hz));
+    baseband::restart_channel_stats();
+    tuned_at_ = chTimeNow();
     reset_baseband_sync();
     update_ul_display();
     update_status_bar();
@@ -988,7 +993,7 @@ void TetraRxView::log_cell_csv(const TetraCellEntry& entry) {
 }
 
 void TetraRxView::on_data_tetra(const TetraBurstMessage& message) {
-    if (scanning_ && scan_ticks_ == 0u) {
+    if (scanning_ && !level_known_) {
         return;
     }
     ++packet_count_;
@@ -1000,7 +1005,7 @@ void TetraRxView::on_data_tetra(const TetraBurstMessage& message) {
         ++valid_count_;
         if (!cur_got_sync_) {
             cur_got_sync_ = true;
-            cur_sync_tick_ = scan_ticks_;
+            synced_at_ = chTimeNow();
         }
         last_mcc_ = result.mcc;
         last_mnc_ = result.mnc;
@@ -1062,7 +1067,7 @@ void TetraRxView::on_data_tetra(const TetraBurstMessage& message) {
 }
 
 void TetraRxView::on_data_dnb(const TetraDnbMessage& message) {
-    if (scanning_ && scan_ticks_ == 0u) {
+    if (scanning_ && !level_known_) {
         return;
     }
     ++dnb_count_;
@@ -1100,6 +1105,10 @@ void TetraRxView::on_data_dnb(const TetraDnbMessage& message) {
 }
 
 void TetraRxView::on_channel_stats(const ChannelStatistics& stats) {
+    if (!baseband::is_current(stats)) {  // the level of the previous channel
+        return;
+    }
+
     int32_t db = stats.max_db;
     if (db < -96) db = -96;
     if (db > 0) db = 0;
@@ -1117,29 +1126,21 @@ void TetraRxView::on_channel_stats(const ChannelStatistics& stats) {
         return;
     }
 
-    ++scan_ticks_;
-
-    if (scan_ticks_ == 2u && last_db_ < squelch_db_ && !cur_got_sync_) {
-        advance_scan_channel();
-        return;
+    if (!level_known_) {
+        level_known_ = true;
+        if (last_db_ < squelch_db_) {
+            advance_scan_channel();
+            return;
+        }
     }
 
-    if (cur_got_full_ && scan_ticks_ >= 4u) {
-        advance_scan_channel();
-        return;
-    }
+    const systime_t now = chTimeNow();
+    const systime_t elapsed = now - tuned_at_;
 
-    if (cur_got_sync_ && static_cast<uint16_t>(scan_ticks_ - cur_sync_tick_) >= 6u) {
-        advance_scan_channel();
-        return;
-    }
-
-    if (!cur_got_sync_ && scan_ticks_ >= 14u) {
-        advance_scan_channel();
-        return;
-    }
-
-    if (scan_ticks_ >= 22u) {
+    if ((cur_got_full_ && elapsed >= MS2ST(400)) ||
+        (cur_got_sync_ && now - synced_at_ >= MS2ST(600)) ||
+        (!cur_got_sync_ && elapsed >= MS2ST(1400)) ||
+        elapsed >= MS2ST(2200)) {
         advance_scan_channel();
     }
 }

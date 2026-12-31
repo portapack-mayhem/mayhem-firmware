@@ -24,7 +24,6 @@
 #include "ui_fileman.hpp"
 #include "ui_navigation.hpp"
 #include "ui_operacake.hpp"
-#include "ui_receiver.hpp"
 #include "ui_recon_settings.hpp"
 #include "ui_textentry.hpp"
 
@@ -120,15 +119,13 @@ void ReconSetupViewMain::focus() {
 
 ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect, uint32_t level_time)
     : View(parent_rect),
-      field_level_time{{24 * 8, 46}, 5, level_time_options()} {
+      field_level_time{{24 * 8, 182}, 5, level_time_options()} {
     (void)nav;
     hidden(true);
 
     add_children({&checkbox_load_freqs,
                   &checkbox_load_repeaters,
                   &checkbox_load_ranges,
-                  &text_level_time,
-                  &field_level_time,
                   &checkbox_load_hamradios,
                   &checkbox_update_ranges_when_recon,
                   &checkbox_auto_record_locked,
@@ -140,7 +137,10 @@ ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect, ui
                   &text_repeat_gain,
                   &field_repeat_gain,
                   &text_repeat_delay,
-                  &field_repeat_delay});
+                  &field_repeat_delay,
+                  &text_level_time,
+                  &field_level_time,
+                  &help_level_time});
 
     // tx options have to be in yellow to inform the users that activating them will make the device transmit
     checkbox_repeat_recorded.set_style(Theme::getInstance()->fg_yellow);
@@ -153,7 +153,11 @@ ReconSetupViewMore::ReconSetupViewMore(NavigationView& nav, Rect parent_rect, ui
     text_repeat_delay.set_style(Theme::getInstance()->fg_yellow);
     field_repeat_delay.set_style(Theme::getInstance()->fg_yellow);
 
+    field_level_time.on_change = [this](size_t, OptionsField::value_t ms) {
+        help_level_time.set(ms);
+    };
     field_level_time.set_by_value(level_time);
+    help_level_time.set(field_level_time.selected_index_value());
     checkbox_load_freqs.set_value(persistent_memory::recon_load_freqs());
     checkbox_load_repeaters.set_value(persistent_memory::recon_load_repeaters());
     checkbox_load_ranges.set_value(persistent_memory::recon_load_ranges());

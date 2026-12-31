@@ -230,7 +230,8 @@ struct data_t {
     // Encoder rotation rate multiplier for larger increments when rotated rapidly
     uint16_t encoder_rate_multiplier : 4;
 
-    uint16_t UNUSED : 4;
+    // Time to measure each scanned frequency in 10 ms units, 0 = default
+    uint16_t scan_level_time : 4;
 
     // Headphone volume in centibels.
     int16_t headphone_volume_cb;
@@ -300,7 +301,7 @@ struct data_t {
           encoder_dial_sensitivity(DIAL_SENSITIVITY_NORMAL),
           UNUSED_5(0),
           encoder_rate_multiplier(1),
-          UNUSED(0),
+          scan_level_time(0),
 
           headphone_volume_cb(-600),
           misc_config(),
@@ -1127,6 +1128,13 @@ uint8_t encoder_rate_multiplier() {
 }
 void set_encoder_rate_multiplier(uint8_t v) {
     data->encoder_rate_multiplier = v;
+}
+
+uint32_t scan_level_time() {
+    return data->scan_level_time == 0 ? 50 : data->scan_level_time * 10;
+}
+void set_scan_level_time(uint32_t ms) {
+    data->scan_level_time = ms / 10;
 }
 
 bool encoder_dial_direction() {

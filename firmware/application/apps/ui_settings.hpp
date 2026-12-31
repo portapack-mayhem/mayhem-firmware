@@ -265,6 +265,41 @@ class SetRadioView : public View {
     SetFrequencyCorrectionModel form_collect();
 };
 
+class SetScanView : public View {
+   public:
+    SetScanView(NavigationView& nav);
+
+    void focus() override;
+
+    std::string title() const override { return "Scan Speed"; };
+
+   private:
+    Labels labels{
+        {{1 * 8, 1 * 16}, "Time to measure the level of", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 2 * 16}, "each frequency when scanning:", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 9 * 16}, "Used by Scanner, FPV Detect", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 10 * 16}, "and TETRA RX. Recon and the", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 11 * 16}, "antenna radar have their own", Theme::getInstance()->fg_light->foreground},
+        {{1 * 8, 12 * 16}, "setting.", Theme::getInstance()->fg_light->foreground},
+    };
+
+    OptionsField field_level_time{
+        {1 * 8, 4 * 16},
+        5,
+        level_time_options()};
+
+    LevelTimeHelp help_level_time{
+        {1 * 8, 6 * 16, UI_POS_WIDTH_REMAINING(1), 2 * 16}};
+
+    Button button_save{
+        {UI_POS_X_CENTER(12) - UI_POS_WIDTH(8), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), UI_POS_HEIGHT(2)},
+        "Save"};
+
+    Button button_cancel{
+        {UI_POS_X_CENTER(12) + UI_POS_WIDTH(8), UI_POS_Y_BOTTOM(4), UI_POS_WIDTH(12), UI_POS_HEIGHT(2)},
+        "Cancel"};
+};
+
 class SetTXLimitView : public View {
    public:
     SetTXLimitView(NavigationView& nav);

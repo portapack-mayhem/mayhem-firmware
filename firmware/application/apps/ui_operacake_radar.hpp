@@ -140,8 +140,11 @@ class OperaCakeRadarView : public View {
         {UI_POS_X(25), UI_POS_Y(1), UI_POS_WIDTH(5), UI_POS_HEIGHT(1)},
         ""};
 
+    LevelTimeHelp help_level_time{
+        {UI_POS_X(0), UI_POS_Y(2), UI_POS_MAXWIDTH, UI_POS_HEIGHT(1)}};
+
     OperaCakeRadar radar{
-        {0, UI_POS_Y(2), screen_width, UI_POS_HEIGHT_REMAINING(3)}};
+        {0, UI_POS_Y(3), screen_width, UI_POS_HEIGHT_REMAINING(4)}};
 
     MessageHandlerRegistration message_handler_stats{
         Message::ID::ChannelStatistics,

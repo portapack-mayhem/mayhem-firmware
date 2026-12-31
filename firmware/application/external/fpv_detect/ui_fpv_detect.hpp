@@ -66,7 +66,6 @@ class FpvDetectView : public View {
 
     size_t change_mode();
     void on_statistics_update(const ChannelStatistics& statistics);
-    void on_timer();
 
     void retune_to(uint8_t band, uint8_t ch);
     void step_scan();
@@ -115,9 +114,7 @@ class FpvDetectView : public View {
     uint8_t neighbor_phase_ = 0;
     bool neighbors_fresh_ = false;
 
-    uint8_t scan_dwell_frames_ = 0;
-    uint32_t frame_counter_ = 0;
-    uint32_t last_beep_frame_ = 0;
+    systime_t last_beep_ = 0;
 
     int16_t last_max_db_ = -127;
     uint8_t last_min_rssi_ = 0;
@@ -186,12 +183,6 @@ class FpvDetectView : public View {
         Message::ID::ChannelStatistics,
         [this](const Message* const p) {
             this->on_statistics_update(static_cast<const ChannelStatisticsMessage*>(p)->statistics);
-        }};
-
-    MessageHandlerRegistration message_handler_frame_sync{
-        Message::ID::DisplayFrameSync,
-        [this](const Message* const) {
-            this->on_timer();
         }};
 };
 
