@@ -1208,22 +1208,14 @@ void DabProcessor::transform_job(const Job& job) {
          * runs over the whole symbol, so consecutive symbols keep their
          * differential. It also applies the boost. */
         corrector_.advance(kWindowStart);
-#ifdef PRALINE
         /* Lands bit-reversed with the radix-2 stage done: two passes fewer. */
         corrector_.apply_fft_input(slots_[job.slot].data(), fft_.data());
-#else
-        corrector_.apply(slots_[job.slot].data(), fft_.data(), dab::kFftSize);
-#endif
         corrector_.advance(dab::kSymbolSamples - kWindowStart - dab::kFftSize);
         /* The window is in fft_ now, so the slot takes the demap, in place: this
          * job is its last reader (symbol 0's correlation is queued first). */
         int8_t* const soft = reinterpret_cast<int8_t*>(slots_[job.slot].data());
 
-#ifdef PRALINE
         dab::fft2048_from_stage2(fft_.data());
-#else
-        dab::fft2048(fft_.data(), nullptr);
-#endif
 
         /* Fused frequency deinterleave (generated on the fly), optional r4
          * accumulation, DQPSK demap, and in-place reference update. Adding
@@ -1275,8 +1267,7 @@ void DabProcessor::prs_job(const Job& job) {
     }
     release_slot(job.slot);
 
-    uint8_t sh = 0;
-    dab::fft2048(fft_.data(), &sh);
+    dab::fft2048(fft_.data(), nullptr);
     /* The block sits kFftSize/4 bins up (nothing rotates it to DC); the
      * candidate carrier shift rides on top. */
     const size_t shift = (dab::kFftSize / 4 + dab::kFftSize +
@@ -1288,8 +1279,7 @@ void DabProcessor::prs_job(const Job& job) {
     for (size_t n = 0; n < dab::kFftSize; n++)
         fft_[n].im = static_cast<int16_t>(-fft_[n].im);
 
-    sh = 0;
-    dab::fft2048(fft_.data(), &sh);
+    dab::fft2048(fft_.data(), nullptr);
 
     /* Peak of the impulse response over the mean as its noise floor: the ratio
      * says whether the reference matched, the height only the signal strength. */
