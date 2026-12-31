@@ -118,7 +118,9 @@ static_assert(sizeof(kSwbLong16) / sizeof(kSwbLong16[0]) == kNumSwbLong16 + 1 &&
               "band tables must end at the frame length");
 
 /* TNS max bands (AAC-LC): indexed by rate_idx_ (24, 16, 48, 32 kHz). */
+#ifdef PRALINE
 constexpr uint8_t kTnsMaxBandsLong[4] = {46, 42, 40, 49};
+#endif
 constexpr uint8_t kTnsMaxBandsShort = 14;
 constexpr uint8_t kTnsMaxOrderLong = 12;
 constexpr uint8_t kTnsMaxOrderShort = 7;
@@ -637,9 +639,19 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
 #endif
 
 void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
+#ifndef PRALINE
+    /* HE-AAC on HackRF One skips TNS (matching upstream CPU budget); keep TNS
+     * for 48/32 kHz AAC-LC where HF transients need it. */
+    if (rate_idx_ < 2)
+        return;
+#endif
     const bool is_short = ics.window_sequence == kEightShort;
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
+#ifdef PRALINE
     const uint8_t max_band = is_short ? kTnsMaxBandsShort : kTnsMaxBandsLong[rate_idx_];
+#else
+    const uint8_t max_band = is_short ? kTnsMaxBandsShort : uint8_t(rate_idx_ == 2 ? 40 : 49);
+#endif
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
     const uint8_t max_f = is_short ? 1 : 3;
 
@@ -691,15 +703,16 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
                 at = uint16_t(end - 1);
             }
 
-            /* All-pole synthesis over the band. */
-            float state[kTnsMaxOrderLong] = {0.0f};
+            /* All-pole synthesis over the band (fused MAC + delay shift). */
+            float state[kTnsMaxOrderLong + 1] = {0.0f};
             float* s = &spec[size_t(w) * window_len];
             for (uint16_t i = 0; i < size; i++) {
                 float y = s[at];
-                for (uint8_t j = 0; j < order; j++)
-                    y -= state[j] * lpc[j + 1];
-                for (uint8_t j = uint8_t(order - 1); j > 0; j--)
-                    state[j] = state[j - 1];
+                for (uint8_t j = order; j-- > 0;) {
+                    const float t = state[j];
+                    y -= t * lpc[j + 1];
+                    state[j + 1] = t;
+                }
                 state[0] = y;
                 s[at] = y;
                 at = uint16_t(int(at) + step);

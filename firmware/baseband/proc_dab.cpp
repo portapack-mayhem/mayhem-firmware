@@ -1030,8 +1030,6 @@ void DabProcessor::worker_run() {
 /* Jobs first, in order: they come from symbols already gone by. Decoding then
  * fills what is left, in slices short enough for the next job not to wait. */
 bool DabProcessor::worker_step() {
-    bool worked = true;
-
     const uint32_t tail = jobs_tail_;
     if (tail != jobs_head_) {
         barrier();
@@ -1039,7 +1037,13 @@ bool DabProcessor::worker_step() {
         barrier();
         jobs_tail_ = tail + 1;
         run_job(job);
-    } else if (viterbi_.busy()) {
+        return true;
+    }
+#ifndef PRALINE
+    if (audio_ring_.factor() == 1 && advance_audio_decode())
+        return true;
+#endif
+    if (viterbi_.busy()) {
         advance_viterbi();
     } else if (fic_ready_) {
         start_fic_codeword();
@@ -1050,11 +1054,11 @@ bool DabProcessor::worker_step() {
     } else if (sbr_pending_) {
         finish_sbr();
 #endif
-    } else if (!advance_audio_decode()) {
-        worked = false;
+    } else {
+        return advance_audio_decode();
     }
 
-    return worked;
+    return true;
 }
 
 void DabProcessor::run_job(const Job& job) {
@@ -1582,13 +1586,8 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
             /* The codec stays at 48 kHz: factor 1 for 48 kHz AAC-LC or SBR,
              * 3:2 for 32 kHz AAC-LC, 2 for 24 kHz core, 3 for 16 kHz core. */
-            uint8_t factor = 2;
-            if (core_rate == 48000)
-                factor = 1;
-            else if (core_rate == 32000)
-                factor = dab::AudioRing::kFactor32k;
-            else if (core_rate == 16000)
-                factor = 3;
+            uint8_t factor = h.sbr_flag ? (h.dac_rate ? 2 : 3)
+                                        : (h.dac_rate ? 1 : dab::AudioRing::kFactor32k);
 #ifdef PRALINE
             sbr_active_ = want_sbr;
             sbr_.reset();
@@ -1641,8 +1640,10 @@ bool DabProcessor::advance_audio_decode() {
  * across both. The priming unit runs through SBR too, so its filter state and
  * delta coding follow the stream from the first unit, but is not played. */
 bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
+#ifdef PRALINE
     if (audio_tier_ == 0)
         return false;
+#endif
 
     if (!aac_lc_configured_)
         return false;

@@ -279,6 +279,7 @@ class AudioRing {
      * next core sample. */
     static constexpr uint8_t kFactor32k = 5;
     void set_factor(uint8_t factor) { factor_ = factor; }
+    uint8_t factor() const { return factor_; }
 
     /* Baseband thread side. */
 
