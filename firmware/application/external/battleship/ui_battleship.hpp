@@ -159,8 +159,8 @@ class BattleshipView : public View {
     uint8_t target_y{0};
     bool touch_enabled{true};
 
-    uint32_t tx_frequency{433920000};
-    uint32_t rx_frequency{433920000};
+    rf::Frequency tx_frequency{433920000};
+    rf::Frequency rx_frequency{433920000};
     bool is_transmitting{false};
 
     // POCSAG decoding state

@@ -64,12 +64,12 @@ BattleshipView::BattleshipView(NavigationView& nav)
 
     button_frequency.on_change = [this]() {
         int64_t def_step = 25000;
-        int64_t new_freq = static_cast<int64_t>(tx_frequency) + (button_frequency.get_encoder_delta() * def_step);
+        int64_t new_freq = tx_frequency + (button_frequency.get_encoder_delta() * def_step);
 
         if (new_freq < 1) new_freq = 1;
         if (new_freq > 7200000000LL) new_freq = 7200000000LL;
 
-        tx_frequency = static_cast<uint32_t>(new_freq);
+        tx_frequency = new_freq;
         rx_frequency = tx_frequency;
         button_frequency.set_encoder_delta(0);
         button_frequency.set_text("<" + to_string_short_freq(tx_frequency) + ">");
