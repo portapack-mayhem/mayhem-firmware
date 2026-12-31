@@ -69,7 +69,7 @@ size_t fft_bit_reverse_index(size_t index);
 
 /* fft2048() on a buffer whose first two steps (the bit reversal and the
  * radix-2 stage) are done, as FrequencyCorrector::apply_fft_input() leaves it.
-*/
+ */
 void fft2048_from_stage2(FftComplex* data);
 
 /* ---- Phase reference symbol ---- */

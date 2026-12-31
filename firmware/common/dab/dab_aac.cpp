@@ -128,9 +128,30 @@ constexpr uint8_t kTnsMaxOrderShort = 7;
 /* TNS reflection coefficients in Q15: 8 entries for 3-bit (res=0), 16 for
  * 4-bit (res=1). Compressed mode (comp=1) indexes the outer halves of each. */
 constexpr int16_t kTnsCoefQ15[24] = {
-    0, 14217, 25619, 31946, -32270, -28378, -21063, -11207,
-    0, 6813, 13328, 19261, 24351, 28378, 31164, 32588,
-    -32628, -31517, -29333, -26149, -22076, -17250, -11837, -6021,
+    0,
+    14217,
+    25619,
+    31946,
+    -32270,
+    -28378,
+    -21063,
+    -11207,
+    0,
+    6813,
+    13328,
+    19261,
+    24351,
+    28378,
+    31164,
+    32588,
+    -32628,
+    -31517,
+    -29333,
+    -26149,
+    -22076,
+    -17250,
+    -11837,
+    -6021,
 };
 
 struct BookInfo {
@@ -1123,7 +1144,6 @@ class Rise {
     }
 
    public:
-
     DAB_AAC_INLINE float next() {
         if (left_ == 0)
             reload();
