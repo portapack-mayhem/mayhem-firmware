@@ -27,6 +27,15 @@
 #include <ch.h>
 
 #if defined(LPC43XX_M0)
+// The heap's own address is private to the kernel; a block's header has it.
+static MemoryHeap* default_heap() {
+    void* const probe = chHeapAlloc(0x0, 1);
+    if (probe == nullptr) return nullptr;
+    MemoryHeap* const heap = (static_cast<union heap_header*>(probe) - 1)->h.u.heap;
+    chHeapFree(probe);
+    return heap;
+}
+
 // The heap takes from the "core" (the top of the RAM, never handed out yet) only when no
 // freed block is large enough, and what it took never goes back. So after a large menu
 // has been open and closed, the free memory is freed blocks below and the rest of the
@@ -38,11 +47,8 @@
 // and everything is the heap's: chCoreStatus() reads zero, so free memory is
 // chibios::heap_size() - chibios::heap_used().
 static bool heap_take_core() {
-    // The heap's own address is private to the kernel; a block's header has it.
-    void* const probe = chHeapAlloc(0x0, 1);
-    if (probe == nullptr) return false;
-    MemoryHeap* const heap = (static_cast<union heap_header*>(probe) - 1)->h.u.heap;
-    chHeapFree(probe);
+    MemoryHeap* const heap = default_heap();
+    if (heap == nullptr) return false;
 
     const size_t bytes = chCoreStatus() & ~static_cast<size_t>(MEM_ALIGN_SIZE - 1);
     if (bytes < sizeof(union heap_header) + 64) return false;
@@ -168,5 +174,21 @@ size_t heap_used() {
     chHeapStatus(NULL, &heap_free);
     return heap_size() - (core_free + heap_free);
 }
+
+#if defined(LPC43XX_M0)
+size_t heap_largest() {
+    heap_take_core();
+    MemoryHeap* const heap = default_heap();
+    if (heap == nullptr) return 0;
+
+    size_t largest = 0;
+    chMtxLock(&heap->h_mtx);
+    for (auto* block = heap->h_free.h.u.next; block != nullptr; block = block->h.u.next) {
+        if (block->h.size > largest) largest = block->h.size;
+    }
+    chMtxUnlock();
+    return largest;
+}
+#endif
 
 } /* namespace chibios */

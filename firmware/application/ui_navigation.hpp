@@ -538,6 +538,8 @@ class ModalMessageView : public View {
 
     void paint(Painter& painter) override;
     void focus() override;
+    void getAccessibilityText(std::string& result) override { result = message_; }
+    void getWidgetName(std::string& result) override { result = "Message"; }
 
     std::string title() const override { return title_; };
 

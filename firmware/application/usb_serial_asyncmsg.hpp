@@ -42,6 +42,10 @@ class UsbSerialAsyncmsg {
     static void asyncmsg(const std::vector<VECTORCOVER>& data);
 
     static void asyncmsg(const char* data);  // string literal
+
+    // Keep the messages until they are read. False if there is no memory for that.
+    static bool set_buffered(bool buffered);
+    static void print_buffer(BaseSequentialStream* chp);
 };
 
 /*Notes:

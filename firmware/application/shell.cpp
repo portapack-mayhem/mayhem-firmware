@@ -243,8 +243,9 @@ static msg_t shell_thread(void* p) {
     while (TRUE) {
         chprintf(chp, "ch> ");
         if (shellGetLine(chp, line, sizeof(line))) {
-            chprintf(chp, "\r\nlogout");
-            break;
+            // Nothing starts another shell, so ending this one would need a restart.
+            chprintf(chp, "\r\n");
+            continue;
         }
         lp = _strtok(line, " \t", &tokp);
         cmd = lp;
@@ -264,7 +265,7 @@ static msg_t shell_thread(void* p) {
                     usage(chp, const_cast<char*>("exit"));
                     continue;
                 }
-                break;
+                chprintf(chp, "ok\r\n");
             } else if (strcmp(cmd, "help") == 0) {
                 if (n > 0) {
                     usage(chp, const_cast<char*>("help"));
@@ -282,9 +283,6 @@ static msg_t shell_thread(void* p) {
             }
         }
     }
-    shellExit(RDY_OK);
-    /* Never executed, silencing a warning.*/
-    return 0;
 }
 
 /**
@@ -360,6 +358,7 @@ Thread* shellCreateStatic(const ShellConfig* scp, void* wsp, size_t size, tprio_
  */
 bool_t shellGetLine(BaseSequentialStream* chp, char* line, unsigned size) {
     char* p = line;
+    bool too_long = false;
 
     while (TRUE) {
         char c;
@@ -381,6 +380,11 @@ bool_t shellGetLine(BaseSequentialStream* chp, char* line, unsigned size) {
         }
         if (c == '\r') {
             chprintf(chp, "\r\n");
+            if (too_long) {
+                // A shortened path could name another file.
+                chprintf(chp, "error, line too long\r\n");
+                p = line;
+            }
             *p = 0;
             return FALSE;
         }
@@ -389,6 +393,8 @@ bool_t shellGetLine(BaseSequentialStream* chp, char* line, unsigned size) {
         if (p < line + size - 1) {
             chSequentialStreamPut(chp, c);
             *p++ = (char)c;
+        } else {
+            too_long = true;
         }
     }
 }

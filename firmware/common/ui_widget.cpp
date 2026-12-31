@@ -1846,7 +1846,9 @@ void OptionsField::getAccessibilityText(std::string& result) {
         first = false;
         result += option.first;
     }
-    result += "; selected: " + selected_index_name();
+    result += "; selected: ";
+    if (selected_index_ < options_.size())  // The list can be empty.
+        result += selected_index_name();
 }
 void OptionsField::getWidgetName(std::string& result) {
     result = "OptionsField";

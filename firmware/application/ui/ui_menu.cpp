@@ -53,6 +53,13 @@ void MenuItemView::set_scroll_offset(size_t offset) {
     }
 }
 
+void MenuItemView::getAccessibilityText(std::string& result) {
+    if (item) result = item->text;
+}
+void MenuItemView::getWidgetName(std::string& result) {
+    result = "MenuItem";
+}
+
 void MenuItemView::paint(Painter& painter) {
     if (!item) return;
 
@@ -159,6 +166,13 @@ MenuView::MenuView(
 
 MenuView::~MenuView() {
     rtc_time::signal_tick_second -= signal_token_tick_second;
+}
+
+void MenuView::getAccessibilityText(std::string& result) {
+    if (highlighted_item < menu_items.size()) result = menu_items[highlighted_item].text;
+}
+void MenuView::getWidgetName(std::string& result) {
+    result = "Menu";
 }
 
 void MenuView::set_parent_rect(const Rect new_parent_rect) {

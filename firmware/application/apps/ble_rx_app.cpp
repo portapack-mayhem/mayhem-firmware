@@ -901,7 +901,9 @@ void BLERxView::on_data(BlePacketData* packet) {
 }
 
 void BLERxView::log_ble_packet(BlePacketData* packet) {
-    if ((logger && logging) || serial_logging) {
+    // The check box turns this on and off, and so does the host.
+    const bool to_serial = portapack::async_tx_enabled;
+    if ((logger && logging) || to_serial) {
         str_console = "";
         str_console += pdu_type_to_string((ADV_PDU_TYPE)packet->type);
         str_console += " Len:";
@@ -922,7 +924,7 @@ void BLERxView::log_ble_packet(BlePacketData* packet) {
         logger->log_raw_data(str_console);
     }
 
-    if (serial_logging) {
+    if (to_serial) {
         UsbSerialAsyncmsg::asyncmsg(str_console);  // new line handled there, no need here.
     }
 }

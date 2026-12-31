@@ -95,6 +95,10 @@ class MessageHandlerMap {
         map_[toUType(id)] = nullptr;
     }
 
+    bool has_handler(const Message::ID id) const {
+        return static_cast<bool>(map_[toUType(id)]);
+    }
+
     void send(Message* const message) {
         if (message->id < Message::ID::MAX) {
             auto& fn = map_[toUType(message->id)];
@@ -470,7 +474,7 @@ void EventDispatcher::handle_shell() {
     }
 
     if (injected_keyboard_event != nullptr) {
-        on_keyboard_event(*injected_keyboard_event);
+        injected_keyboard_taken = on_keyboard_event(*injected_keyboard_event);
         injected_keyboard_event = nullptr;
     }
 
@@ -520,20 +524,22 @@ void EventDispatcher::run_in_event_loop(void (*fn)(void*), void* arg) {
     }
 }
 
-void EventDispatcher::emulateKeyboard(ui::KeyboardEvent event) {
+bool EventDispatcher::emulateKeyboard(ui::KeyboardEvent event) {
     injected_keyboard_event = &event;
     while (injected_keyboard_event != nullptr) {
         chThdSleepMilliseconds(5);
     }
     injected_keyboard_event = nullptr;  // to clean event_mo.cpp, compile warning error : "storing the address of local variable 'event' in 'this_4(D)->injected_keyboard_event' [-Wdangling-pointer=]"
+    return injected_keyboard_taken;
 }
 
-void EventDispatcher::on_keyboard_event(ui::KeyboardEvent event) {
+bool EventDispatcher::on_keyboard_event(ui::KeyboardEvent event) {
     // send the key to focused widget, or parent if not accepts it
     auto target = context.focus_manager().focus_widget();
     while ((target != nullptr) && !target->on_keyboard(event)) {
         target = target->parent();
     }
+    return target != nullptr;
 }
 
 void EventDispatcher::on_touch_event(ui::TouchEvent event) {
@@ -583,6 +589,10 @@ void EventDispatcher::handle_lcd_frame_sync(bool screen_on) {
     }
     if (waiting_for_frame)
         this->waiting_for_frame = false;
+}
+
+bool EventDispatcher::has_handler(const Message::ID id) {
+    return message_map.has_handler(id);
 }
 
 void EventDispatcher::wait_finish_frame() {

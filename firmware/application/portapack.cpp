@@ -736,5 +736,6 @@ void setEventDispatcherToUSBSerial(EventDispatcher* evt) {
 }
 
 bool async_tx_enabled = false;  // this is for serial tx things, globally
+bool tx_locked = false;
 
 } /* namespace portapack */

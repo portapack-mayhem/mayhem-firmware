@@ -46,6 +46,7 @@ struct Configuration {
 void init();
 
 void set_direction(const rf::Direction new_direction);
+bool is_transmitting();
 bool set_tuning_frequency(const rf::Frequency frequency);
 /* Skip the fixed post-retune sleep. For callers that discard samples until
  * the synthesizers settle themselves (e.g. the spectrum analyzer sweep). */

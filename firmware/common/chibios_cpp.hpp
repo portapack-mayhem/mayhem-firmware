@@ -38,6 +38,9 @@ namespace chibios {
 size_t heap_size();
 size_t heap_used();
 
+/* The largest block that can be allocated. */
+size_t heap_largest();
+
 } /* namespace chibios */
 
 #endif /*__CHIBIOS_CPP_H__*/

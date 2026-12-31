@@ -104,7 +104,8 @@ class EventDispatcher {
     }
 
     void emulateTouch(ui::TouchEvent event);
-    void emulateKeyboard(ui::KeyboardEvent event);
+    // True if the focused widget, or one that contains it, took the key.
+    bool emulateKeyboard(ui::KeyboardEvent event);
 
     /* Runs fn(arg) on the event loop's own thread and returns when it has run.
      * For the serial shell: whatever builds or destroys a view belongs on the
@@ -115,6 +116,9 @@ class EventDispatcher {
     void run_in_event_loop(F&& fn) {
         run_in_event_loop([](void* p) { (*static_cast<std::remove_reference_t<F>*>(p))(); }, &fn);
     }
+
+    // True if something handles this message, such as the app that is open.
+    static bool has_handler(const Message::ID id);
 
     void wait_finish_frame();
     void enter_shell_working_mode();
@@ -146,6 +150,7 @@ class EventDispatcher {
     volatile bool shellmode_active = false;
     ui::TouchEvent* volatile injected_touch_event = nullptr;
     ui::KeyboardEvent* volatile injected_keyboard_event = nullptr;
+    volatile bool injected_keyboard_taken = false;
     void (*volatile injected_call)(void*) = nullptr;
     void* volatile injected_call_arg = nullptr;
 
@@ -164,7 +169,7 @@ class EventDispatcher {
     static ui::Widget* captured_widget;
 
     void on_touch_event(ui::TouchEvent event);
-    void on_keyboard_event(ui::KeyboardEvent event);
+    bool on_keyboard_event(ui::KeyboardEvent event);
 
     // void blink_timer();
     void handle_lcd_frame_sync(bool screen_on);

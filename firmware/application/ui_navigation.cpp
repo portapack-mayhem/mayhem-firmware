@@ -118,9 +118,6 @@
 
 #include "i2cdev_max17055.hpp"
 
-#include <locale>
-#include <codecvt>
-
 using portapack::receiver_model;
 using portapack::transmitter_model;
 
@@ -230,6 +227,14 @@ bool NavigationView::StartAppByName(const char* name) {
             return true;
         }
     }
+
+    if (ExternalItemsMenuLoader::run_external_app(*this, name))
+        return true;
+
+    if (ExternalItemsMenuLoader::run_standalone_app(*this, apps_dir / std::filesystem::path{std::string{name} + ".ppmp"}))
+        return true;
+
+    update_view();  // home() left the menu without its buttons
     return false;
 }
 
@@ -318,25 +323,14 @@ void NavigationView::launch_search_entry(ViewFactoryBase* factory, std::string c
     // (freeing the results view and the very button that called us) before
     // starting the target, so only one app is ever resident. Everything used
     // below is a by-value argument or this resident NavigationView.
-    home(false);
-
     if (factory != nullptr) {
+        home(false);
         push_view(factory->produce(*this));
         return;
     }
 
-    // External/standalone: AppInfoConsole doesn't record which kind it is, so
-    // try both extensions the way handle_autostart() does.
-    if (ExternalItemsMenuLoader::run_external_app(*this, call_name))
-        return;
-
-    std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-    std::string appwithpath = "/" + apps_dir.string() + "/" + call_name + ".ppmp";
-    std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
-    if (ExternalItemsMenuLoader::run_standalone_app(*this, pth))
-        return;
-
-    display_modal("Search", "Failed to start:\n" + call_name);
+    if (!StartAppByName(call_name.c_str()))
+        display_modal("Search", "Failed to start:\n" + call_name);
 }
 
 /* StatusTray ************************************************************/
@@ -493,7 +487,7 @@ void SystemStatusView::on_tx_disabled() {
         return;
 
     nav_.pop();
-    nav_.display_modal("Error", "RF transmit disabled.\nApplication closed.");
+    nav_.display_modal("Error", portapack::tx_locked ? "Transmit locked over USB.\nRestart to unlock.\nApplication closed." : "RF transmit disabled.\nApplication closed.");
 }
 
 // when battery icon / text is clicked
@@ -938,39 +932,13 @@ void NavigationView::handle_autostart() {
     SettingsStore nav_setting{
         "nav"sv,
         {{"autostart_app"sv, &autostart_app}}};
-    if (!autostart_app.empty()) {
-        bool started = false;
-        // inner app
-        if (StartAppByName(autostart_app.c_str())) {
-            started = true;
-        }
-
-        if (!started) {
-            // ppma
-
-            if (ui::ExternalItemsMenuLoader::run_external_app(*this, autostart_app)) {
-                started = true;
-            }
-
-            if (!started) {
-                // ppmp / standalone
-                std::string appwithpath = "/" + apps_dir.string() + "/" + autostart_app + ".ppmp";
-                std::wstring_convert<std::codecvt_utf8_utf16<char16_t>, char16_t> conv;
-                std::filesystem::path pth = conv.from_bytes(appwithpath.c_str());
-                if (ui::ExternalItemsMenuLoader::run_standalone_app(*this, pth)) {
-                    started = true;
-                }
-            }
-        }
-        if (!started) {
-            display_modal(
-                "Notice", "Autostart failed:\n" +
-                              autostart_app +
-                              "\nupdate sdcard content\n" +
-                              "and check if .ppma exists");
-        }
-    }  // autostart end
-    return;
+    if (!autostart_app.empty() && !StartAppByName(autostart_app.c_str())) {
+        display_modal(
+            "Notice", "Autostart failed:\n" +
+                          autostart_app +
+                          "\nupdate sdcard content\n" +
+                          "and check if .ppma exists");
+    }
 }
 
 /* Helpers  **************************************************************/
