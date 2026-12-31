@@ -22,8 +22,8 @@
 /* AAC-LC core decoder for DAB+ (ISO/IEC 14496-3), 960-sample frames, mono out.
  * Core only: FAAD2 is 97 KB against 25 KB free in the code bank, and SBR/PS
  * would add 51 KB, so HE-AAC plays as its 24 kHz core. SCE, or a CPE mixed to
- * (L+R)/2 (M/S, intensity); all codebooks, pulses, TNS, both window shapes.
- * Not: LTP, main prediction, PNS, SSR, error resilience. */
+ * (L+R)/2 (M/S, intensity); all codebooks, PNS, pulses, TNS, both window shapes.
+ * Not: LTP, main prediction, SSR, error resilience. */
 
 #ifndef __DAB_AAC_H__
 #define __DAB_AAC_H__
@@ -116,6 +116,7 @@ class AacLcDecoder {
     size_t sbr_end_;
     bool sbr_crc_;
     bool sbr_cpe_;
+#endif
 
     /* One channel's individual_channel_stream, before dequantisation. Compacted
      * to <= 512 bytes so a CPE's second Ics fits in scratch_'s 128-float tail. */
@@ -125,7 +126,6 @@ class AacLcDecoder {
         uint8_t flags;  // bit 0: direction, bit 1: coef_compress, bit 2: coef_res
         int8_t coef[kAacMaxTnsOrder];
     };
-#endif
 
     struct Ics {
         const uint8_t* swb_offset; /* band edges / 4 */
@@ -137,14 +137,10 @@ class AacLcDecoder {
         uint8_t num_swb;
         uint8_t tns_present;
         uint8_t window_group_length[kAacMaxWindowGroups];
-#ifdef PRALINE
         uint8_t tns_n_filt[kAacMaxWindowGroups];
-#endif
         uint8_t sfb_cb[kAacMaxSfbFlat];
         int16_t scale_factor[kAacMaxSfbFlat];
-#ifdef PRALINE
         TnsFilter tns_filt[kAacMaxTnsFilters];
-#endif
 
         uint16_t swb(size_t i) const { return static_cast<uint16_t>(swb_offset[i] << 2); }
 
@@ -162,8 +158,8 @@ class AacLcDecoder {
     bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
 #ifdef PRALINE
     void apply_pulses(const Ics& ics, float* spec);
-    void apply_tns(const Ics& ics, float* spec);
 #endif
+    void apply_tns(const Ics& ics, float* spec);
     void mix_pair(const Ics& right, float* left_spec, float* right_spec, BitReader ms, uint8_t ms_mask_present);
     void store_overlap(const float* src, size_t count);
     void filterbank(const Ics& ics, int16_t* pcm);
@@ -180,6 +176,7 @@ class AacLcDecoder {
     /* Block-floating-point overlap (int16 mantissas + per-frame scale: >90 dB
      * dynamic range at half the RAM). Spectrum lives in scratch_ during decode(). */
     float overlap_scale_;
+    uint32_t pns_rng_;
     int16_t overlap_[kAacFrameLength];
     float* scratch_;
 

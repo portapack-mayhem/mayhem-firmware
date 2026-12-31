@@ -118,14 +118,11 @@ static_assert(sizeof(kSwbLong16) / sizeof(kSwbLong16[0]) == kNumSwbLong16 + 1 &&
               "band tables must end at the frame length");
 
 /* TNS max bands (AAC-LC): indexed by rate_idx_ (24, 16, 48, 32 kHz). */
-#ifdef PRALINE
 constexpr uint8_t kTnsMaxBandsLong[4] = {46, 42, 40, 49};
 constexpr uint8_t kTnsMaxBandsShort = 14;
-#endif
 constexpr uint8_t kTnsMaxOrderLong = 12;
 constexpr uint8_t kTnsMaxOrderShort = 7;
 
-#ifdef PRALINE
 /* TNS reflection coefficients in Q15 (halves table size vs float). */
 constexpr int16_t kTnsCoefQ15[4][16] = {
     {0, 14217, 25619, 31946, -32270, -28378, -21063, -11207,
@@ -137,7 +134,6 @@ constexpr int16_t kTnsCoefQ15[4][16] = {
     {0, 6813, 13328, 19261, -22076, -17250, -11837, -6021,
      32588, 31164, 28378, 24351, -22076, -17250, -11837, -6021},
 };
-#endif
 
 struct BookInfo {
     uint8_t values; /* 4 = quad, 2 = pair */
@@ -425,9 +421,9 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
                 continue;
             }
             /* Perceptual noise substitution: the first band carries a 9-bit
-             * absolute level, later ones a Huffman-coded delta. */
+             * offset-256 delta, later ones a Huffman-coded delta. */
             if (cb == kNoiseHcb && !noise_started) {
-                noise += int32_t(br.read(9));
+                noise += int32_t(br.read(9)) - 256;
                 noise_started = true;
                 ics.scale_factor[bi] = int16_t(noise);
                 continue;
@@ -474,7 +470,6 @@ bool AacLcDecoder::decode_pulse_data(BitReader& br, const Ics& ics) {
     return true;
 }
 
-#ifdef PRALINE
 bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     const bool is_short = ics.window_sequence == kEightShort;
     const uint8_t n_filt_bits = is_short ? 1 : 2;
@@ -498,7 +493,7 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
             tf.length = length;
             tf.order = order;
             if (order > max_order) {
-                error_ = kErrSection;
+                DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             if (order == 0)
@@ -513,31 +508,6 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     }
     return true;
 }
-#else
-bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
-    const bool is_short = ics.window_sequence == kEightShort;
-    for (uint8_t w = 0; w < ics.num_windows; w++) {
-        const uint8_t n_filt = uint8_t(br.read(is_short ? 1 : 2));
-        if (n_filt == 0)
-            continue;
-        const uint8_t coef_res = uint8_t(br.read(1));
-        const uint8_t max_f = is_short ? 1 : 3;
-        for (uint8_t f = 0; f < n_filt && f < max_f; f++) {
-            br.skip(is_short ? 4 : 6);
-            const uint8_t order = uint8_t(br.read(is_short ? 3 : 5));
-            if (order > (is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong)) {
-                DAB_AAC_SET_ERR(kErrSection);
-                return false;
-            }
-            if (order != 0) {
-                br.skip(1);
-                br.bit += size_t(order) * (coef_res + 3u - br.read(1));
-            }
-        }
-    }
-    return true;
-}
-#endif
 
 bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* spec) {
     std::memset(spec, 0, kAacFrameLength * sizeof(float));
@@ -551,8 +521,33 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
         for (uint8_t sfb = 0; sfb < ics.max_sfb; sfb++) {
             const size_t bi = ics.band_index(g, sfb);
             const uint8_t cb = ics.sfb_cb[bi];
-            if (cb == kZeroHcb || cb >= kNoiseHcb)
+            if (cb == kZeroHcb || cb > kNoiseHcb)
                 continue;
+            if (cb == kNoiseHcb) {
+                /* Perceptual noise substitution (ISO/IEC 14496-3 4.6.13):
+                 * unit-energy random vector scaled to 2^(0.25 * noise_nrg). */
+                const uint16_t lo = ics.swb(sfb);
+                const uint16_t hi = ics.swb(sfb + 1);
+                const float target = exp2_quarter(int32_t(ics.scale_factor[bi]));
+                uint32_t rng = pns_rng_ ? pns_rng_ : 0x12345678u;
+                for (uint8_t w = 0; w < group_windows; w++) {
+                    float* out = &spec[size_t(window_base + w) * window_len];
+                    float energy = 0.0f;
+                    for (uint16_t k = lo; k < hi; k++) {
+                        rng = rng * 1664525u + 1013904223u;
+                        const float r = float(int16_t(rng >> 16));
+                        out[k] = r;
+                        energy += r * r;
+                    }
+                    if (energy > 0.0f) {
+                        const float scale = target / std::sqrt(energy);
+                        for (uint16_t k = lo; k < hi; k++)
+                            out[k] *= scale;
+                    }
+                }
+                pns_rng_ = rng;
+                continue;
+            }
             if (cb > 11) {
                 DAB_AAC_SET_ERR(kErrSection);
                 return false;
@@ -648,6 +643,7 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
         spec[k] = pow43(q) * gain;
     }
 }
+#endif
 
 void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
     const bool is_short = ics.window_sequence == kEightShort;
@@ -714,7 +710,6 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
         }
     }
 }
-#endif
 
 /* `ls` (channel 0) and `rs` (channel 1) of a common-window pair to (L+R)/2,
  * in FAAD2's order: M/S (not where the right band is intensity or the left is
@@ -734,7 +729,7 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
                 scale = exp2_quarter(-int32_t(r.scale_factor[bi]));
                 if ((cb == kIntensityHcb2) != ms_bit)
                     scale = -scale;
-            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[bi] == kNoiseHcb) {
+            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[bi] == kNoiseHcb || cb == kNoiseHcb) {
                 continue;
             }
             for (unsigned w = window_base; w < window_base + l.window_group_length[g]; w++) {
@@ -753,11 +748,9 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
         }
         window_base += l.window_group_length[g];
     }
-#ifdef PRALINE
     /* With tns_present 0 every tns_n_filt is 0 and this is a no-op. */
     apply_tns(l, ls);
     apply_tns(r, rs);
-#endif
     for (size_t k = 0; k < kAacFrameLength; k++)
         ls[k] = 0.5f * (ls[k] + rs[k]);
 }
@@ -812,7 +805,7 @@ DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     return {q.re, -q.im};
 }
 #else
-DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
+constexpr Cplx w480(size_t m) {
     const bool flip_re = m > kQuadrant && m <= 3 * kQuadrant;
     const bool flip_im = m > 2 * kQuadrant;
     const size_t qm = (m <= kQuadrant)       ? m
@@ -896,6 +889,7 @@ void fft_pow2(Cplx* x, size_t n) {
  * W3 = kW15[5], W5 = kW15[3], W5^2 = kW15[6]. Not bit-identical to the direct
  * sum (summation order) but no less accurate: worst error 6.9e-7 of the
  * vector's rms. */
+#ifdef PRALINE
 void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
     constexpr float c3 = w15(5).re, s3 = w15(5).im; /* exp(2*pi*i/3) */
     constexpr float c1 = w15(3).re, s1 = w15(3).im; /* exp(2*pi*i/5) */
@@ -940,6 +934,41 @@ void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
         out[k1 + 9] = {p2r + q2i, p2i - q2r};
     }
 }
+#else
+__attribute__((noinline)) void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
+    constexpr float c3 = w15(5).re, s3 = w15(5).im;
+
+    Cplx a[5][3];
+    for (size_t b = 0; b < 5; b++) {
+        const Cplx t0 = in[in_stride * b];
+        const Cplx t1 = in[in_stride * (b + 5)];
+        const Cplx t2 = in[in_stride * (b + 10)];
+        const float sr = t1.re + t2.re, si = t1.im + t2.im;
+        const float dr = t1.re - t2.re, di = t1.im - t2.im;
+        const float br = t0.re + c3 * sr, bi = t0.im + c3 * si;
+        a[b][0] = {t0.re + sr, t0.im + si};
+        a[b][1] = b ? cmul({br - s3 * di, bi + s3 * dr}, kW15[b]) : Cplx{br - s3 * di, bi + s3 * dr};
+        a[b][2] = b ? cmul({br + s3 * di, bi - s3 * dr}, kW15[2 * b]) : Cplx{br + s3 * di, bi - s3 * dr};
+    }
+
+    for (size_t k1 = 0; k1 < 3; k1++) {
+        for (size_t k2 = 0; k2 < 5; k2++) {
+            Cplx sum = a[0][k1];
+            const size_t step = k2 * (kFftMax / 5);
+            size_t idx = step;
+            for (size_t b = 1; b < 5; b++) {
+                const Cplx p = cmul(a[b][k1], w480(idx));
+                sum.re += p.re;
+                sum.im += p.im;
+                idx += step;
+                if (idx >= kFftMax)
+                    idx -= kFftMax;
+            }
+            out[k1 + 3 * k2] = sum;
+        }
+    }
+}
+#endif
 
 void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
     const size_t n2 = n / kRadix1;
@@ -1012,7 +1041,9 @@ void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
     }
 }
 
+#ifdef PRALINE
 DAB_AAC_INLINE
+#endif
 float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1025,7 +1056,9 @@ float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     return (j & 1u) ? -z[n4 - 1 - m].im : z[m].re;
 }
 
+#ifdef PRALINE
 DAB_AAC_INLINE
+#endif
 float imdct_second_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1040,8 +1073,13 @@ float imdct_second_half(const Cplx* z, size_t half, size_t i) {
 
 #if defined(__arm__) && defined(__ARM_FP)
 /* VCVT truncates, saturates to int32 and turns NaN (a CRC-valid but hostile
- * unit can drive TNS past float range) into 0; SSAT finishes the clamp. */
+ * unit can drive TNS past float range) into 0; SSAT finishes the clamp. The
+ * One calls it: its code bank has no room for five inline copies. */
+#ifdef PRALINE
 DAB_AAC_INLINE
+#else
+__attribute__((noinline))
+#endif
 int16_t float_to_pcm16(float v) {
     float t;
     __asm("vcvt.s32.f32 %0, %1" : "=t"(t) : "t"(v));
@@ -1121,7 +1159,6 @@ class Rise {
 #else
 /* Rising-half window in Q15 units (0..32768): Sine linearly interpolated from
  * kCosQuadrantQ15, KBD from stride-32 / stride-4 knots. */
-DAB_AAC_INLINE
 float window_val(uint8_t shape, bool is_short, size_t i) {
     if (!shape) {
         const size_t idx = is_short ? (i >> 1) : (i >> 4);
@@ -1287,13 +1324,12 @@ bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info
     pulse_present_ = uint8_t(br.read(1));
     if (pulse_present_ && !decode_pulse_data(br, ics))
         return false;
-    ics.tns_present = uint8_t(br.read(1));
-    std::memset(ics.tns_n_filt, 0, sizeof(ics.tns_n_filt));
 #else
     if (br.read(1) && !decode_pulse_data(br, ics))
         return false;
-    ics.tns_present = uint8_t(br.read(1));
 #endif
+    ics.tns_present = uint8_t(br.read(1));
+    std::memset(ics.tns_n_filt, 0, sizeof(ics.tns_n_filt));
     if (ics.tns_present && !decode_tns_data(br, ics))
         return false;
     if (br.read(1) != 0) {  // gain_control_data_present
@@ -1324,8 +1360,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     ics = Ics{};
     float* const spec = scratch_;
     bool got_channel = false;
-#ifdef PRALINE
     bool mixed = false;
+#ifdef PRALINE
     /* Past a channel pair only the fill element carrying SBR is read; anything
      * else ends the walk with the pair's audio kept, as before. */
     bool after_pair = false;
@@ -1388,14 +1424,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
             if (!decode_channel_stream(br, ics, !common_window, spec))
                 return 0;
             got_channel = true;
-            if (common_window
-#ifndef PRALINE
-                /* On HackRF One (mono, no TNS): ms_mask_present == 2 already
-                 * carries (L+R)/2 in channel 0, and 48 kHz AAC-LC (6 AU/120 ms)
-                 * skips channel 1 so each AU stays within the 3-slot OFDM window. */
-                && ms_mask_present != 2 && rate_idx_ != 2
-#endif
-            ) {
+            if (common_window) {
                 /* In scratch_: left spectrum [0..959], right spectrum
                  * [960..1919], right Ics in the 512 B tail [1920..2047]. */
                 static_assert(sizeof(Ics) <= (kScratchFloats - 2 * kAacFrameLength) * sizeof(float),
@@ -1404,8 +1433,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 Ics& r = *new (scratch_ + 2 * kAacFrameLength) Ics(ics);
                 if (decode_channel_stream(br, r, false, rs)) {
                     mix_pair(r, spec, rs, ms, ms_mask_present);
-#ifdef PRALINE
                     mixed = true;
+#ifdef PRALINE
                     after_pair = true;
                     continue;
 #endif
@@ -1481,10 +1510,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     last_window_shape_ = ics.window_shape;
     last_had_tns_ = ics.tns_present != 0;
 
-#ifdef PRALINE
     if (!mixed)
         apply_tns(ics, spec);
-#endif
     filterbank(ics, pcm);
 
     if (ok != nullptr)
