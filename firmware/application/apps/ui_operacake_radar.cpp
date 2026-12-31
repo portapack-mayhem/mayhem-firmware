@@ -27,6 +27,9 @@
 #include "string_format.hpp"
 #include "utility.hpp"
 
+#include <algorithm>
+#include <cstdlib>
+
 using namespace operacake;
 using namespace portapack;
 
@@ -91,42 +94,85 @@ void OperaCakeRadar::set_level(uint8_t port, int32_t db) {
         return;
 
     levels_[port] = db;
+    changed_ |= 1 << port;
+
     const uint8_t previous = strongest_;
     strongest_ = strongest();
+    if (strongest_ != previous) {  // both change their colour
+        if (previous != no_port)
+            redraw_ |= 1 << previous;
+        redraw_ |= 1 << strongest_;
+    }
 
-    if (fit_scale()) {
+    if (fit_scale())
+        start_over();
+    else
         set_dirty();
-        return;
-    }
-
-    /* Another view may cover this one, the frequency keypad for instance. */
-    if (hidden() || !drawn() || dirty())
-        return;
-
-    Painter painter;
-    draw_antenna(painter, port);
-    if (strongest_ != previous) {
-        if (previous != no_port && previous != port)
-            draw_antenna(painter, previous);
-        if (strongest_ != no_port && strongest_ != port)
-            draw_antenna(painter, strongest_);
-    }
 }
 
 void OperaCakeRadar::clear_levels() {
     levels_.fill(no_level);
     strongest_ = no_port;
+    start_over();
+}
+
+void OperaCakeRadar::start_over() {
+    blank_ = true;
     set_dirty();
 }
 
-/* The part of a lobe between two lengths. The same dots are used to draw and to
- * erase, so a lobe can change its length without a full redraw. */
+/* The part of a lobe between two lengths, line by line. A pixel belongs to it or
+ * not, whatever the two lengths are, so what was drawn can be erased exactly. */
 void OperaCakeRadar::draw_lobe(uint8_t port, Color color, int from, int to) {
+    if (from >= to)
+        return;
+
     const auto origin = centre();
     const int bearing = manager_.bearing(port);
-    for (int r = from; r < to; r++) {
-        for (int angle = bearing - half_width; angle <= bearing + half_width; angle++)
-            display.fill_rectangle({origin + fast_polar_to_point(angle, r), {2, 2}}, color);
+    const Point first = fast_polar_to_point(bearing - half_width, 1024);
+    const Point last = fast_polar_to_point(bearing + half_width, 1024);
+
+    /* The box around it. The arc leaves its three points by less than a pixel. */
+    int left = to, right = -to, top = to, bottom = -to;
+    for (int angle = bearing - half_width; angle <= bearing + half_width; angle += half_width) {
+        for (const int distance : {from, to}) {
+            const Point p = fast_polar_to_point(angle, distance);
+            left = std::min(left, p.x() - 1);
+            right = std::max(right, p.x() + 1);
+            top = std::min(top, p.y() - 1);
+            bottom = std::max(bottom, p.y() + 1);
+        }
+    }
+
+    for (int y = top; y <= bottom; y++) {
+        int start = 0;
+        bool inside = false;
+        for (int x = left; x <= right + 1; x++) {
+            const int square = x * x + y * y;
+            const bool now = x <= right &&
+                             square >= from * from && square < to * to &&
+                             first.x() * y >= first.y() * x &&
+                             last.x() * y <= last.y() * x;
+            if (now == inside)
+                continue;
+
+            inside = now;
+            if (inside)
+                start = x;
+            else
+                display.fill_rectangle({origin + Point{start, y}, {x - start, 1}}, color);
+        }
+    }
+}
+
+/* Erasing a part of a lobe leaves a hole in those that point nearly the same way. */
+void OperaCakeRadar::redraw_overlapping(uint8_t port) {
+    for (uint8_t other = 0; other < port_count; other++) {
+        if (other == port || manager_.bearing(other) == no_antenna)
+            continue;
+        const int apart = std::abs(manager_.bearing(other) - manager_.bearing(port));
+        if (std::min(apart, 360 - apart) <= 2 * half_width)
+            redraw_ |= 1 << other;
     }
 }
 
@@ -161,9 +207,11 @@ void OperaCakeRadar::draw_antenna(Painter& painter, uint8_t port) {
         return;
 
     const int now = length(levels_[port]);
-    if (drawn_[port] > now)
+    if (drawn_[port] > now) {
         draw_lobe(port, background, now, drawn_[port]);
-    draw_lobe(port, color, 0, now);
+        redraw_overlapping(port);
+    }
+    draw_lobe(port, color, (redraw_ & (1 << port)) ? 0 : drawn_[port], now);
     drawn_[port] = now;
     draw_rings(bearing, half_width + 2);
 
@@ -173,19 +221,31 @@ void OperaCakeRadar::draw_antenna(Painter& painter, uint8_t port) {
 }
 
 void OperaCakeRadar::paint(Painter& painter) {
-    const auto r = screen_rect();
-    const auto background = Theme::getInstance()->bg_darkest->background;
-    painter.fill_rectangle(r, background);
+    if (blank_) {
+        const auto r = screen_rect();
+        const auto background = Theme::getInstance()->bg_darkest->background;
+        painter.fill_rectangle(r, background);
+        draw_rings(180, 180);
+        painter.draw_string(
+            {r.left(), r.top()},
+            font::fixed_5x8, Theme::getInstance()->fg_light->foreground, background,
+            "rim " + to_string_dec_int(rim_db_) + " dB");
 
-    drawn_.fill(0);
-    draw_rings(180, 180);
-    for (uint8_t port = 0; port < port_count; port++)
-        draw_antenna(painter, port);
+        drawn_.fill(0);
+        changed_ = 0xFF;
+        redraw_ = 0;
+        blank_ = false;
+    }
 
-    painter.draw_string(
-        {r.left(), r.top()},
-        font::fixed_5x8, Theme::getInstance()->fg_light->foreground, background,
-        "rim " + to_string_dec_int(rim_db_) + " dB");
+    /* A lobe damaged by a later one waits for the next level, which is soon. */
+    for (uint8_t port = 0; port < port_count; port++) {
+        const uint8_t bit = 1 << port;
+        if ((changed_ | redraw_) & bit) {
+            draw_antenna(painter, port);
+            changed_ &= ~bit;
+            redraw_ &= ~bit;
+        }
+    }
 }
 
 /* ---- OperaCakeRadarView -------------------------------------------------- */
@@ -254,6 +314,12 @@ void OperaCakeRadarView::focus() {
     field_frequency.focus();
 }
 
+/* This erases the radar too, when the frequency keypad closes for instance. */
+void OperaCakeRadarView::paint(Painter& painter) {
+    View::paint(painter);
+    radar.start_over();
+}
+
 /* Shows the selected port's antenna in the fields. */
 void OperaCakeRadarView::refresh_antenna() {
     const int16_t bearing = manager_.bearing(options_port.selected_index_value());
@@ -303,7 +369,7 @@ void OperaCakeRadarView::on_statistics_update(const ChannelStatistics& statistic
         return;
     }
 
-    /* The next one is measured while this one is drawn. */
+    /* The next one is measured while this one is drawn, by paint(). */
     const uint8_t port = port_;
     const bool measured = switched_ && manager_.bearing(port) != no_antenna;
     next_antenna();

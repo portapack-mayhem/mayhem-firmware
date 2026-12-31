@@ -44,8 +44,15 @@ class OperaCakeRadar : public Widget {
    public:
     OperaCakeRadar(Rect parent_rect);
 
+    /* Only takes the level over, paint() draws it. Drawing takes longer than a
+     * measurement can: done in a message handler, the next message would always be
+     * there already, and the event loop would never get to the keys, the touch
+     * screen and the serial port. */
     void set_level(uint8_t port, int32_t db);
     void clear_levels();
+
+    /* The next paint() draws everything, not only what has changed. */
+    void start_over();
 
     void paint(Painter& painter) override;
 
@@ -61,6 +68,7 @@ class OperaCakeRadar : public Widget {
     bool fit_scale();
 
     void draw_lobe(uint8_t port, Color color, int from, int to);
+    void redraw_overlapping(uint8_t port);
     void draw_rings(int bearing, int half_angle);
     void draw_antenna(Painter& painter, uint8_t port);
 
@@ -70,6 +78,11 @@ class OperaCakeRadar : public Widget {
     std::array<int, operacake::port_count> drawn_{};  // length on the screen
     int32_t rim_db_{-20};
     uint8_t strongest_{operacake::no_port};
+
+    /* What paint() has to do, one bit for each port. */
+    bool blank_{true};    // nothing is on the screen yet
+    uint8_t changed_{0};  // new level
+    uint8_t redraw_{0};   // the whole lobe, not only the change of its length
 };
 
 class OperaCakeRadarView : public View {
@@ -78,6 +91,7 @@ class OperaCakeRadarView : public View {
     ~OperaCakeRadarView();
 
     void focus() override;
+    void paint(Painter& painter) override;
     std::string title() const override { return "Antenna radar"; };
 
    private:
