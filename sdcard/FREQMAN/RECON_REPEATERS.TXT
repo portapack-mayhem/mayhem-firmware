@@ -1,0 +1,41 @@
+# HAM repeaters for the Recon app, amateur radio license required
+#
+# l= is the frequency to listen on, the input of the repeater
+# t= is the frequency to repeat on, its output
+# m=SPEC is required, bw=25k fits an FM voice channel
+#
+# These are example pairs. Real repeaters may use them where you live:
+# ask your local coordinator for a free pair, and keep only the lines
+# you need. Recon goes through all of them and repeats what it hears.
+#
+# In Recon, CONFIG, More: set "load repeater", "record locked periods"
+# and "repeat", with nb: 1 to send each message once. A message is
+# recorded first, then sent when it is over. With an Opera Cake, the
+# Opera page selects one antenna to listen and one to repeat.
+
+# 2m, shift -600 kHz
+l=145000000,t=145600000,m=SPEC,bw=25k,d=2m 145.000 to 145.600
+l=145050000,t=145650000,m=SPEC,bw=25k,d=2m 145.050 to 145.650
+l=145100000,t=145700000,m=SPEC,bw=25k,d=2m 145.100 to 145.700
+l=145150000,t=145750000,m=SPEC,bw=25k,d=2m 145.150 to 145.750
+
+# 70cm, shift -7.6 MHz
+l=431050000,t=438650000,m=SPEC,bw=25k,d=70cm 431.050 to 438.650
+l=431100000,t=438700000,m=SPEC,bw=25k,d=70cm 431.100 to 438.700
+
+# 70cm, shift +1.6 MHz
+l=431625000,t=430025000,m=SPEC,bw=25k,d=70cm 431.625 to 430.025
+l=431675000,t=430075000,m=SPEC,bw=25k,d=70cm 431.675 to 430.075
+
+# Cross band, one line for each way
+l=145225000,t=433425000,m=SPEC,bw=25k,d=2m 145.225 to 70cm 433.425
+l=433425000,t=145225000,m=SPEC,bw=25k,d=70cm 433.425 to 2m 145.225
+
+# Same frequency: sends back what it has heard
+l=433475000,t=433475000,m=SPEC,bw=25k,d=70cm 433.475 simplex
+
+# Americas only, 146 to 148 MHz and 440 to 450 MHz are not amateur bands
+# everywhere. Remove the # in front of a line to use it.
+#l=146340000,t=146940000,m=SPEC,bw=25k,d=2m 146.340 to 146.940
+#l=147720000,t=147120000,m=SPEC,bw=25k,d=2m 147.720 to 147.120
+#l=449000000,t=444000000,m=SPEC,bw=25k,d=70cm 449.000 to 444.000
