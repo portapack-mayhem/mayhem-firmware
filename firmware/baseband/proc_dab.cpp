@@ -963,6 +963,11 @@ bool DabProcessor::worker_step() {
         barrier();
         jobs_tail_ = tail + 1;
         run_job(job);
+#ifdef PRALINE
+    } else if (sbr_pending_) {
+        finish_sbr();
+#endif
+    } else if (advance_audio_decode()) {
     } else if (viterbi_.busy()) {
         advance_viterbi();
     } else if (fic_ready_) {
@@ -970,11 +975,7 @@ bool DabProcessor::worker_step() {
     } else if (msc_pending_) {
         msc_pending_ = false;
         start_msc_codeword();
-#ifdef PRALINE
-    } else if (sbr_pending_) {
-        finish_sbr();
-#endif
-    } else if (!advance_audio_decode()) {
+    } else {
         worked = false;
     }
 
@@ -1458,15 +1459,19 @@ bool DabProcessor::advance_viterbi() {
 }
 
 void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
+#ifdef PRALINE
     if (!msc_is_dab_plus_) {
         /* Classic DAB: the logical frame is one MPEG Layer II frame, 1152
          * samples of 48 kHz audio, with its PAD at the end. */
         decode_audio(data, length);
-#ifdef PRALINE
         emit_pad(data, length);
-#endif
         return;
     }
+#else
+    (void)length;
+    if (!msc_is_dab_plus_)
+        return;
+#endif
 
     static_assert(sizeof(fft_) >= sizeof(dab::ReedSolomon), "fft_ holds RS tables during superframe parse");
     if (!superframe_.push_logical_frame(data, fft_.data()))

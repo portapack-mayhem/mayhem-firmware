@@ -69,10 +69,12 @@ class AacLcDecoder {
 
     uint8_t last_error() const { return error_; }
 
+#ifndef __arm__
     /* For the host harness. */
     uint8_t last_window_sequence() const { return last_window_sequence_; }
     uint8_t last_window_shape() const { return last_window_shape_; }
     bool last_had_tns() const { return last_had_tns_; }
+#endif
 
     /* Last unit's DSE payload: start in bits from the unit start, length in
      * bytes (0: none). In DAB+ it carries the PAD (X-PAD, then two F-PAD bytes)
@@ -169,9 +171,11 @@ class AacLcDecoder {
     bool primed_;
     uint8_t error_;
     uint8_t prev_window_shape_;
+#ifndef __arm__
     uint8_t last_window_sequence_;
     uint8_t last_window_shape_;
     bool last_had_tns_;
+#endif
 
     /* Block-floating-point overlap (int16 mantissas + per-frame scale: >90 dB
      * dynamic range at half the RAM). Spectrum lives in scratch_ during decode(). */
