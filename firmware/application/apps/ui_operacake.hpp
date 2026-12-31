@@ -52,6 +52,7 @@ class OperaCakeView : public View {
     /* The board currently selected for editing in the UI (0..7). */
     uint8_t selected_board() const;
 
+    void refresh_boards();          // fill the board selector
     void refresh_controls();        // sync widgets from manager state
     void refresh_status();          // board count, address and pin check
     void update_mode_visibility();  // show/hide the Manual vs Frequency panel
@@ -82,7 +83,7 @@ class OperaCakeView : public View {
     OptionsField options_board{
         {7 * 8, 2 * 16},
         4,
-        {}};
+        {{"--", 0}}};
 
     OptionsField options_mode{
         {20 * 8, 2 * 16},
@@ -179,6 +180,13 @@ class OperaCakeView : public View {
         Message::ID::DisplayFrameSync,
         [this](const Message* const) {
             this->update_active_label();
+        }};
+
+    /* A board was found, or stopped answering. The manager knows already. */
+    MessageHandlerRegistration message_handler_device_list{
+        Message::ID::I2CDevListChanged,
+        [this](const Message* const) {
+            this->refresh_boards();
         }};
 };
 

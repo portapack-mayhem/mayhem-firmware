@@ -263,8 +263,6 @@ void ReconView::apply_operacake() {
     if (!opera_active)
         return;
 
-    if (!manager.board_present(opera.board))
-        manager.load_and_apply();  // fitted since boot
     opera_fault = !manager.take_over(opera.board, opera.rx_port, opera.tx_port);
 }
 

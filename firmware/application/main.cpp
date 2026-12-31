@@ -181,10 +181,14 @@ static void event_loop() {
         }};
     portapack::setEventDispatcherToUSBSerial(&event_dispatcher);
     i2cdev::I2CDevManager::setEventDispatcher(&event_dispatcher);
-    /* Detect any Opera Cake board(s) and re-apply the saved I2C-mode routing
-     * (manual ports / frequency ranges) from the SD card. I2C-only; never
-     * touches the GPIO/time-mode path that conflicts with the PortaPack. */
-    operacake::OperaCakeManager::instance().load_and_apply();
+    /* Give the Opera Cake boards their saved I2C-mode routing (manual ports /
+     * frequency ranges) from the SD card. I2C-only; never touches the
+     * GPIO/time-mode path that conflicts with the PortaPack. The device scan
+     * started a while ago, an app started below needs its result. */
+    auto& opera_cake = operacake::OperaCakeManager::instance();
+    opera_cake.load();
+    i2cdev::I2CDevManager::wait_for_scan(500);
+    opera_cake.sync();
     system_view.get_navigation_view()->handle_autostart();
     event_dispatcher.run();
 }

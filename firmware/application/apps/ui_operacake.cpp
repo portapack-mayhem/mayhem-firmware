@@ -21,6 +21,7 @@
 
 #include "ui_operacake.hpp"
 #include "ui_operacake_radar.hpp"
+#include "i2cdevmanager.hpp"
 
 #include "string_format.hpp"
 
@@ -77,22 +78,16 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         add_child(&range_rows[i]);
     }
 
-    /* A board fitted since boot gets its saved settings back. Not done when there
-     * is one already: probing puts every board back to its default ports. */
-    if (!manager_.any_board_present())
-        manager_.load_and_apply();
-
-    /* Build the board selector from the present-board list. */
-    OptionsField::options_t board_options;
-    for (uint8_t addr : manager_.boards())
-        board_options.emplace_back(to_string_hex(0x18 + addr, 2), addr);
-    if (board_options.empty())
-        board_options.emplace_back("--", 0);
-    options_board.set_options(board_options);
-    options_board.set_selected_index(0);
+    /* Look for a board fitted since the last scan. It shows up on its own, with
+     * the saved settings, also those of an SD card inserted after boot. */
+    if (!manager_.any_board_present()) {
+        manager_.load();
+        i2cdev::I2CDevManager::manual_scan();
+    }
 
     options_board.on_change = [this](size_t, OptionsField::value_t) {
-        refresh_controls();
+        if (!updating_)
+            refresh_controls();
     };
 
     options_mode.on_change = [this](size_t, OptionsField::value_t v) {
@@ -161,7 +156,7 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
     field_min.set_value(100);
     field_max.set_value(200);
 
-    refresh_controls();
+    refresh_boards();
 }
 
 OperaCakeView::~OperaCakeView() {
@@ -177,6 +172,29 @@ uint8_t OperaCakeView::selected_board() const {
     if (!manager_.any_board_present())
         return 0;
     return static_cast<uint8_t>(options_board.selected_index_value());
+}
+
+void OperaCakeView::refresh_boards() {
+    const auto selected = options_board.selected_index_value();
+    const bool had_board = !button_radar.hidden();
+
+    OptionsField::options_t board_options;
+    for (uint8_t board : manager_.boards())
+        board_options.emplace_back(to_string_hex(0x18 + board, 2), board);
+    if (board_options.empty())
+        board_options.emplace_back("--", 0);
+
+    updating_ = true;
+    options_board.set_options(board_options);
+    options_board.set_by_value(selected);  // the first one if it is gone
+    updating_ = false;
+
+    refresh_controls();
+
+    /* The field with the focus may be gone. Without a parent this view is not
+     * shown, because of the radar for example, and must leave the focus alone. */
+    if (parent() && had_board && !manager_.any_board_present())
+        focus();
 }
 
 void OperaCakeView::refresh_status() {

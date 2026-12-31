@@ -39,6 +39,7 @@
 #ifndef __OPERACAKE_MANAGER_HPP__
 #define __OPERACAKE_MANAGER_HPP__
 
+#include "ch.h"
 #include "rf_path.hpp"
 
 #include <cstddef>
@@ -76,13 +77,8 @@ enum class Mode : uint8_t {
     Frequency = 1,
 };
 
-constexpr size_t max_boards = 8;  // I2C addresses 0x18..0x1F
+constexpr size_t max_boards = 8;  // I2C addresses 0x18..0x1F, without the codec's
 constexpr size_t max_ranges = 8;  // matches HackRF MAX_OPERACAKE_RANGES
-
-/* Jumper address 2 is I2C 0x1A, which belongs to the audio codec (WM8731 on
- * the PortaPack, DA7219 on the HackRF Pro). It is never probed: the codec
- * would take the expander writes as register writes. */
-constexpr uint8_t codec_board = 0x1A - 0x18;
 
 /* The ports A0 (the HackRF side) uses in a frequency band, one to receive and
  * one to transmit. A repeater can so use two antennas within one band. */
@@ -97,10 +93,10 @@ class OperaCakeManager {
    public:
     static OperaCakeManager& instance();
 
-    /* Probe all 8 addresses; (re)populate the present-board list and reset each
-     * present board to the safe default (register control, PA1/PB1, LEDs on).
-     * Returns true if at least one board is present. */
-    bool detect_boards();
+    /* The I2C device manager finds the boards, and drops those that stopped
+     * answering. This takes its list over and gives each new board its routing.
+     * Called from the event loop whenever the list has changed. */
+    void sync();
 
     const std::vector<uint8_t>& boards() const { return present_boards_; }
     bool board_present(uint8_t board) const;
@@ -138,7 +134,8 @@ class OperaCakeManager {
 
     /* Lends a board to an app: whatever the board's mode, the hook above then
      * puts A0 on rx_port to receive and on tx_port to transmit. Selects rx_port
-     * at once. False if the board did not switch. */
+     * at once. False if the board did not switch. A missing board is looked for,
+     * and switched as soon as it is found. */
     bool take_over(uint8_t board, uint8_t rx_port, uint8_t tx_port);
 
     /* Switches the lent board ahead of the radio. False if it did not switch,
@@ -157,19 +154,19 @@ class OperaCakeManager {
 
     /* Persistence (SD card .ini via app_settings). */
     void save() const;
-    void load_and_apply();
+    void load();  // sync() applies it to the boards found later
 
    private:
     OperaCakeManager() = default;
 
-    bool write_reg(uint8_t board, uint8_t reg, uint8_t value);
-    bool read_reg(uint8_t board, uint8_t reg, uint8_t& out);
+    void look_for_boards();
+    void apply_routing(uint8_t board);
     bool route(uint8_t board, uint8_t port);
     void recompute_frequency_flag();
     void apply_target_frequency();
 
     struct BoardState {
-        bool present = false;
+        uint32_t serial = 0;  // of the device found, 0 if there is none
         Mode mode = Mode::Manual;
         uint8_t PA = PA1;
         uint8_t PB = PB1;
@@ -180,6 +177,11 @@ class OperaCakeManager {
     std::vector<uint8_t> present_boards_{};
     std::vector<FreqRange> ranges_{};
     uint8_t current_range_ = 0xFF;  // INVALID_RANGE
+    uint8_t lost_boards_ = 0;       // one bit for each board that stopped answering
+    systime_t looked_at_ = 0;
+
+    uint64_t last_freq_hz_ = 0;  // of the last retune
+    rf::Direction last_direction_ = rf::Direction::Receive;
     bool any_frequency_mode_ = false;
 
     uint8_t taken_board_ = no_port;  // lent by take_over()

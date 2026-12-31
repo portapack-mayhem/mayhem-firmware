@@ -46,6 +46,7 @@ using namespace gpio_control;
 
 #include "i2cdevmanager.hpp"
 #include "i2cdev_ppmod.hpp"
+#include "operacake_manager.hpp"
 
 #include "lpc43xx.inc"
 #include "nvic.h"
@@ -427,6 +428,9 @@ void EventDispatcher::pump_application_queue() {
 
 void EventDispatcher::handle_local_queue() {
     shared_memory.app_local_queue.handle([](Message* const message) {
+        // A message has a single handler, which is for the views.
+        if (message->id == Message::ID::I2CDevListChanged)
+            operacake::OperaCakeManager::instance().sync();
         message_map.send(message);
     });
 }

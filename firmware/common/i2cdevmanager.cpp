@@ -33,12 +33,13 @@
 #include "i2cdev_bh1750.hpp"
 #include "i2cdev_ppmod.hpp"
 #include "i2cdev_sht4x.hpp"
+#include "i2cdev_operacake.hpp"
 
 namespace i2cdev {
 
 // statics
 uint16_t I2CDevManager::scan_interval = 0;
-bool I2CDevManager::force_scan = false;
+volatile bool I2CDevManager::force_scan = false;
 Thread* I2CDevManager::thread;
 std::vector<I2DevListElement> I2CDevManager::devlist;
 Mutex I2CDevManager::mutex_list{};
@@ -99,6 +100,11 @@ bool I2CDevManager::found(uint8_t addr) {
         if (!item.dev->init(addr)) item.dev = nullptr;
     }
 
+    if (!item.dev && (addr >= I2CDEV_OPERACAKE_ADDR_FIRST && addr <= I2CDEV_OPERACAKE_ADDR_LAST)) {
+        item.dev = std::make_unique<I2cDev_OperaCake>();
+        if (!item.dev->init(addr)) item.dev = nullptr;
+    }
+
     // if can't find any driver, add it too with empty, so we won't try to init it again and again
     devlist.push_back(std::move(item));
     return true;
@@ -152,12 +158,12 @@ void I2cDev::got_success() {
 bool I2cDev::i2c_read(uint8_t* reg, uint8_t reg_size, uint8_t* data, uint8_t bytes) {
     if (bytes == 0) return false;
     bool ret = true;
-    if (reg_size > 0 && reg) ret = i2cbus.transmit(addr, reg, reg_size, 150);
+    if (reg_size > 0 && reg) ret = i2cbus.transmit(addr, reg, reg_size, timeout);
     if (!ret) {
         got_error();
         return false;
     }
-    ret = i2cbus.receive(addr, data, bytes, 150);
+    ret = i2cbus.receive(addr, data, bytes, timeout);
     if (!ret)
         got_error();
     else
@@ -178,7 +184,7 @@ bool I2cDev::i2c_write(uint8_t* reg, uint8_t reg_size, uint8_t* data, uint8_t by
     // Copy the data into the buffer after the register data
     memcpy(buffer + reg_size, data, bytes);
     // Transmit the combined data
-    bool result = i2cbus.transmit(addr, buffer, total_size, 150);
+    bool result = i2cbus.transmit(addr, buffer, total_size, timeout);
     if (!result)
         got_error();
     else
@@ -230,6 +236,15 @@ void I2CDevManager::init() {
 
 void I2CDevManager::manual_scan() {
     force_scan = true;
+}
+
+bool I2CDevManager::wait_for_scan(uint32_t max_ms) {
+    const systime_t start = chTimeNow();
+    while (force_scan) {
+        if (chTimeNow() - start >= MS2ST(max_ms)) return false;
+        chThdSleepMilliseconds(5);
+    }
+    return true;
 }
 
 void I2CDevManager::set_autoscan_interval(uint16_t interval) {
