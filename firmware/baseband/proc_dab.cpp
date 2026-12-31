@@ -1114,7 +1114,9 @@ void DabProcessor::configure_job(const PendingConfig& config) {
         viterbi_.reset();
         viterbi_owner_ = ViterbiOwner::None;
     }
+#ifdef PRALINE
     audio_tier_ = 0;
+#endif
     aac_lc_.reset();
     aac_lc_configured_ = false;
     audio_unsupported_ = false;
@@ -1140,10 +1142,12 @@ void DabProcessor::configure_job(const PendingConfig& config) {
     msc_size_cu_ = config.size_cu;
     msc_is_dab_plus_ = config.is_dab_plus;
     msc_enabled_ = true;
+#ifdef PRALINE
     /* The decoder is configured once the first superframe header parses and
      * its stream parameters are known. Classic DAB is Layer II, which this
      * receiver does not decode; tier 1 would feed it to the AAC decoder. */
     audio_tier_ = config.is_dab_plus ? 2 : 0;
+#endif
 }
 
 void DabProcessor::reset_job(bool rehunt) {

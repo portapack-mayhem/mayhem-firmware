@@ -293,7 +293,7 @@ void AacLcDecoder::reset() {
     overlap_scale_ = 0.0f;
     primed_ = false;
     prev_window_shape_ = 0;
-    error_ = kErrNone;
+    DAB_AAC_SET_ERR(kErrNone);
 }
 
 bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats) {

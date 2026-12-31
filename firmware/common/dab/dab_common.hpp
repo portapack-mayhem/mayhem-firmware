@@ -72,13 +72,14 @@ constexpr size_t kBitsPerCif = kCuPerCif * kBitsPerCu;
 
 /* The widest subchannel decoded, per CIF. The baseband sizes its largest
  * buffers from it and refuses anything wider, so the app offers nothing wider.
- * 84 CU (112 kbit/s at EEP 3-A) fits an 88 KB M4 bank; a 128 KB one (HackRF
- * Pro) takes 96 CU, e.g. 96 kbit/s at EEP 2-A. The payload cap is separate:
- * EEP 4-A carries more payload in fewer CU. */
+ * 72 CU (96 kbit/s at EEP 3-A) leaves room in an 88 KB M4 bank for four
+ * transform slots (three-symbol subchannels); a 128 KB one (HackRF Pro) takes
+ * 96 CU, e.g. 96 kbit/s at EEP 2-A. The payload cap is separate: EEP 4-A
+ * carries more payload in fewer CU. */
 #if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
 constexpr size_t kMaxCodedBitsPerCif = 6144;
 #else
-constexpr size_t kMaxCodedBitsPerCif = 5376;
+constexpr size_t kMaxCodedBitsPerCif = 4608;
 #endif
 constexpr size_t kMaxPayloadBitsPerCif = 2688;
 

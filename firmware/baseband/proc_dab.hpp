@@ -132,14 +132,9 @@ class DabProcessor : public BasebandProcessor {
 
     /* Transform windows awaiting the worker, which then demaps into them. A
      * slot is execute()'s while its count is zero and the worker's until the
-     * jobs using it bring it back. Three: the most a subchannel of two
-     * symbols a CIF has out at once (host model, also with the worker 1.4x
-     * slower), and what fits the heap at 84 CU. A missing one erases a symbol. */
-#if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
-    static constexpr size_t kSlots = 4; /* TEST: room for three-symbol subchannels */
-#else
-    static constexpr size_t kSlots = 3;
-#endif
+     * jobs using it bring it back. Four fits three-symbol subchannels (ref + 3
+     * data symbols) alongside the 72 CU (One) / 96 CU (Pro) buffers. */
+    static constexpr size_t kSlots = 4;
     alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_;
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
     std::array<volatile uint8_t, kSlots> slot_refs_;
@@ -529,7 +524,9 @@ class DabProcessor : public BasebandProcessor {
     uint16_t msc_start_cu_;
     uint16_t msc_size_cu_;
     dab::MscSchedule msc_schedule_;
+#ifdef PRALINE
     uint8_t audio_tier_;
+#endif
 
     /* Indices into superframe_.audio_units(), one per playout slot, valid
      * until the next superframe parses 120 ms later. */
