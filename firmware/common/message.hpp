@@ -286,7 +286,10 @@ class BasebandStatisticsMessage : public Message {
 struct ChannelStatistics {
     int32_t max_db;
     size_t count;
-    uint8_t seq;  // the restart it was measured after, see baseband::restart_channel_stats()
+    uint8_t seq;          // the restart it was measured after, see baseband::restart_channel_stats()
+    uint8_t rssi_min{0};  // the RSSI during the same time, all 0 if there is none
+    uint8_t rssi_avg{0};
+    uint8_t rssi_max{0};
 
     constexpr ChannelStatistics(
         int32_t max_db = -120,

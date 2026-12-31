@@ -22,6 +22,7 @@
 #include "baseband_processor.hpp"
 
 #include "portapack_shared_memory.hpp"
+#include "rssi_window.hpp"
 
 #include "message.hpp"
 
@@ -30,7 +31,8 @@ void BasebandProcessor::feed_channel_stats(const buffer_c16_t& channel) {
         channel,
         shared_memory.channel_stats_interval,
         shared_memory.channel_stats_seq,
-        [](const ChannelStatistics& statistics) {
+        [](ChannelStatistics statistics) {
+            rssi_window.take(statistics);
             const ChannelStatisticsMessage channel_stats_message{statistics};
             shared_memory.application_queue.push(channel_stats_message);
         });

@@ -46,17 +46,6 @@ RSSI::RSSI(
 void RSSI::paint(Painter& painter) {
     const auto r = screen_rect();
 
-    constexpr int rssi_sample_range = 256;
-    constexpr float rssi_voltage_min = 0.4;
-#ifdef PRALINE
-    constexpr float rssi_voltage_max = 2.4;
-#else
-    constexpr float rssi_voltage_max = 2.2;
-#endif
-
-    constexpr float adc_voltage_max = 3.3;
-    constexpr int raw_min = (rssi_sample_range * rssi_voltage_min) / adc_voltage_max;
-    constexpr int raw_max = (int)(((rssi_sample_range * rssi_voltage_max) / adc_voltage_max) + 0.5f);
     constexpr int raw_delta = raw_max - raw_min;
 
     if (!vertical_rssi_enabled) {

@@ -22,11 +22,14 @@
 #ifndef __RSSI_STATS_COLLECTOR_H__
 #define __RSSI_STATS_COLLECTOR_H__
 
+#include <algorithm>
 #include <cstdint>
 #include <cstddef>
 
 #include "rssi.hpp"
 #include "message.hpp"
+#include "portapack_shared_memory.hpp"
+#include "rssi_window.hpp"
 
 class RSSIStatisticsCollector {
    public:
@@ -37,25 +40,26 @@ class RSSIStatisticsCollector {
             return;
         }
 
-        if (statistics.count == 0) {
-            const auto value_0 = *p;
-            statistics.min = value_0;
-            statistics.max = value_0;
-        }
-
+        uint32_t min = *p;
+        uint32_t max = min;
+        uint32_t sum = 0;
         const auto end = &p[buffer.count];
         while (p < end) {
             const uint32_t value = *(p++);
-
-            if (statistics.min > value) {
-                statistics.min = value;
-            }
-            if (statistics.max < value) {
-                statistics.max = value;
-            }
-
-            statistics.accumulator += value;
+            min = std::min(min, value);
+            max = std::max(max, value);
+            sum += value;
         }
+        rssi_window.add(min, max, sum, buffer.count, shared_memory.channel_stats_seq);
+
+        if (statistics.count == 0) {
+            statistics.min = min;
+            statistics.max = max;
+        } else {
+            statistics.min = std::min<uint32_t>(statistics.min, min);
+            statistics.max = std::max<uint32_t>(statistics.max, max);
+        }
+        statistics.accumulator += sum;
         statistics.count += buffer.count;
 
         const size_t samples_per_update = buffer.sampling_rate * update_interval;
