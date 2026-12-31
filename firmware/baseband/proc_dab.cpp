@@ -963,11 +963,6 @@ bool DabProcessor::worker_step() {
         barrier();
         jobs_tail_ = tail + 1;
         run_job(job);
-#ifdef PRALINE
-    } else if (sbr_pending_) {
-        finish_sbr();
-#endif
-    } else if (advance_audio_decode()) {
     } else if (viterbi_.busy()) {
         advance_viterbi();
     } else if (fic_ready_) {
@@ -975,7 +970,11 @@ bool DabProcessor::worker_step() {
     } else if (msc_pending_) {
         msc_pending_ = false;
         start_msc_codeword();
-    } else {
+#ifdef PRALINE
+    } else if (sbr_pending_) {
+        finish_sbr();
+#endif
+    } else if (!advance_audio_decode()) {
         worked = false;
     }
 

@@ -154,7 +154,9 @@ class AacLcDecoder {
     bool decode_ics_info(BitReader& br, Ics& ics);
     bool decode_section_data(BitReader& br, Ics& ics);
     bool decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_gain);
+#ifdef PRALINE
     bool decode_pulse_data(BitReader& br, const Ics& ics);
+#endif
     bool decode_tns_data(BitReader& br, Ics& ics);
     bool decode_spectral_data(BitReader& br, const Ics& ics, float* spec);
     bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
