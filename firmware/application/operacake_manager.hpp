@@ -89,6 +89,8 @@ struct FreqRange {
     uint8_t tx_port;
 };
 
+/* The event loop owns the settings. Other threads may retune, and so only call
+ * on_frequency_changed(): the routing is behind a mutex. */
 class OperaCakeManager {
    public:
     static OperaCakeManager& instance();
@@ -98,14 +100,13 @@ class OperaCakeManager {
      * Called from the event loop whenever the list has changed. */
     void sync();
 
+    /* Called each second from the event loop. Searches for the boards that stopped
+     * answering, but not while sending: one found then would switch its antenna. */
+    void search_lost_boards();
+
     const std::vector<uint8_t>& boards() const { return present_boards_; }
     bool board_present(uint8_t board) const;
     bool any_board_present() const { return !present_boards_.empty(); }
-
-    /* The only switching primitive. Validates PA/PB and issues a single I2C
-     * write to the OUTPUT register. Returns 0 on success, non-zero on a bad
-     * combination or I2C failure. */
-    uint8_t activate_ports(uint8_t board, uint8_t PA, uint8_t PB);
 
     /* Reads the switch lines back. False if the board does not answer, if OE
      * is not high, or if a line does not follow the expander's output. */
@@ -130,17 +131,23 @@ class OperaCakeManager {
      * boards to its RX or TX port, but only when the port actually changes.
      * Cheap no-op when no board is in Frequency mode or taken over. */
     void on_frequency_changed(uint64_t freq_hz, rf::Direction direction);
+
+    /* Called when the transmitter is turned off. The antenna stays the same, but
+     * lost boards are searched for again. */
+    void transmission_ended();
     uint8_t current_range() const { return current_range_; }
 
     /* Lends a board to an app: whatever the board's mode, the hook above then
      * puts A0 on rx_port to receive and on tx_port to transmit. Selects rx_port
      * at once. False if the board did not switch. A missing board is looked for,
-     * and switched as soon as it is found. */
+     * and switched as soon as it is found. Nothing is lent if the board or a port
+     * does not exist. */
     bool take_over(uint8_t board, uint8_t rx_port, uint8_t tx_port);
 
-    /* Switches the lent board ahead of the radio. False if it did not switch,
-     * or if no board is lent. */
-    bool select(rf::Direction direction);
+    /* Puts the lent board on tx_port, whatever port it should be on already, and
+     * reads it back. To be called right before each transmission that must not go
+     * out on another antenna. False if the board is not on that port for sure. */
+    bool confirm_transmit();
 
     /* Ends take_over() and puts the board's own routing back. */
     void release();
@@ -152,16 +159,26 @@ class OperaCakeManager {
     /* Cheap early-out flag for the tune hook. */
     bool any_frequency_mode() const { return any_frequency_mode_; }
 
-    /* Persistence (SD card .ini via app_settings). */
-    void save() const;
-    void load();  // sync() applies it to the boards found later
+    /* Persistence (SD card .ini via app_settings). Applied to the boards that are
+     * there, and by sync() to those found later. */
+    void save();
+    void load();
+    bool has_settings() const { return has_settings_; }
 
    private:
-    OperaCakeManager() = default;
+    OperaCakeManager() { chMtxInit(&mutex_); }
 
+    /* These need the mutex, which a thread can't lock twice: they never call a
+     * public function that locks it. */
     void look_for_boards();
     void apply_routing(uint8_t board);
+    void apply_ports(uint8_t board);
+    bool activate_ports(uint8_t board, uint8_t PA, uint8_t PB);
     bool route(uint8_t board, uint8_t port);
+    void route_frequency(uint64_t freq_hz, rf::Direction direction);
+    bool select(rf::Direction direction);
+    void set_direction(rf::Direction direction);
+    void give_back();
     void recompute_frequency_flag();
     void apply_target_frequency();
 
@@ -170,9 +187,10 @@ class OperaCakeManager {
         Mode mode = Mode::Manual;
         uint8_t PA = PA1;
         uint8_t PB = PB1;
-        uint8_t routed = no_port;  // port A0 is on, no_port if not known
+        uint8_t routed = no_port;  // port A0 is on while B0 mirrors it, else no_port
     };
 
+    Mutex mutex_{};
     BoardState state_[max_boards]{};
     std::vector<uint8_t> present_boards_{};
     std::vector<FreqRange> ranges_{};
@@ -183,6 +201,7 @@ class OperaCakeManager {
     uint64_t last_freq_hz_ = 0;  // of the last retune
     rf::Direction last_direction_ = rf::Direction::Receive;
     bool any_frequency_mode_ = false;
+    bool has_settings_ = false;  // from the card or from the user, not only the defaults
 
     uint8_t taken_board_ = no_port;  // lent by take_over()
     uint8_t taken_rx_ = PA1;

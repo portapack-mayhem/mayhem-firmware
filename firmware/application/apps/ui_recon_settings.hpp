@@ -245,7 +245,7 @@ class ReconSetupViewOpera : public View {
 
     OptionsField options_board{
         {13 * 8, 52},
-        4,
+        5,
         {}};
 
     OptionsField options_rx;

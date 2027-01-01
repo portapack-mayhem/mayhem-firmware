@@ -143,6 +143,7 @@ void TransmitterModel::disable() {
     enabled_ = false;
 
     radio::disable();
+    operacake::OperaCakeManager::instance().transmission_ended();
 
     rtc_time::signal_tick_second -= signal_token_tick_second;
 }

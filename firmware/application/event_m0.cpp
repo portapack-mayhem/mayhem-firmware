@@ -447,6 +447,7 @@ void EventDispatcher::handle_rtc_tick() {
     }
 
     rtc_time::on_tick_second();
+    operacake::OperaCakeManager::instance().search_lost_boards();
 
     portapack::persistent_memory::cache::persist();
 }

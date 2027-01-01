@@ -78,12 +78,15 @@ OperaCakeView::OperaCakeView(NavigationView& nav)
         add_child(&range_rows[i]);
     }
 
-    /* Look for a board fitted since the last scan. It shows up on its own, with
-     * the saved settings, also those of an SD card inserted after boot. */
-    if (!manager_.any_board_present()) {
+    /* The settings of an SD card inserted after boot: saving would replace them.
+     * With a board, those in use are kept, even if they could not be saved. */
+    if (!manager_.any_board_present() || !manager_.has_settings())
         manager_.load();
+
+    /* Look for a board fitted since the last scan. It shows up on its own, with
+     * the saved settings. */
+    if (!manager_.any_board_present())
         i2cdev::I2CDevManager::manual_scan();
-    }
 
     options_board.on_change = [this](size_t, OptionsField::value_t) {
         if (!updating_)

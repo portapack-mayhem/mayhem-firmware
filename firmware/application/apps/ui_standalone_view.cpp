@@ -436,6 +436,7 @@ static void apply_standalone_rx_bandwidth(uint32_t sample_rate_hz, uint32_t requ
 
 static void ext_radio_disable() {
     radio::disable();
+    operacake::OperaCakeManager::instance().transmission_ended();
     standalone_radio_active = false;
     standalone_radio_tx = false;
 }

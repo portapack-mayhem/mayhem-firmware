@@ -53,9 +53,8 @@ EventDispatcher* I2CDevManager::_eventDispatcher;
 
 bool I2CDevManager::found(uint8_t addr) {
     // check if present already
-    for (size_t i = 0; i < devlist.size(); i++) {
-        if (devlist[i].addr == addr) return false;
-    }
+    auto known = std::find_if(devlist.begin(), devlist.end(), [addr](const I2DevListElement& x) { return x.addr == addr; });
+    if (known != devlist.end() && !known->retry) return false;
     // try to find a suitable driver
     I2DevListElement item;
     item.addr = addr;
@@ -102,7 +101,15 @@ bool I2CDevManager::found(uint8_t addr) {
 
     if (!item.dev && (addr >= I2CDEV_OPERACAKE_ADDR_FIRST && addr <= I2CDEV_OPERACAKE_ADDR_LAST)) {
         item.dev = std::make_unique<I2cDev_OperaCake>();
-        if (!item.dev->init(addr)) item.dev = nullptr;
+        if (!item.dev->init(addr)) {
+            item.retry = item.dev->transfer_failed();
+            item.dev = nullptr;
+        }
+    }
+
+    if (known != devlist.end()) {  // it was a retry
+        *known = std::move(item);
+        return known->dev != nullptr;
     }
 
     // if can't find any driver, add it too with empty, so we won't try to init it again and again
@@ -316,8 +323,8 @@ bool I2CDevManager::scan() {
     }
     // remove those not present
     for (size_t i = 0; i < devlist.size(); ++i) {
-        if (std::find(currList.begin(), currList.end(), devlist[i].addr) == currList.end()) {
-            // found on our list, but now not discovered, so remove it
+        if (std::find(currList.begin(), currList.end(), devlist[i].addr) == currList.end() && !i2cbus.probe(devlist[i].addr, 50)) {
+            // found on our list, but now not discovered, not even with a second try, so remove it
             devlist[i].addr = 0;  // mark to delete
             changed = true;
         }

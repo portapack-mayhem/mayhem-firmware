@@ -24,6 +24,7 @@
 namespace i2cdev {
 
 uint32_t I2cDev_OperaCake::last_serial = 0;
+std::atomic<bool> I2cDev_OperaCake::transmitting{false};
 
 bool I2cDev_OperaCake::init(uint8_t addr_) {
     /* The codec would take the writes below as register writes. */
@@ -32,23 +33,48 @@ bool I2cDev_OperaCake::init(uint8_t addr_) {
 
     addr = addr_;
     model = I2CDEVMDL_OPERACAKE;
-    query_interval = 0;  // nothing to poll
+    query_interval = 1;
     timeout = MS2ST(100);
 
-    /* A board reads both registers back, another device hardly would. */
+    /* A board that is still set up keeps its antenna: it may be in use for a
+     * transmission, when a scan missed it for instance. */
     uint8_t output = 0;
     uint8_t config = 0xFF;
-    if (!write_output(default_output) ||
-        !write8_1(reg_config, 0x00) ||  // all pins are outputs
+    if (!read_register(reg_output, output) || !read_register(reg_config, config))
+        return false;
+    const bool is_set_up = config == 0x00 && (output & fixed_bits) == (default_output & fixed_bits);
+    if (!is_set_up && transmitting) {
+        got_error();  // the next scan tries again
+        return false;
+    }
+    const uint8_t wanted = is_set_up ? output : default_output;
+
+    /* A board reads both registers back, another device hardly would. */
+    if (!write_output(wanted) ||
+        !write8_1(reg_config, 0x00) ||    // all pins are outputs
+        !write8_1(reg_polarity, 0x00) ||  // for read_pins()
         !read_register(reg_output, output) ||
         !read_register(reg_config, config) ||
-        output != default_output || config != 0x00)
+        output != wanted || config != 0x00)
         return false;
-
-    write8_1(reg_polarity, 0x00);  // for read_pins()
 
     serial_ = ++last_serial;
     return true;
+}
+
+/* A board that is gone is dropped after the usual number of errors. One that lost
+ * its power for a moment has inputs only: it is dropped too, and gets its ports
+ * back when it is found again. */
+void I2cDev_OperaCake::update() {
+    /* The device list is not locked here, and another thread may use the board. */
+    I2CDevManager::with_device<I2cDev_OperaCake>(addr, model, [](I2cDev_OperaCake& device) {
+        uint8_t config = 0;
+        if (!device.read_register(reg_config, config))
+            return false;
+        if (config != 0x00)
+            device.need_del = true;
+        return true;
+    });
 }
 
 bool I2cDev_OperaCake::write_output(uint8_t value) {

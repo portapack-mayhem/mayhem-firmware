@@ -929,7 +929,9 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
                         audio::output::stop();
                 }
             }
-            if (db > squelch)  // MATCHING LEVEL
+            // With a move pending this entry is done, after a repeat for instance: don't lock, and record, it again
+            const bool leaving = stepper != 0 || index_stepper != 0;
+            if (db > squelch && !leaving)  // MATCHING LEVEL
             {
                 freq_lock++;
                 timer += time_interval;  // give some more time for next lock
@@ -1427,17 +1429,6 @@ void ReconView::start_repeat() {
             return;
         }
 
-        // Never transmit on the receive antenna: check that the switch is over.
-        if (opera_active) {
-            auto& manager = operacake::OperaCakeManager::instance();
-            if (!manager.select(rf::Direction::Transmit) || !manager.pins_ok(opera.board)) {
-                stop_repeat(false);
-                recon_pause();  // or each new lock would add an error box
-                show_error("Opera Cake did not switch\nto the repeat antenna.\nNothing was sent.");
-                return;
-            }
-        }
-
         // Update the sample rate in proc_replay baseband.
         baseband::set_sample_rate(metadata->sample_rate,
                                   static_cast<OversampleRate>(schedule.total_factor));
@@ -1486,6 +1477,17 @@ void ReconView::start_repeat() {
             else
                 break;
         }
+    }
+
+    // Never transmit on the receive antenna. Each repetition checks it, and after the delay: the board can fail at any time.
+    if (opera_active && !operacake::OperaCakeManager::instance().confirm_transmit()) {
+        const bool repeated = repeat_cur_rep > 0;
+        reader.reset();  // stop_repeat() deletes or renames the file
+        stop_repeat(false);
+        recon_pause();  // or each new lock would add an error box
+        show_error(std::string{"Opera Cake did not switch\nto the repeat antenna.\n"} +
+                   (repeated ? "Repeat stopped." : "Nothing was sent."));
+        return;
     }
 
     // Only now, or there would be a carrier during the delay. Each repetition needs it, stop_repeat() ends the previous one.

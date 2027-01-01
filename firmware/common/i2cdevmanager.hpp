@@ -63,6 +63,8 @@ class I2cDev {
     void unlockDevice();  // unlocks the device's "mutex"
     inline bool isLocked() { return mtx != 0; }
 
+    bool transfer_failed() const { return errcnt != 0; }  // true if the last transfer failed
+
     bool need_del = false;                // device can self destruct, and re-init when new scan discovers it
     I2C_DEVMDL model = I2CDEVMDL_NOTSET;  // overwrite it in the init()!!!
     uint8_t query_interval = 5;           // in seconds. can be overriden in init() if necessary
@@ -81,6 +83,7 @@ class I2DevListElement {
    public:
     uint8_t addr = 0;                       // i2c addr of the device
     std::unique_ptr<I2cDev> dev = nullptr;  // device driver if any
+    bool retry = false;                     // the init failed because of the bus, not because it is another device. the next scan tries again
 };
 
 class I2CDevManager {

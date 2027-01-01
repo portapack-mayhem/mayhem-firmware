@@ -203,10 +203,13 @@ ReconSetupViewOpera::ReconSetupViewOpera(Rect parent_rect, const ReconOperaCake&
                   &options_tx});
 
     OptionsField::options_t boards;
-    for (uint8_t board : operacake::OperaCakeManager::instance().boards())
+    const auto& manager = operacake::OperaCakeManager::instance();
+    for (uint8_t board : manager.boards())
         boards.emplace_back("0x" + to_string_hex(0x18 + board, 2), board);
     if (boards.empty())
         boards.emplace_back("none", opera.board);
+    else if (opera.enabled && opera.board < operacake::max_boards && !manager.board_present(opera.board))  // or saving would choose another one
+        boards.emplace_back("0x" + to_string_hex(0x18 + opera.board, 2) + "?", opera.board);
     options_board.set_options(boards);
 
     checkbox_enabled.set_value(opera.enabled);
