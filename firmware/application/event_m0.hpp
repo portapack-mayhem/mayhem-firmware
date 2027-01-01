@@ -109,8 +109,9 @@ class EventDispatcher {
 
     /* Runs fn(arg) on the event loop's own thread and returns when it has run.
      * For the serial shell: whatever builds or destroys a view belongs on the
-     * thread, and the stack, that the views live on. */
-    void run_in_event_loop(void (*fn)(void*), void* arg);
+     * thread, and the stack, that the views live on.
+     * False if it has not run in that time. It still may later, so arg has to stay. */
+    bool run_in_event_loop(void (*fn)(void*), void* arg, const systime_t timeout = TIME_INFINITE);
 
     template <typename F>
     void run_in_event_loop(F&& fn) {

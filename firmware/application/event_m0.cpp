@@ -508,29 +508,49 @@ ui::Widget* EventDispatcher::touch_widget(ui::Widget* const w, ui::TouchEvent ev
     return nullptr;
 }
 
+// The USB and the I2C shell take turns, as there is room for one request of each kind.
+static MUTEX_DECL(shell_mutex);
+
 void EventDispatcher::emulateTouch(ui::TouchEvent event) {
+    chMtxLock(&shell_mutex);
     injected_touch_event = &event;
     while (injected_touch_event != nullptr) {
         chThdSleepMilliseconds(5);
     }
     injected_touch_event = nullptr;  // to clean event_mo.cpp, compile warning error : "storing the address of local variable 'event' in 'this_4(D)->injected_touch_event' [-Wdangling-pointer=]"
+    chMtxUnlock();
 }
 
-void EventDispatcher::run_in_event_loop(void (*fn)(void*), void* arg) {
+bool EventDispatcher::run_in_event_loop(void (*fn)(void*), void* arg, const systime_t timeout) {
+    const systime_t start = chTimeNow();
+    const auto wait = [&] {
+        chThdSleepMilliseconds(5);
+        return timeout == TIME_INFINITE || chTimeNow() - start < timeout;
+    };
+
+    while (!chMtxTryLock(&shell_mutex)) {
+        if (!wait())
+            return false;
+    }
     injected_call_arg = arg;
     injected_call = fn;
-    while (injected_call != nullptr) {
-        chThdSleepMilliseconds(5);
+    while (injected_call != nullptr && wait()) {
     }
+    const bool done = injected_call == nullptr;
+    chMtxUnlock();
+    return done;
 }
 
 bool EventDispatcher::emulateKeyboard(ui::KeyboardEvent event) {
+    chMtxLock(&shell_mutex);
     injected_keyboard_event = &event;
     while (injected_keyboard_event != nullptr) {
         chThdSleepMilliseconds(5);
     }
     injected_keyboard_event = nullptr;  // to clean event_mo.cpp, compile warning error : "storing the address of local variable 'event' in 'this_4(D)->injected_keyboard_event' [-Wdangling-pointer=]"
-    return injected_keyboard_taken;
+    const bool taken = injected_keyboard_taken;
+    chMtxUnlock();
+    return taken;
 }
 
 bool EventDispatcher::on_keyboard_event(ui::KeyboardEvent event) {
@@ -603,6 +623,7 @@ void EventDispatcher::wait_finish_frame() {
 }
 
 void EventDispatcher::enter_shell_working_mode() {
+    chMtxLock(&shell_mutex);  // until exit_shell_working_mode()
     waiting_for_shellmode = true;
 
     while (waiting_for_shellmode) {
@@ -612,6 +633,7 @@ void EventDispatcher::enter_shell_working_mode() {
 
 void EventDispatcher::exit_shell_working_mode() {
     shellmode_active = false;
+    chMtxUnlock();
 }
 
 void EventDispatcher::handle_switches() {

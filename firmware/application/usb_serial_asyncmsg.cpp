@@ -62,13 +62,16 @@ bool UsbSerialAsyncmsg::set_buffered(bool buffered) {
     return !buffered || buffer != nullptr;
 }
 
-void UsbSerialAsyncmsg::print_buffer(BaseSequentialStream* chp) {
-    if (buffer_used > 0)
-        chSequentialStreamWrite(chp, (const uint8_t*)buffer, buffer_used);
-    if (buffer_lost > 0)
-        chprintf(chp, "(%d more did not fit)\r\n", buffer_lost);
+const char* UsbSerialAsyncmsg::buffered(size_t& size) {
+    size = buffer_used;
+    return buffer;
+}
+
+uint32_t UsbSerialAsyncmsg::forget_buffered() {
+    const uint32_t lost = buffer_lost;
     buffer_used = 0;
     buffer_lost = 0;
+    return lost;
 }
 
 /// value

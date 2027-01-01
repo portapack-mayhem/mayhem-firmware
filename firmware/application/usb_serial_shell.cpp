@@ -77,16 +77,16 @@ static ui::NavigationView* get_navigation_view() {
 }
 
 // Closes the app in the thread it runs in, so that the radio, the baseband and the SD card
-// are at rest before a restart.
+// are at rest before a restart. Goes on without that if the app hangs.
 static void close_app() {
-    auto nav = get_navigation_view();
-    if (nav)
-        getEventDispatcherInstance()->run_in_event_loop([&] { nav->home(false); });
+    const auto go_home = [](void*) { get_navigation_view()->home(false); };
+    if (get_navigation_view())
+        getEventDispatcherInstance()->run_in_event_loop(go_home, nullptr, S2ST(2));
     m4_request_shutdown();
     chThdSleepMilliseconds(50);
 }
 
-// Restarts the device after about 2 s, for when an app hangs and close_app() never returns.
+// Restarts the device after about 2 s, for when an app hangs.
 static void start_watchdog() {
     WWDT_MOD = WWDT_MOD_WDEN | WWDT_MOD_WDRESET;
     WWDT_TC = 6000000;
@@ -615,8 +615,14 @@ static void cpld_info(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 }
 
-// walks throught the given widget's childs in recurse to get all support text and pass it to a callback function
-static void widget_collect_accessibility(BaseSequentialStream* chp, ui::Widget* w, void (*callback)(BaseSequentialStream*, const std::string&, const std::string&), ui::Widget* focusedWidget) {
+// For output while the event loop, and so the whole UI, waits for a command. False if the host takes
+// nothing for 3 s: one that was closed in the middle must not freeze the device.
+static bool write_or_give_up(BaseSequentialStream* chp, const char* data, size_t size) {
+    return size == 0 || chnWriteTimeout((BaseChannel*)chp, (const uint8_t*)data, size, S2ST(3)) == size;
+}
+
+// walks throught the given widget's childs in recurse to get all support text and pass it to a callback function, until that returns false
+static bool widget_collect_accessibility(BaseSequentialStream* chp, ui::Widget* w, bool (*callback)(BaseSequentialStream*, const std::string&, const std::string&), ui::Widget* focusedWidget) {
     for (auto child : w->children()) {
         if (!child->hidden()) {
             std::string res = "";
@@ -629,20 +635,19 @@ static void widget_collect_accessibility(BaseSequentialStream* chp, ui::Widget* 
                 if (strtype.empty()) strtype = "Widget";
                 strtype += "*";
             }
-            if (callback != NULL && (focused || !res.empty())) callback(chp, res, strtype);
-            widget_collect_accessibility(chp, child, callback, focusedWidget);
+            if (callback != NULL && (focused || !res.empty()) && !callback(chp, res, strtype)) return false;
+            if (!widget_collect_accessibility(chp, child, callback, focusedWidget)) return false;
         }
     }
+    return true;
 }
 
 // callback when it found any response from a widget
-static void accessibility_callback(BaseSequentialStream* chp, const std::string& strResult, const std::string& wgType) {
-    if (!wgType.empty()) {
-        chprintf(chp, "[");
-        chprintf(chp, wgType.c_str());
-        chprintf(chp, "] ");
-    }
-    chprintf(chp, "%s\r\n", strResult.c_str());
+static bool accessibility_callback(BaseSequentialStream* chp, const std::string& strResult, const std::string& wgType) {
+    const std::string type = wgType.empty() ? "" : "[" + wgType + "] ";
+    return write_or_give_up(chp, type.c_str(), type.length()) &&
+           write_or_give_up(chp, strResult.c_str(), strResult.length()) &&
+           write_or_give_up(chp, "\r\n", 2);
 }
 
 // gets all widget's accessibility helper text
@@ -662,9 +667,9 @@ static void cmd_accessibility_readall(BaseSequentialStream* chp, int argc, char*
     }
     // An app can add and delete widgets at any time, so it has to wait meanwhile.
     evtd->enter_shell_working_mode();
-    widget_collect_accessibility(chp, wg, accessibility_callback, evtd->getFocusedWidget());
+    const bool ok = widget_collect_accessibility(chp, wg, accessibility_callback, evtd->getFocusedWidget());
     evtd->exit_shell_working_mode();
-    chprintf(chp, "ok\r\n");
+    chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
 }
 
 // gets focused widget's accessibility helper text
@@ -1382,9 +1387,14 @@ static void cmd_asyncmsg(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (strcmp(argv[0], "read") == 0) {
         // Messages come from the event loop's thread, so none is added meanwhile.
         evtd->enter_shell_working_mode();
-        UsbSerialAsyncmsg::print_buffer(chp);
+        size_t size = 0;
+        const char* const messages = UsbSerialAsyncmsg::buffered(size);
+        const bool ok = write_or_give_up(chp, messages, size);
+        const uint32_t lost = ok ? UsbSerialAsyncmsg::forget_buffered() : 0;
         evtd->exit_shell_working_mode();
-        chprintf(chp, "ok\r\n");
+        if (lost > 0)
+            chprintf(chp, "(%d more did not fit)\r\n", lost);
+        chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
         return;
     }
 

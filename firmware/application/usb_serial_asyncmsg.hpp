@@ -45,7 +45,8 @@ class UsbSerialAsyncmsg {
 
     // Keep the messages until they are read. False if there is no memory for that.
     static bool set_buffered(bool buffered);
-    static void print_buffer(BaseSequentialStream* chp);
+    static const char* buffered(size_t& size);
+    static uint32_t forget_buffered();  // returns how many more did not fit
 };
 
 /*Notes:
