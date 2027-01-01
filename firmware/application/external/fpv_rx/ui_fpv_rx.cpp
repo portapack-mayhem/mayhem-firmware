@@ -21,6 +21,8 @@
 
 #include "ui_fpv_rx.hpp"
 
+#include "fpv_ram_code.hpp"
+
 #include "lpc43xx_cpp.hpp"
 #include "portapack.hpp"
 #include "portapack_shared_memory.hpp"
@@ -102,11 +104,16 @@ FpvRxView::FpvRxView(NavigationView& nav)
         &field_vga,
         &rssi,
         &text_status,
+        &field_colour,
         &field_polarity,
         &picture,
         &text_load,
         &button_scan,
         &button_full,
+        &labels_auto,
+        &field_afc,
+        &field_agc,
+        &text_fine,
     });
 
     for (size_t v = 0; v < grey_.size(); v++) {
@@ -139,7 +146,22 @@ FpvRxView::FpvRxView(NavigationView& nav)
     field_frequency.set_step(1000000);
     field_frequency.updated = [this](rf::Frequency) {
         cancel_scan();
+        tune_.reset();
         sync_channel_to_frequency();
+    };
+
+    ram_code_make();
+
+    field_afc.set_by_value(afc_ ? 1 : 0);
+    field_afc.on_change = [this](size_t, OptionsField::value_t v) {
+        afc_ = v ? 1 : 0;
+        tune_.reset();
+        if (scan_ == Scan::Off) tune_fine();
+    };
+    field_agc.set_by_value(agc_ ? 1 : 0);
+    field_agc.on_change = [this](size_t, OptionsField::value_t v) {
+        agc_ = v ? 1 : 0;
+        gain_.reset();
     };
 
     button_scan.on_select = [this](Button&) {
@@ -151,6 +173,14 @@ FpvRxView::FpvRxView(NavigationView& nav)
     };
     picture.on_tap = [this]() {
         open_full();
+    };
+
+    fpv::cell_runs(false, FpvRxRows::small_width, runs_small_);
+    fpv::cell_runs(true, FpvRxRows::wide_width, runs_wide_);
+    field_colour.set_by_value(colour_ ? 1 : 0);
+    if (colour_) palette_make();
+    field_colour.on_change = [this](size_t, OptionsField::value_t v) {
+        set_colour(v != 0);
     };
 
     field_polarity.set_by_value(polarity_ <= 2 ? polarity_ : 0);
@@ -172,8 +202,7 @@ FpvRxView::FpvRxView(NavigationView& nav)
 }
 
 FpvRxView::~FpvRxView() {
-    if (scan_ != Scan::Off) receiver_model.set_target_frequency(scan_return_);
-    frequency_ = static_cast<uint64_t>(receiver_model.target_frequency());
+    frequency_ = static_cast<uint64_t>(field_frequency.value());
     receiver_model.disable();
     baseband::shutdown();
 }
@@ -185,8 +214,8 @@ void FpvRxView::focus() {
 /* The channel field follows the frequency: its name where the frequency is a
  * channel's, "--" anywhere else. */
 void FpvRxView::sync_channel_to_frequency() {
-    const auto mhz = static_cast<int32_t>(receiver_model.target_frequency() / 1000000);
-    const bool exact = (receiver_model.target_frequency() % 1000000) == 0;
+    const auto mhz = static_cast<int32_t>(field_frequency.value() / 1000000);
+    const bool exact = (field_frequency.value() % 1000000) == 0;
     size_t index = 0;
     if (exact) {
         for (size_t band = 0; band < 5 && !index; band++) {
@@ -224,9 +253,18 @@ void FpvRxView::open_full() {
     send_config();
 }
 
+/* The tables are made before the M4 is told, and given back after: a row
+ * that arrives with colour while there are none is drawn grey. */
+void FpvRxView::set_colour(const bool on) {
+    colour_ = on ? 1 : 0;
+    if (on && !palette_) palette_make();
+    send_config();
+    if (!on) palette_.reset();
+}
+
 void FpvRxView::send_config() {
     const uint8_t layout = full_ ? (turned_ ? 2 : 1) : 0;
-    const FpvRxConfigureMessage message{polarity_, layout};
+    const FpvRxConfigureMessage message{polarity_, layout, colour_};
     shared_memory.baseband_message = &message;
     lpc43xx::creg::m0apptxevent::assert_event();
     auto count = 200000000u;
@@ -269,7 +307,8 @@ int32_t offset_100khz(const int32_t cross, const int32_t dot) {
 }  // namespace
 
 void FpvRxView::start_scan() {
-    if (scan_ == Scan::Off) scan_return_ = receiver_model.target_frequency();
+    if (scan_ == Scan::Off) scan_return_ = field_frequency.value();
+    tune_.reset();
     scan_ = Scan::Sweep;
     scan_index_ = 0;
     scan_best_index_ = 0;
@@ -342,6 +381,8 @@ void FpvRxView::scan_finish(const bool found) {
     const rf::Frequency go = found ? channel_hz(scan_best_index_) : scan_return_;
     receiver_model.set_target_frequency(go);
     field_frequency.set_value(go);
+    tune_.reset();
+    gain_.reset();
     sync_channel_to_frequency();
     text_status.set(found ? "Found" : "No video found");
     status_since_ = chTimeNow();
@@ -355,6 +396,54 @@ void FpvRxView::scan_finish(const bool found) {
  * rightmost column, or the leftmost when the picture is turned the other way
  * (the M4 then writes each row from its end). Rows of a picture that is not
  * on show, or that arrive during a scan, are only taken. */
+static_assert(sizeof(ui::Color) == sizeof(uint16_t), "a pixel is 16 bits");
+
+/* The two loops of fpv_ram_code.hpp copied to this core's own RAM, where
+ * they are run, and what they need to know of the LCD's wiring: its data on
+ * GPIO port 3, masked to the eight lines, and WR on GPIO1[10], as
+ * portapack::IO has them (lcd_write_data). */
+void FpvRxView::palette_make() {
+    palette_ = std::make_unique<fpv::Palette>();
+    palette_->build();
+}
+
+void FpvRxView::ram_code_make() {
+    const auto head = reinterpret_cast<const uint32_t*>(reinterpret_cast<uintptr_t>(&fpv::ram_code) & ~uintptr_t{1});
+    const size_t words = (head[0] + 3) / 4;
+    ram_code_ = std::make_unique<uint32_t[]>(words);
+    for (size_t i = 0; i < words; i++) ram_code_[i] = head[2 + i];
+    const auto at = reinterpret_cast<uintptr_t>(ram_code_.get()) + 1; /* Thumb */
+    grey_row_ = reinterpret_cast<RowLoop>(at);
+    colour_row_ = reinterpret_cast<RowLoop>(at + head[1]);
+}
+
+/* One row to the screen, where start_pixels() has said. With colour its
+ * pixels are made on the way, of the row's greys and its 36 cells of colour. */
+void FpvRxView::put_row(const uint8_t* const row, const uint32_t kind, const size_t pixels) {
+    fpv::RowJob job;
+    job.grey = row;
+    job.data = &LPC_GPIO->MPIN[3];
+    job.wr_clear = &LPC_GPIO->CLR[1];
+    job.wr_set = &LPC_GPIO->SET[1];
+    job.wr_bit = 1U << 10;
+    if ((kind & FpvRxRows::kind_colour) && palette_) {
+        const uint32_t which = kind & FpvRxRows::kind_picture;
+        const uint8_t* const cells = row + FpvRxRows::wide_width;
+        const uint8_t* const runs = which ? runs_wide_ : runs_small_;
+        const bool reversed = which == 2;
+        job.cells = reversed ? cells + 2 * (fpv::kChromaCells - 1) : cells;
+        job.runs = reversed ? runs + (fpv::kChromaCells - 1) : runs;
+        job.step = reversed ? -1 : 1;
+        job.sat = palette_->sat();
+        job.cell_tables = palette_->cell_tables();
+        colour_row_(&job);
+    } else {
+        job.lut = reinterpret_cast<const uint16_t*>(grey_.data());
+        job.pixels = pixels;
+        grey_row_(&job);
+    }
+}
+
 void FpvRxView::draw_rows(FpvRxRows& rows) {
     const auto area = picture.screen_rect();
     const bool small = scan_ == Scan::Off && !full_ && picture.shown() &&
@@ -364,24 +453,28 @@ void FpvRxView::draw_rows(FpvRxRows& rows) {
                       whole.height() >= static_cast<int>(FpvRxRows::wide_width);
     const uint32_t head = rows.head;
     uint32_t tail = rows.tail;
-    while (tail != head) {
+    /* Not more than a picture's worth at once: should the rows ever come
+     * faster than they can be drawn, the touch screen, the keys and the
+     * serial port still get their turn between two lots. */
+    uint32_t most = 256;
+    while (tail != head && most--) {
         const uint32_t slot = tail % FpvRxRows::slots;
         const uint32_t y = rows.y[slot];
-        const uint32_t kind = rows.kind[slot];
+        const uint32_t kind = rows.kind[slot] & FpvRxRows::kind_picture;
         uint32_t n = 1;
         if (kind == 0) {
             while (tail + n != head && slot + n < FpvRxRows::slots &&
-                   rows.kind[slot + n] == 0 && rows.y[slot + n] == y + n) n++;
+                   (rows.kind[slot + n] & FpvRxRows::kind_picture) == 0 && rows.y[slot + n] == y + n) n++;
             if (small && y + n <= FpvRxRows::small_height) {
                 display.start_pixels({area.left(), static_cast<Coord>(area.top() + y), static_cast<Dim>(FpvRxRows::small_width), static_cast<Dim>(n)});
                 for (uint32_t k = 0; k < n; k++) {
-                    display.stream_pixels_lut(rows.pixels[slot + k], grey_.data(), FpvRxRows::small_width);
+                    put_row(rows.pixels[slot + k], rows.kind[slot + k], FpvRxRows::small_width);
                 }
             }
         } else if (wide && y < FpvRxRows::wide_height) {
             const uint32_t x = (kind == 1) ? FpvRxRows::wide_height - 1 - y : y;
             display.start_pixels({static_cast<Coord>(whole.left() + x), whole.top(), 1, static_cast<Dim>(FpvRxRows::wide_width)});
-            display.stream_pixels_lut(rows.pixels[slot], grey_.data(), FpvRxRows::wide_width);
+            put_row(rows.pixels[slot], rows.kind[slot], FpvRxRows::wide_width);
         }
         tail += n;
         rows.tail = tail; /* the M4 may write there again */
@@ -397,11 +490,36 @@ void FpvRxView::on_frame(const FpvRxFrameMessage& message) {
         return;
     }
 
+    auto_step(message);
     pictures_ += message.picture;
     dropped_ += message.dropped;
     if (message.load_peak > peak_) peak_ = message.load_peak;
     if (!full_ && chTimeNow() - status_since_ >= MS2ST(1000)) {
         update_status(message);
+    }
+}
+
+/* The radio on the set frequency, moved by what fine tuning has found. */
+void FpvRxView::tune_fine() {
+    const rf::Frequency fine = afc_ ? static_cast<rf::Frequency>(tune_.fine_khz()) * 1000 : 0;
+    receiver_model.set_target_frequency(field_frequency.value() + fine);
+}
+
+/* Gain and fine tuning by themselves, on each set of the M4's figures. */
+void FpvRxView::auto_step(const FpvRxFrameMessage& message) {
+    if (agc_) {
+        const int32_t vga = receiver_model.vga();
+        const int32_t want = gain_.update(message.power, vga);
+        if (want != vga) {
+            if (full_)
+                receiver_model.set_vga(want);
+            else
+                field_vga.set_value(want);
+        }
+    }
+    if (afc_) {
+        const bool locked = message.standard != 0 && message.line_lock >= 80;
+        if (tune_.update(locked, message.mid)) tune_fine();
     }
 }
 
@@ -434,7 +552,18 @@ void FpvRxView::update_status(const FpvRxFrameMessage& message) {
         const uint32_t size = offset < 0 ? -offset : offset;
         load += (offset < 0 ? " -" : " +") + to_string_dec_uint(size / 10) + "." + to_string_dec_uint(size % 10) + "MHz";
     }
+    /* How much of the colour is shown: less than all of it in noise. */
+    if (colour_ && message.standard == 1) load += " c" + to_string_dec_uint(message.colour) + "%";
     text_load.set(load);
+
+    /* What fine tuning has added, and the gain it may have set unseen. */
+    if (afc_) {
+        const int32_t fine = tune_.fine_khz();
+        text_fine.set((fine < 0 ? "-" : "+") + to_string_dec_uint(fine < 0 ? -fine : fine) + " kHz");
+    } else {
+        text_fine.set("");
+    }
+    if (field_vga.value() != receiver_model.vga()) field_vga.set_value(receiver_model.vga());
 
     pictures_ = 0;
     dropped_ = 0;
