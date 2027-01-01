@@ -95,7 +95,7 @@ void usb_serial_tx_reset(void) {
     chSysUnlockFromIsr();
 }
 
-static bool tx_wait_idle_locked(void) {
+static bool tx_wait_idle_locked(systime_t timeout) {
     while (tx_busy || !chOQIsEmptyI(&SUSBD1.oqueue)) {
         if (!tx_busy) {
             int queued = tx_fill_i();
@@ -107,7 +107,7 @@ static bool tx_wait_idle_locked(void) {
             }
         }
         tx_waiter = currp;
-        msg_t msg = chSchGoSleepTimeoutS(THD_STATE_SUSPENDED, TIME_INFINITE);
+        msg_t msg = chSchGoSleepTimeoutS(THD_STATE_SUSPENDED, timeout);
         if (msg != RDY_OK) {
             if (tx_waiter == currp)
                 tx_waiter = NULL;
@@ -117,19 +117,19 @@ static bool tx_wait_idle_locked(void) {
     return true;
 }
 
-bool usb_serial_tx_wait(void) {
+bool usb_serial_tx_wait(systime_t timeout) {
     chSysLock();
-    bool ok = tx_wait_idle_locked();
+    bool ok = tx_wait_idle_locked(timeout);
     chSysUnlock();
     return ok;
 }
 
-bool usb_serial_tx_direct_start(const uint8_t* data, size_t n) {
+bool usb_serial_tx_direct_start(const uint8_t* data, size_t n, systime_t timeout) {
     if (n == 0)
         return true;
 
     chSysLock();
-    if (!tx_wait_idle_locked()) {
+    if (!tx_wait_idle_locked(timeout)) {
         chSysUnlock();
         return false;
     }

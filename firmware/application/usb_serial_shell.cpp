@@ -209,13 +209,30 @@ static char getChrFromRgb(uint8_t r, uint8_t g, uint8_t b) {
     return res;
 }
 
+// The main loop, and so the whole UI, waits while a screen is sent. A host that stops reading, when its
+// program was closed for instance, must not keep it waiting forever.
+static constexpr systime_t SCREEN_SEND_TIMEOUT = S2ST(3);
+
+static bool send_screen_data(BaseSequentialStream* chp, const char* data, size_t size) {
+    return fillOBufferTimeout(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)data, size, SCREEN_SEND_TIMEOUT) == size;
+}
+
+// Call it when the main loop runs again: after a timeout the lines are still in use, until the host
+// reads them or connects again.
+static void free_screen_lines(uint8_t* dma_mem) {
+    if (!dma_mem) return;
+    usb_serial_tx_wait(TIME_INFINITE);
+    chHeapFree(dma_mem);
+}
+
 // keep track of a buffer, and sends only if full. not only line by line
-static void screenbuffer_helper_add(BaseSequentialStream* chp, char* buffer, size_t& wp, char ch) {
+static bool screenbuffer_helper_add(BaseSequentialStream* chp, char* buffer, size_t& wp, char ch) {
     buffer[wp++] = ch;
     if (wp > USBSERIAL_BUFFERS_SIZE - 1) {
-        fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, USBSERIAL_BUFFERS_SIZE);
         wp = 0;
+        return send_screen_data(chp, buffer, USBSERIAL_BUFFERS_SIZE);
     }
+    return true;
 }
 
 // gives full color.
@@ -235,6 +252,7 @@ static void cmd_screenframe(BaseSequentialStream* chp, int argc, char* argv[]) {
     // fall back to 1 line buffer or buffered queue writes if heap is tight.
     uint8_t* dma_mem = nullptr;
     size_t num_bufs = 0;
+    bool ok = true;
     if (use_usb_direct) {
         dma_mem = static_cast<uint8_t*>(chHeapAlloc(nullptr, line_bytes * 2));
         if (dma_mem) {
@@ -248,10 +266,9 @@ static void cmd_screenframe(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (dma_mem) {
         uint8_t* bufs[2] = {dma_mem, (num_bufs == 2) ? (dma_mem + line_bytes) : dma_mem};
         size_t cur = 0;
-        bool ok = true;
 
         for (int y = 0; y < ui::screen_height; y++) {
-            if (num_bufs == 1 && y > 0 && !usb_serial_tx_wait()) {
+            if (num_bufs == 1 && y > 0 && !usb_serial_tx_wait(SCREEN_SEND_TIMEOUT)) {
                 ok = false;
                 break;
             }
@@ -271,41 +288,37 @@ static void cmd_screenframe(BaseSequentialStream* chp, int argc, char* argv[]) {
             *out++ = '\r';
             *out++ = '\n';
 
-            if (!usb_serial_tx_direct_start(dst, line_bytes)) {
+            if (!usb_serial_tx_direct_start(dst, line_bytes, SCREEN_SEND_TIMEOUT)) {
                 ok = false;
                 break;
             }
             cur ^= (num_bufs - 1);
         }
 
-        if (ok) {
-            usb_serial_tx_wait();
-        }
-        chHeapFree(dma_mem);
+        ok = ok && usb_serial_tx_wait(SCREEN_SEND_TIMEOUT);
     } else {
         std::vector<ui::ColorRGB888> row(width);
         char buffer[USBSERIAL_BUFFERS_SIZE];
         size_t wp = 0;
 
-        for (int y = 0; y < ui::screen_height; y++) {
+        for (int y = 0; ok && y < ui::screen_height; y++) {
             portapack::display.read_pixels({0, y, static_cast<ui::Dim>(width), 1}, row);
             const auto* src = reinterpret_cast<const uint8_t*>(row.data());
-            for (size_t i = 0; i < raw_bytes; i++) {
+            for (size_t i = 0; ok && i < raw_bytes; i++) {
                 const uint8_t v = src[i];
-                screenbuffer_helper_add(chp, buffer, wp, hex_digits[v >> 4]);
-                screenbuffer_helper_add(chp, buffer, wp, hex_digits[v & 0x0f]);
+                ok = screenbuffer_helper_add(chp, buffer, wp, hex_digits[v >> 4]) && screenbuffer_helper_add(chp, buffer, wp, hex_digits[v & 0x0f]);
             }
-            screenbuffer_helper_add(chp, buffer, wp, '\r');
-            screenbuffer_helper_add(chp, buffer, wp, '\n');
+            ok = ok && screenbuffer_helper_add(chp, buffer, wp, '\r') && screenbuffer_helper_add(chp, buffer, wp, '\n');
         }
-        if (wp > 0) {
-            fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, wp);
+        if (ok && wp > 0) {
+            ok = send_screen_data(chp, buffer, wp);
         }
     }
 
     evtd->exit_shell_working_mode();
+    free_screen_lines(dma_mem);
 
-    chprintf(chp, "ok\r\n");
+    chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
 }
 
 // sends only 1 byte (printable only) per pixel, so around 96 colors
@@ -322,6 +335,7 @@ static void cmd_screenframeshort(BaseSequentialStream* chp, int argc, char* argv
 
     uint8_t* dma_mem = nullptr;
     size_t num_bufs = 0;
+    bool ok = true;
     if (use_usb_direct) {
         dma_mem = static_cast<uint8_t*>(chHeapAlloc(nullptr, raw_bytes * 2));
         if (dma_mem) {
@@ -335,10 +349,9 @@ static void cmd_screenframeshort(BaseSequentialStream* chp, int argc, char* argv
     if (dma_mem) {
         uint8_t* bufs[2] = {dma_mem, (num_bufs == 2) ? (dma_mem + raw_bytes) : dma_mem};
         size_t cur = 0;
-        bool ok = true;
 
         for (int y = 0; y < ui::screen_height; y++) {
-            if (num_bufs == 1 && y > 0 && !usb_serial_tx_wait()) {
+            if (num_bufs == 1 && y > 0 && !usb_serial_tx_wait(SCREEN_SEND_TIMEOUT)) {
                 ok = false;
                 break;
             }
@@ -354,36 +367,33 @@ static void cmd_screenframeshort(BaseSequentialStream* chp, int argc, char* argv
             dst[width] = '\r';
             dst[width + 1] = '\n';
 
-            if (!usb_serial_tx_direct_start(dst, line_bytes)) {
+            if (!usb_serial_tx_direct_start(dst, line_bytes, SCREEN_SEND_TIMEOUT)) {
                 ok = false;
                 break;
             }
             cur ^= (num_bufs - 1);
         }
 
-        if (ok) {
-            usb_serial_tx_wait();
-        }
-        chHeapFree(dma_mem);
+        ok = ok && usb_serial_tx_wait(SCREEN_SEND_TIMEOUT);
     } else {
         std::vector<ui::ColorRGB888> row(width);
         char buffer[USBSERIAL_BUFFERS_SIZE];
         size_t wp = 0;
-        for (int y = 0; y < ui::screen_height; y++) {
+        for (int y = 0; ok && y < ui::screen_height; y++) {
             portapack::display.read_pixels({0, y, static_cast<ui::Dim>(width), 1}, row);
-            for (size_t i = 0; i < width; ++i) {
-                screenbuffer_helper_add(chp, buffer, wp, getChrFromRgb(row[i].r, row[i].g, row[i].b));
+            for (size_t i = 0; ok && i < width; ++i) {
+                ok = screenbuffer_helper_add(chp, buffer, wp, getChrFromRgb(row[i].r, row[i].g, row[i].b));
             }
-            screenbuffer_helper_add(chp, buffer, wp, '\r');
-            screenbuffer_helper_add(chp, buffer, wp, '\n');
+            ok = ok && screenbuffer_helper_add(chp, buffer, wp, '\r') && screenbuffer_helper_add(chp, buffer, wp, '\n');
         }
-        if (wp > 0) {
-            fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, wp);
+        if (ok && wp > 0) {
+            ok = send_screen_data(chp, buffer, wp);
         }
     }
 
     evtd->exit_shell_working_mode();
-    chprintf(chp, "\r\nok\r\n");
+    free_screen_lines(dma_mem);
+    chprintf(chp, ok ? "\r\nok\r\n" : "\r\nerror\r\n");
 }
 
 static void cmd_write_memory(BaseSequentialStream* chp, int argc, char* argv[]) {
