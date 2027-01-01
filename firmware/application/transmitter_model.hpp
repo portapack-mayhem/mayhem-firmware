@@ -99,8 +99,10 @@ class TransmitterModel {
    private:
     settings_t settings_{};
     bool enabled_ = false;
+    bool sleep_wanted_ = false;               // stealth mode, and not sending yet
     std::atomic<bool> antenna_fault_{false};  // apps also send from their own threads
 
+    void sleep_when_sending();
     void update_tuning_frequency();
     void update_baseband_bandwidth();
     void update_sampling_rate();

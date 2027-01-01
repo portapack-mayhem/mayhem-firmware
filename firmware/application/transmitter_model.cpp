@@ -139,17 +139,25 @@ void TransmitterModel::enable() {
     update_sampling_rate();
     update_tx_gain();
 
-    if (portapack::persistent_memory::stealth_mode()) {
-        DisplaySleepMessage message;
-        EventDispatcher::send_message(message);
-    }
-
+    sleep_wanted_ = portapack::persistent_memory::stealth_mode();
     if (antenna_fault_)  // it failed in the meantime, maybe before the radio was turned on
         disable();
+    sleep_when_sending();
+}
+
+/* When nothing is sent the screen stays on, for the error box. */
+void TransmitterModel::sleep_when_sending() {
+    if (!sleep_wanted_ || !radio::is_sending())
+        return;
+
+    sleep_wanted_ = false;  // once, or each retune would turn off a screen that the user has turned on
+    DisplaySleepMessage message;
+    EventDispatcher::send_message(message);
 }
 
 void TransmitterModel::disable() {
     enabled_ = false;
+    sleep_wanted_ = false;
 
     radio::disable(!antenna_fault_);  // on a wrong antenna the rest is not sent
     operacake::OperaCakeManager::instance().transmission_ended();
@@ -212,6 +220,8 @@ bool TransmitterModel::retune(rf::Frequency f) {
         disable();
         return false;
     }
+
+    sleep_when_sending();
     return ok;
 }
 
