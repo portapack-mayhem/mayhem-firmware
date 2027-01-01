@@ -113,6 +113,11 @@ FlashUtilityView::FlashUtilityView(NavigationView& nav)
 }
 
 void FlashUtilityView::firmware_selected(std::filesystem::path::string_type path) {
+    if (endsWith(path, u".ppapps.tar")) {
+        std::filesystem::path::string_type full_path = firmware_dir.native() + u"/" + path;
+        this->flash_firmware(full_path);
+        return;
+    }
     nav_.push<ModalMessageView>(
         "Warning!",
         "This will replace your\ncurrent firmware.\n\nIf things go wrong you are\nrequired to flash manually\nwith dfu.",
@@ -154,6 +159,7 @@ bool FlashUtilityView::flash_firmware(std::filesystem::path::string_type path) {
     menu_view.hidden(true);
     if (endsWith(path, u".ppapps.tar")) {  // apps only, like standalone app pack
         extract_tar(u'/' + path, painter).native();
+        nav_.pop();
         return true;
     }
     if (endsWith(path, u".tar")) {
