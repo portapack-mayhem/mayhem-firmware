@@ -170,6 +170,7 @@ static bool rx_aa_override_active = false;
 #endif
 
 void init() {
+    const Lock lock;
 #ifdef PRALINE
     /* PRALINE uses MAX2831 transceiver */
     second_if = (max283x::MAX283x*)&second_if_max2831;
@@ -585,6 +586,7 @@ void disable(const bool drain) {
 
 #ifdef PRALINE
 void invalidate_spi_config() {
+    const Lock lock;
     ssp1_arbiter.invalidate();
 }
 #endif
@@ -616,10 +618,12 @@ uint8_t get_cached_quarter_shift() {
 namespace first_if {
 
 uint32_t register_read(const size_t register_number) {
+    const Lock lock;
     return radio::first_if.read(register_number);
 }
 
 void register_write(const size_t register_number, uint32_t value) {
+    const Lock lock;
     radio::first_if.write(register_number, value);
 }
 
@@ -670,14 +674,17 @@ TuningInfo get_tuning_info() {
 namespace second_if {
 
 uint32_t register_read(const size_t register_number) {
+    const Lock lock;
     return radio::second_if->read(register_number);
 }
 
 void register_write(const size_t register_number, uint32_t value) {
+    const Lock lock;
     radio::second_if->write(register_number, value);
 }
 
 int8_t temp_sense() {
+    const Lock lock;
     return radio::second_if->temp_sense();
 }
 
@@ -699,17 +706,20 @@ namespace fpga {
  * modifies SSP1 registers directly. */
 
 uint32_t register_read(const size_t register_number) {
+    const Lock lock;
     uint32_t result = fpga_debug_register_read(static_cast<uint8_t>(register_number));
     ssp1_arbiter.invalidate();  // Force arbiter to reconfigure on next transfer
     return result;
 }
 
 void register_write(const size_t register_number, uint32_t value) {
+    const Lock lock;
     fpga_debug_register_write(static_cast<uint8_t>(register_number), static_cast<uint8_t>(value));
     ssp1_arbiter.invalidate();  // Force arbiter to reconfigure on next transfer
 }
 
 void init() {
+    const Lock lock;
     fpga_set_mode(FPGA_MODE_RX);
 
     /* Same boot state as fpga_init() in hackrf/firmware/common/fpga.c. */
