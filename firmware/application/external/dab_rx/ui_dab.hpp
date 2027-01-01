@@ -69,7 +69,22 @@ class DabView : public View {
    private:
     static constexpr size_t kServiceRows = 12;
 
+    struct Target {
+        uint16_t start_cu{0};
+        uint16_t size_cu{0};
+        uint8_t level{0};
+        bool option_b{false};
+        bool dab_plus{false};
+
+        bool operator==(const Target& o) const {
+            return start_cu == o.start_cu && size_cu == o.size_cu && level == o.level &&
+                   option_b == o.option_b && dab_plus == o.dab_plus;
+        }
+    };
+
     void tune_block(size_t table_index);
+    void reset_multiplex(uint32_t pending_sid);
+    void send_subchannel(const Target* target, bool restart = false);
     void on_fib(const uint8_t* fib);
 #ifdef PRALINE
     void on_pad(const uint8_t* data, size_t length);
@@ -190,18 +205,6 @@ class DabView : public View {
     /* The pick, held to engage once locked and again after a lost lock.
      * audio_selected_: the user wants it; engage_.engaged(): the baseband is
      * decoding it. */
-    struct Target {
-        uint16_t start_cu{0};
-        uint16_t size_cu{0};
-        uint8_t level{0};
-        bool option_b{false};
-        bool dab_plus{false};
-
-        bool operator==(const Target& o) const {
-            return start_cu == o.start_cu && size_cu == o.size_cu && level == o.level &&
-                   option_b == o.option_b && dab_plus == o.dab_plus;
-        }
-    };
     Target target_{};
     dab::Engagement engage_{dab::kEngageDefaults};
 

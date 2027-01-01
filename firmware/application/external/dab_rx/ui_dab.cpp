@@ -38,19 +38,8 @@ namespace ui::external_app::dab_rx {
 
 namespace {
 
-/* field_block's value for a block name (Band III then L-Band on PRALINE), or -1. */
-int32_t block_value(const char* name) {
-    char blk[4];
-    for (size_t i = 0; i < dab::kBlockCount; i++) {
-        dab::block_at(i, blk);
-        if (std::strcmp(blk, name) == 0)
-            return static_cast<int32_t>(i);
-    }
-    return -1;
-}
-
 /* Tiny stack-buffer formatters: avoids std::string +/-/resize and linker stubs. */
-char* put_str(char* p, const char* s) {
+__attribute__((noinline)) char* put_str(char* p, const char* s) {
     while (*s)
         *p++ = *s++;
     return p;
@@ -86,8 +75,17 @@ __attribute__((noinline)) void set_text(Text& t, const char* s) {
  * M0 -> M4 event, wait for the M4 to take it, panic if it never does. */
 constexpr portapack::spi_flash::image_tag_t kImageTagDab{'P', 'D', 'A', 'B'};
 
-void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_level, bool option_b, bool dab_plus, uint32_t carrier_hz, bool restart = false) {
-    const DabConfigureMessage message{start_cu, size_cu, protection_level, option_b, dab_plus, carrier_hz, restart};
+}  // namespace
+
+void DabView::send_subchannel(const Target* target, bool restart) {
+    const DabConfigureMessage message{
+        target ? target->start_cu : static_cast<uint16_t>(0),
+        target ? target->size_cu : static_cast<uint16_t>(0),
+        target ? target->level : static_cast<uint8_t>(0),
+        target ? target->option_b : false,
+        target ? target->dab_plus : false,
+        static_cast<uint32_t>(receiver_model.target_frequency()),
+        restart};
     shared_memory.baseband_message = &message;
     lpc43xx::creg::m0apptxevent::assert_event();
 #ifdef PRALINE
@@ -99,8 +97,6 @@ void set_subchannel(uint16_t start_cu, uint16_t size_cu, uint8_t protection_leve
     if (count == 0)
         chDbgPanic("DAB Msg Timeout");
 }
-
-}  // namespace
 
 DabView::DabView(NavigationView& nav)
     : nav_{nav} {
@@ -136,9 +132,19 @@ DabView::DabView(NavigationView& nav)
      * template the firmware lacks, and the linker places it there, not in the app. */
     OptionsField::options_t options;
     char blk[4];
+    int32_t start = -1;
+#ifdef PRALINE
+    int32_t fallback = -1;
+#endif
     for (size_t i = 0; i < dab::kBlockCount; i++) {
         dab::block_at(i, blk);
         options.emplace_back(OptionsField::option_t{blk, static_cast<int32_t>(i)});
+        if (std::strcmp(blk, block_name_.c_str()) == 0)
+            start = static_cast<int32_t>(i);
+#ifdef PRALINE
+        if (std::strcmp(blk, "11C") == 0)
+            fallback = static_cast<int32_t>(i);
+#endif
     }
 
     field_block.set_options(std::move(options));
@@ -154,14 +160,8 @@ DabView::DabView(NavigationView& nav)
 
     /* Tuned by hand: another multiplex, or none, so the list is not this one's. */
     field_frequency.updated = [this](rf::Frequency) {
-        if (tuning_block_)
-            return;
-        database_.clear();
-        parser_.reset_counters();
-        search_frames_ = 0;
-        stop_audio(true);
-        pending_sid_ = 0;
-        refresh();
+        if (!tuning_block_)
+            reset_multiplex(0);
     };
 
     /* DAB mode I's native rate. The passband sits a quarter rate off centre;
@@ -179,10 +179,9 @@ DabView::DabView(NavigationView& nav)
     receiver_model.set_modulation(ReceiverModel::Mode::Capture);
     receiver_model.enable();
 
-    int32_t start = block_value(block_name_.c_str());
 #ifdef PRALINE
     if (start < 0)
-        start = block_value("11C");
+        start = fallback;
     /* Always tune, also when the block is the first option (5A), which
      * set_by_value() would leave without calling on_change. Values are indices. */
     if (start >= 0)
@@ -209,6 +208,15 @@ void DabView::focus() {
     field_block.focus();
 }
 
+void DabView::reset_multiplex(uint32_t pending_sid) {
+    database_.clear();
+    parser_.reset_counters();
+    search_frames_ = 0;
+    stop_audio(true);
+    pending_sid_ = pending_sid;
+    refresh();
+}
+
 void DabView::tune_block(size_t table_index) {
     if (table_index >= dab::kBlockCount)
         return;
@@ -217,20 +225,13 @@ void DabView::tune_block(size_t table_index) {
     block_name_ = name;
 
     /* A new block is a new multiplex: the old list is wrong, not stale. */
-    database_.clear();
-    parser_.reset_counters();
     fib_error_rate_ = dab::kFibsPerFrame;
-    search_frames_ = 0;
-
     receiver_model.set_target_frequency(freq_hz);
     tuning_block_ = true;
     field_frequency.set_value(freq_hz);
     tuning_block_ = false;
     /* After the retune, so the hunt starts on the new block's samples. */
-    stop_audio(true);
-    pending_sid_ = station_sid_;
-
-    refresh();
+    reset_multiplex(station_sid_);
 }
 
 void DabView::on_fib(const uint8_t* fib) {
@@ -289,7 +290,7 @@ void DabView::stop_audio(bool restart) {
     dls_.reset();
 #endif
     set_message("");
-    set_subchannel(0, 0, 0, false, false, static_cast<uint32_t>(receiver_model.target_frequency()), restart);
+    send_subchannel(nullptr, restart);
 }
 
 void DabView::select_service(size_t index) {
@@ -298,53 +299,48 @@ void DabView::select_service(size_t index) {
 
     const auto& service = database_.services()[index];
     pending_sid_ = 0;
+    const char* err = nullptr;
     if (!service.is_playable()) {
         if (!service.has_audio_component) {
 #ifdef PRALINE
-            refuse("data service, no audio");
+            err = "data service, no audio";
 #else
-            refuse("data only");
+            err = "data only";
 #endif
-            return;
+        } else {
+#ifdef PRALINE
+            err = service.has_label() ? "waiting for subchannel" : "waiting for label";
+#else
+            err = "waiting...";
+#endif
+            pending_sid_ = service.sid;
         }
+    } else if (!fits_image(service)) {
+        /* The baseband would refuse it silently, which looks like a dead receiver. */
 #ifdef PRALINE
-        refuse(service.has_label() ? "waiting for subchannel" : "waiting for label");
+        err = dab::subchannel_placement_ok(service.start_cu, service.size_cu) ? "too wide for this image"
+                                                                              : "subchannel placement unsupported";
 #else
-        refuse("waiting...");
+        err = "unsupported";
+#endif
+    } else if (service.ascty == dab::kAsctyUnknown) {
+        /* Until ASCTy arrives is_dab_plus reads false, and a DAB+ subchannel
+         * engaged as classic DAB is decoded at full cost and discarded. */
+#ifdef PRALINE
+        err = "waiting for component type";
+#else
+        err = "waiting...";
 #endif
         pending_sid_ = service.sid;
-        return;
-    }
-
-    /* The baseband would refuse it silently, which looks like a dead receiver. */
-    if (!fits_image(service)) {
+    } else if (!service.is_dab_plus) {
 #ifdef PRALINE
-        refuse(dab::subchannel_placement_ok(service.start_cu, service.size_cu) ? "too wide for this image"
-                                                                               : "subchannel placement unsupported");
+        err = "DAB (MP2) not supported";
 #else
-        refuse("unsupported");
+        err = "MP2 unsupported";
 #endif
-        return;
     }
-
-    /* Until ASCTy arrives is_dab_plus reads false, and a DAB+ subchannel
-     * engaged as classic DAB is decoded at full cost and discarded. */
-    if (service.ascty == dab::kAsctyUnknown) {
-#ifdef PRALINE
-        refuse("waiting for component type");
-#else
-        refuse("waiting...");
-#endif
-        pending_sid_ = service.sid;
-        return;
-    }
-
-    if (!service.is_dab_plus) {
-#ifdef PRALINE
-        refuse("DAB (MP2) not supported");
-#else
-        refuse("MP2 unsupported");
-#endif
+    if (err != nullptr) {
+        refuse(err);
         return;
     }
 
@@ -388,9 +384,7 @@ void DabView::engage_target() {
     set_message("");
 #endif
     silent_frames_ = 0;
-    set_subchannel(target_.start_cu, target_.size_cu, target_.level,
-                   target_.option_b, target_.dab_plus,
-                   static_cast<uint32_t>(receiver_model.target_frequency()));
+    send_subchannel(&target_);
 }
 
 void DabView::release_target() {
@@ -401,7 +395,7 @@ void DabView::release_target() {
     dls_.reset();
 #endif
     set_message("signal lost, retrying");
-    set_subchannel(0, 0, 0, false, false, static_cast<uint32_t>(receiver_model.target_frequency()), true);
+    send_subchannel(nullptr, true);
 }
 
 void DabView::manage_engagement(bool locked, uint16_t constellation_r4) {
@@ -679,9 +673,9 @@ void DabView::refresh() {
      *   "28dB FIB:    9/12"   no station: FIBs failed of 12 */
     char qbuf[36];
     char* qp = locked_ ? put_uint(qbuf, (snr16_ + 8) / 16, 2) : put_str(qbuf, "--");
+#ifdef PRALINE
     qp = put_str(qp, "dB ");
     if (lost_state_ & 1) {
-#ifdef PRALINE
         if (warm_) {
             qp = put_str(qp, "Lost:   warm ");
         } else {
@@ -698,27 +692,27 @@ void DabView::refresh() {
             qp = put_uint(qp, permille % 10);
             qp = put_str(qp, "% ");
         }
-#else
-        qp = put_str(qp, "Audio OK  ");
-#endif
     } else {
-#ifdef PRALINE
         qp = put_str(qp, "FIB:   ");
-#else
-        qp = put_str(qp, "FIB:");
-#endif
         qp = put_uint(qp, fib_error_rate_, 2);
         qp = put_str(qp, "/12 ");
     }
+#else
+    if (lost_state_ & 1) {
+        qp = put_str(qp, "dB Audio OK  ");
+    } else {
+        qp = put_str(qp, "dB FIB:");
+        qp = put_uint(qp, fib_error_rate_, 2);
+        qp = put_str(qp, "/12 ");
+    }
+#endif
     *qp = '\0';
     set_text(text_quality, qbuf);
 
     /* Marker for the picked station, name, then the bit rate right-aligned
      * at the edge ("X" if this image cannot play it, "-" before its subchannel):
      *   ">Station name              96k" */
-    const size_t columns = static_cast<size_t>(service_rows_[0].parent_rect().width()) / 8;
-    constexpr size_t kTail = 5;
-    const size_t name_width = columns > kTail ? columns - kTail : 0;
+    size_t name_width = (screen_width >> 3) - 5;
     /* Rows are the audio services only; `focus` is a database index and
      * `focus_row` its position among them. */
     uint16_t shown[dab::kMaxServices];
@@ -752,7 +746,8 @@ void DabView::refresh() {
     static constexpr const char* kAntenna = " Check antenna";
 #endif
     char line[64];
-    const size_t safe_name_width = (name_width < sizeof(line) - 12) ? name_width : (sizeof(line) - 12);
+    if (name_width > sizeof(line) - 12)
+        name_width = sizeof(line) - 12;
     for (size_t row = 0; row < kServiceRows; row++) {
         const char* out = "";
         if (list_top_ + row >= count) {
@@ -772,17 +767,16 @@ void DabView::refresh() {
             line[0] = (index == focus) ? '>' : ' ';
             const char* lbl = service.has_label() ? service.label : "(no label)";
             size_t pos = 1;
-            while (pos < safe_name_width && *lbl)
+            while (pos < name_width && *lbl)
                 line[pos++] = *lbl++;
-            while (pos < safe_name_width)
+            while (pos < name_width)
                 line[pos++] = ' ';
             char* p = line + pos;
 
             const bool mp2 = service.ascty != dab::kAsctyUnknown && !service.is_dab_plus;
-            if (!service.has_subchannel()) {
-                p = put_str(p, "    -");
-            } else if (mp2 || !fits_image(service)) {
-                p = put_str(p, "    X");
+            if (!service.has_subchannel() || mp2 || !fits_image(service)) {
+                p = put_str(p, "    ");
+                *p++ = !service.has_subchannel() ? '-' : 'X';
             } else {
                 *p++ = ' ';
                 p = put_uint(p, service.bitrate / 1000, 3);

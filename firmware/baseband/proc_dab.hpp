@@ -132,14 +132,9 @@ class DabProcessor : public BasebandProcessor {
 
     /* Transform windows awaiting the worker, which then demaps into them. A
      * slot is execute()'s while its count is zero and the worker's until the
-     * jobs using it bring it back. Three: the most a subchannel of two
-     * symbols a CIF has out at once (host model, also with the worker 1.4x
-     * slower), and what fits the heap at 84 CU. A missing one erases a symbol. */
-#if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
-    static constexpr size_t kSlots = 4; /* TEST: room for three-symbol subchannels */
-#else
-    static constexpr size_t kSlots = 3;
-#endif
+     * jobs using it bring it back. Four fits three-symbol subchannels (ref + 3
+     * data symbols) alongside the 72 CU (One) / 96 CU (Pro) buffers. */
+    static constexpr size_t kSlots = 4;
     alignas(4) std::array<std::array<dab::Iq8, dab::kFftSize>, kSlots> slots_;
     static_assert(sizeof(dab::Iq8) * dab::kFftSize >= 2 * dab::kCarriers, "a slot holds a symbol's soft bits");
     std::array<volatile uint8_t, kSlots> slot_refs_;
@@ -292,8 +287,7 @@ class DabProcessor : public BasebandProcessor {
     bool sym_want_fic_last_;
     bool sym_want_msc_;
     bool sym_want_prs_;
-    int32_t sym_freq_re_;
-    int32_t sym_freq_im_;
+    int32_t sym_freq_[2];
     uint32_t sym0_en_;
     uint32_t sym0_power_sum_;
     int32_t gate_re_[3];
@@ -499,8 +493,7 @@ class DabProcessor : public BasebandProcessor {
     /* Produces the 24 kHz core; the ring interpolates it to 48 kHz. */
     dab::AacLcDecoder aac_lc_;
     bool aac_lc_configured_;
-    /* The last superframe header asks for a core the decoder lacks (32 or
-     * 48 kHz, AAC-LC without SBR). */
+    /* The last superframe header asks for a format the decoder cannot handle. */
     bool audio_unsupported_;
     uint32_t aac_core_rate_;
     uint8_t aac_channels_;
@@ -531,7 +524,9 @@ class DabProcessor : public BasebandProcessor {
     uint16_t msc_start_cu_;
     uint16_t msc_size_cu_;
     dab::MscSchedule msc_schedule_;
+#ifdef PRALINE
     uint8_t audio_tier_;
+#endif
 
     /* Indices into superframe_.audio_units(), one per playout slot, valid
      * until the next superframe parses 120 ms later. */

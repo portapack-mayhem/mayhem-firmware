@@ -22,12 +22,13 @@
 #include "proc_dab.hpp"
 
 #include "dab_audio_out.hpp"
+#include "dab/dab_simd.hpp"
 #include "event_m4.hpp"
 #include "portapack_shared_memory.hpp"
 
 #include <cstring>
 
-#if defined(PRALINE) && defined(__arm__)
+#if defined(__arm__)
 /* newlib-nano's memcpy and memset copy a byte a step: the window copies in
  * execute_fast(), SBR's row clears and AAC's spectrum clears are most of their
  * 5% of the M4. These move a word a step (the M4 takes unaligned LDR/STR) and,
@@ -76,9 +77,69 @@ __asm__(
 
 namespace {
 
-inline uint32_t sample_power(int32_t i, int32_t q) {
-    return static_cast<uint32_t>(i * i + q * q) >> 4;
+#if defined(__ARM_FEATURE_SIMD32)
+inline __attribute__((always_inline)) uint32_t iq8_pack(const void* p) {
+    uint16_t raw;
+    __builtin_memcpy(&raw, p, sizeof(raw));
+    const uint32_t spread = static_cast<uint32_t>(raw) | (static_cast<uint32_t>(raw) << 8);
+    uint32_t out;
+    __asm("sxtb16 %0, %1" : "=r"(out) : "r"(spread));
+    return out;
 }
+
+inline __attribute__((always_inline)) uint32_t sample_mag2(const void* p) {
+    const uint32_t x = iq8_pack(p);
+    return static_cast<uint32_t>(dsp_smuad(x, x));
+}
+
+inline __attribute__((always_inline)) uint32_t sample_power(const void* p) {
+    return sample_mag2(p) >> 4;
+}
+
+/* Two complex8 samples per iteration via 32-bit LDR + SXTB16 + SMLAD/SMUAD.
+ * noinline gives the loop its own register frame (zero stack spills). */
+__attribute__((noinline)) void guard_correlate(const dab::Iq8* __restrict a,
+                                               const complex8_t* __restrict b,
+                                               size_t count,
+                                               int32_t acc[2]) {
+    int32_t re = acc[0];
+    int32_t im = acc[1];
+    size_t pairs = count >> 1;
+    while (pairs--) {
+        uint32_t wa, wb;
+        __builtin_memcpy(&wa, a, sizeof(wa));
+        __builtin_memcpy(&wb, b, sizeof(wb));
+        a += 2;
+        b += 2;
+        uint32_t ai, aq, bi, bq;
+        __asm("sxtb16 %0, %1" : "=r"(ai) : "r"(wa));
+        __asm("sxtb16 %0, %1, ror #8" : "=r"(aq) : "r"(wa));
+        __asm("sxtb16 %0, %1" : "=r"(bi) : "r"(wb));
+        __asm("sxtb16 %0, %1, ror #8" : "=r"(bq) : "r"(wb));
+        re = dsp_smlad(bi, ai, re);
+        re = dsp_smlad(bq, aq, re);
+        im = dsp_smlad(bq, ai, im);
+        im -= dsp_smuad(bi, aq);
+    }
+    if (count & 1u) {
+        const uint32_t pa = iq8_pack(a);
+        const uint32_t pb = iq8_pack(b);
+        re = dsp_smlad(pb, pa, re);
+        im = dsp_smlsdx(pa, pb, im);
+    }
+    acc[0] = re;
+    acc[1] = im;
+}
+#else
+inline uint32_t sample_mag2(const complex8_t* p) {
+    const int32_t i = p->real();
+    const int32_t q = p->imag();
+    return static_cast<uint32_t>(i * i + q * q);
+}
+inline uint32_t sample_power(const complex8_t* p) {
+    return sample_mag2(p) >> 4;
+}
+#endif
 constexpr uint32_t kQuietRatio = 4;
 
 /* The envelope uses one sample in kPowerDecim. Block and reference are built
@@ -406,7 +467,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
 
             for (size_t k = 0; k < n; k++) {
                 if (phase == 0)
-                    power += sample_power(src[k].real(), src[k].imag());
+                    power += sample_power(&src[k]);
                 if (++phase == kPowerDecim)
                     phase = 0;
             }
@@ -465,7 +526,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
         {
             const size_t first = (kPowerDecim - (block_fill_ % kPowerDecim)) % kPowerDecim;
             for (size_t kk = first; kk < n; kk += kPowerDecim)
-                power += sample_power(src[kk].real() >> kInputShift, src[kk].imag() >> kInputShift);
+                power += sample_power(&src[kk]);
         }
 
         static_assert(sizeof(dab::Iq8) == sizeof(complex8_t) && kInputShift == 0,
@@ -494,11 +555,8 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
             if (s & 1u)
                 ++s;
             uint32_t sum = sym0_power_sum_;
-            for (; s < end; s += 2) {
-                const int32_t ii = src[s - pos].real();
-                const int32_t qq = src[s - pos].imag();
-                sum += static_cast<uint32_t>(ii * ii + qq * qq);
-            }
+            for (; s < end; s += 2)
+                sum += sample_mag2(&src[s - pos]);
             sym0_power_sum_ = sum;
         }
 
@@ -506,9 +564,12 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
          * guard_[0..kGuardSamples). */
         if (end > dab::kFftSize) {
             const size_t c_from = pos > dab::kFftSize ? pos : dab::kFftSize;
-            int32_t re = sym_freq_re_;
-            int32_t im = sym_freq_im_;
             if (symbol_index_ != 0) {
+#if defined(__ARM_FEATURE_SIMD32)
+                guard_correlate(&guard_[c_from - dab::kFftSize], &src[c_from - pos], end - c_from, sym_freq_);
+#else
+                int32_t re = sym_freq_[0];
+                int32_t im = sym_freq_[1];
                 for (size_t s = c_from; s < end; ++s) {
                     const auto& a = guard_[s - dab::kFftSize];
                     const int32_t bi = src[s - pos].real();
@@ -516,7 +577,12 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     re += bi * a.i + bq * a.q;
                     im += bq * a.i - bi * a.q;
                 }
+                sym_freq_[0] = re;
+                sym_freq_[1] = im;
+#endif
             } else {
+                int32_t re = sym_freq_[0];
+                int32_t im = sym_freq_[1];
                 constexpr size_t kGateEarly = static_cast<size_t>(kGateBias);
                 constexpr size_t kGateCentre = static_cast<size_t>(64 + kGateBias);
                 constexpr size_t kGateLate = static_cast<size_t>(128 + kGateBias);
@@ -526,6 +592,15 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                 uint32_t en = sym0_en_;
                 for (size_t s = c_from; s < end; ++s) {
                     const size_t gn = s - dab::kFftSize;
+#if defined(__ARM_FEATURE_SIMD32)
+                    const uint32_t pa = iq8_pack(&guard_[gn]);
+                    const uint32_t pb = iq8_pack(&src[s - pos]);
+                    const int32_t pr = dsp_smuad(pb, pa);
+                    const int32_t pi = dsp_smusdx(pa, pb);
+                    re += pr;
+                    im += pi;
+                    en += static_cast<uint32_t>(dsp_smuad(pa, pa)) + static_cast<uint32_t>(dsp_smuad(pb, pb));
+#else
                     const auto& a = guard_[gn];
                     const int32_t bi = src[s - pos].real();
                     const int32_t bq = src[s - pos].imag();
@@ -535,6 +610,7 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     im += pi;
                     en += static_cast<uint32_t>(static_cast<int32_t>(a.i) * a.i + static_cast<int32_t>(a.q) * a.q +
                                                 bi * bi + bq * bq);
+#endif
                     if ((gn & 3u) == (kGateEarly & 3u)) {
 #ifdef PRALINE
                         if (gn >= kGateEarly && gn < kGateEarly + 256u) {
@@ -561,9 +637,9 @@ void DabProcessor::execute_fast(const buffer_c8_t& buffer) {
                     }
                 }
                 sym0_en_ = en;
+                sym_freq_[0] = re;
+                sym_freq_[1] = im;
             }
-            sym_freq_re_ = re;
-            sym_freq_im_ = im;
         }
 
         block_power_ = power;
@@ -682,8 +758,8 @@ void DabProcessor::begin_symbol() {
     const bool need_slot = sym_want_fic_ || sym_want_msc_ || sym_want_prs_;
     write_slot_ = need_slot ? find_free_slot() : kNoSlot;
 
-    sym_freq_re_ = 0;
-    sym_freq_im_ = 0;
+    sym_freq_[0] = 0;
+    sym_freq_[1] = 0;
     if (symbol_index_ == 0) {
         sym0_en_ = 0;
         sym0_power_sum_ = 0;
@@ -707,8 +783,8 @@ void DabProcessor::set_fft_boost() {
 void DabProcessor::on_symbol_complete() {
     /* Symbol 0 is skipped, as the references do. */
     if (symbol_index_ != 0) {
-        freq_acc_re_ += sym_freq_re_ >> 6;
-        freq_acc_im_ += sym_freq_im_ >> 6;
+        freq_acc_re_ += sym_freq_[0] >> 6;
+        freq_acc_im_ += sym_freq_[1] >> 6;
         if (freq_acc_n_ < 0xFFFF)
             ++freq_acc_n_;
     }
@@ -780,8 +856,8 @@ void DabProcessor::on_symbol_complete() {
          * enough: symbol 0 alone is far noisier. */
         guard_quality_ = 0;
         if (sym0_en_ > 0) {
-            const float re_f = static_cast<float>(sym_freq_re_);
-            const float im_f = static_cast<float>(sym_freq_im_);
+            const float re_f = static_cast<float>(sym_freq_[0]);
+            const float im_f = static_cast<float>(sym_freq_[1]);
             const float energy_f = 0.5f * static_cast<float>(sym0_en_);
             const float ratio = __builtin_sqrtf(re_f * re_f + im_f * im_f) / energy_f;
             const uint32_t scaled = static_cast<uint32_t>(ratio * 1000.0f);
@@ -789,7 +865,7 @@ void DabProcessor::on_symbol_complete() {
         }
         float error = (freq_acc_n_ >= kFreqAccMinSymbols)
                           ? dab::frequency_offset_from_sum(freq_acc_re_, freq_acc_im_)
-                          : dab::frequency_offset_from_sum(sym_freq_re_, sym_freq_im_);
+                          : dab::frequency_offset_from_sum(sym_freq_[0], sym_freq_[1]);
         freq_acc_re_ = 0;
         freq_acc_im_ = 0;
         freq_acc_n_ = 0;
@@ -954,8 +1030,6 @@ void DabProcessor::worker_run() {
 /* Jobs first, in order: they come from symbols already gone by. Decoding then
  * fills what is left, in slices short enough for the next job not to wait. */
 bool DabProcessor::worker_step() {
-    bool worked = true;
-
     const uint32_t tail = jobs_tail_;
     if (tail != jobs_head_) {
         barrier();
@@ -963,7 +1037,13 @@ bool DabProcessor::worker_step() {
         barrier();
         jobs_tail_ = tail + 1;
         run_job(job);
-    } else if (viterbi_.busy()) {
+        return true;
+    }
+#ifndef PRALINE
+    if (audio_ring_.factor() == 1 && advance_audio_decode())
+        return true;
+#endif
+    if (viterbi_.busy()) {
         advance_viterbi();
     } else if (fic_ready_) {
         start_fic_codeword();
@@ -974,11 +1054,11 @@ bool DabProcessor::worker_step() {
     } else if (sbr_pending_) {
         finish_sbr();
 #endif
-    } else if (!advance_audio_decode()) {
-        worked = false;
+    } else {
+        return advance_audio_decode();
     }
 
-    return worked;
+    return true;
 }
 
 void DabProcessor::run_job(const Job& job) {
@@ -1034,7 +1114,9 @@ void DabProcessor::configure_job(const PendingConfig& config) {
         viterbi_.reset();
         viterbi_owner_ = ViterbiOwner::None;
     }
+#ifdef PRALINE
     audio_tier_ = 0;
+#endif
     aac_lc_.reset();
     aac_lc_configured_ = false;
     audio_unsupported_ = false;
@@ -1060,10 +1142,12 @@ void DabProcessor::configure_job(const PendingConfig& config) {
     msc_size_cu_ = config.size_cu;
     msc_is_dab_plus_ = config.is_dab_plus;
     msc_enabled_ = true;
+#ifdef PRALINE
     /* The decoder is configured once the first superframe header parses and
      * its stream parameters are known. Classic DAB is Layer II, which this
      * receiver does not decode; tier 1 would feed it to the AAC decoder. */
     audio_tier_ = config.is_dab_plus ? 2 : 0;
+#endif
 }
 
 void DabProcessor::reset_job(bool rehunt) {
@@ -1124,22 +1208,14 @@ void DabProcessor::transform_job(const Job& job) {
          * runs over the whole symbol, so consecutive symbols keep their
          * differential. It also applies the boost. */
         corrector_.advance(kWindowStart);
-#ifdef PRALINE
         /* Lands bit-reversed with the radix-2 stage done: two passes fewer. */
         corrector_.apply_fft_input(slots_[job.slot].data(), fft_.data());
-#else
-        corrector_.apply(slots_[job.slot].data(), fft_.data(), dab::kFftSize);
-#endif
         corrector_.advance(dab::kSymbolSamples - kWindowStart - dab::kFftSize);
         /* The window is in fft_ now, so the slot takes the demap, in place: this
          * job is its last reader (symbol 0's correlation is queued first). */
         int8_t* const soft = reinterpret_cast<int8_t*>(slots_[job.slot].data());
 
-#ifdef PRALINE
         dab::fft2048_from_stage2(fft_.data());
-#else
-        dab::fft2048(fft_.data(), nullptr);
-#endif
 
         /* Fused frequency deinterleave (generated on the fly), optional r4
          * accumulation, DQPSK demap, and in-place reference update. Adding
@@ -1191,8 +1267,7 @@ void DabProcessor::prs_job(const Job& job) {
     }
     release_slot(job.slot);
 
-    uint8_t sh = 0;
-    dab::fft2048(fft_.data(), &sh);
+    dab::fft2048(fft_.data(), nullptr);
     /* The block sits kFftSize/4 bins up (nothing rotates it to DC); the
      * candidate carrier shift rides on top. */
     const size_t shift = (dab::kFftSize / 4 + dab::kFftSize +
@@ -1204,8 +1279,7 @@ void DabProcessor::prs_job(const Job& job) {
     for (size_t n = 0; n < dab::kFftSize; n++)
         fft_[n].im = static_cast<int16_t>(-fft_[n].im);
 
-    sh = 0;
-    dab::fft2048(fft_.data(), &sh);
+    dab::fft2048(fft_.data(), nullptr);
 
     /* Peak of the impulse response over the mean as its noise floor: the ratio
      * says whether the reference matched, the height only the signal strength. */
@@ -1458,15 +1532,19 @@ bool DabProcessor::advance_viterbi() {
 }
 
 void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
+#ifdef PRALINE
     if (!msc_is_dab_plus_) {
         /* Classic DAB: the logical frame is one MPEG Layer II frame, 1152
          * samples of 48 kHz audio, with its PAD at the end. */
         decode_audio(data, length);
-#ifdef PRALINE
         emit_pad(data, length);
-#endif
         return;
     }
+#else
+    (void)length;
+    if (!msc_is_dab_plus_)
+        return;
+#endif
 
     static_assert(sizeof(fft_) >= sizeof(dab::ReedSolomon), "fft_ holds RS tables during superframe parse");
     if (!superframe_.push_logical_frame(data, fft_.data()))
@@ -1500,19 +1578,19 @@ void DabProcessor::handle_logical_frame(const uint8_t* data, size_t length) {
                 core_rate, channels,
                 reinterpret_cast<float*>(fft_.data()),
                 (fft_.size() * sizeof(dab::FftComplex)) / sizeof(float));
-            /* The codec stays at 48 kHz: three outputs per sample of a 16 kHz
-             * core (32 kHz services with SBR), two for a 24 kHz one, one for
-             * SBR's own output. */
+            /* The codec stays at 48 kHz: factor 1 for 48 kHz AAC-LC or SBR,
+             * 3:2 for 32 kHz AAC-LC, 2 for 24 kHz core, 3 for 16 kHz core. */
+            uint8_t factor = h.sbr_flag ? (h.dac_rate ? 2 : 3)
+                                        : (h.dac_rate ? 1 : dab::AudioRing::kFactor32k);
 #ifdef PRALINE
             sbr_active_ = want_sbr;
             sbr_.reset();
             sbr_pending_ = false;
-            if (aac_lc_configured_)
-                audio_ring_.set_factor(sbr_active_ ? 1 : (core_rate == 16000 ? 3 : 2));
-#else
-            if (aac_lc_configured_)
-                audio_ring_.set_factor(core_rate == 16000 ? 3 : 2);
+            if (sbr_active_)
+                factor = 1;
 #endif
+            if (aac_lc_configured_)
+                audio_ring_.set_factor(factor);
         }
         audio_unsupported_ = !aac_lc_configured_;
     }
@@ -1556,8 +1634,10 @@ bool DabProcessor::advance_audio_decode() {
  * across both. The priming unit runs through SBR too, so its filter state and
  * delta coding follow the stream from the first unit, but is not played. */
 bool DabProcessor::decode_audio(const uint8_t* frame, size_t length) {
+#ifdef PRALINE
     if (audio_tier_ == 0)
         return false;
+#endif
 
     if (!aac_lc_configured_)
         return false;
