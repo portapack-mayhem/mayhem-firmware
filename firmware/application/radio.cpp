@@ -135,7 +135,7 @@ static max5864::MAX5864 baseband_codec{ssp1_target_max5864};
 
 // load_sram() is called at boot in portapack.cpp, including verify CPLD part, so default direction is Receive
 static rf::Direction direction{rf::Direction::Receive};
-static bool transmitting = false;
+static bool tx_on = false;  // from set_direction() to disable()
 static bool baseband_invert = false;
 static bool mixer_invert = false;
 
@@ -206,8 +206,8 @@ void init() {
 #endif
 }
 
-bool is_transmitting() {
-    return transmitting;
+bool is_tx_on() {
+    return tx_on;
 }
 
 void set_direction(const rf::Direction new_direction) {
@@ -241,7 +241,7 @@ void set_direction(const rf::Direction new_direction) {
 #endif
 
     direction = new_direction;
-    transmitting = direction == rf::Direction::Transmit;
+    tx_on = direction == rf::Direction::Transmit;
 
     if (hackrf_r9) {
         /*
@@ -480,7 +480,6 @@ void set_rx_max283x_iq_phase_calibration(const size_t v) {
 }
 
 void disable() {
-    transmitting = false;
 #ifdef PRALINE
     if (rx_aa_override_active) {
         gpio_control::aa_en.setInactive();
@@ -512,6 +511,7 @@ void disable() {
 
     led_rx.setInactive();
     led_tx.setInactive();
+    tx_on = false;
 }
 
 #ifdef PRALINE

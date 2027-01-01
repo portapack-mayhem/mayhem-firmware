@@ -1413,7 +1413,7 @@ static void cmd_txlock(BaseSequentialStream* chp, int argc, char* argv[]) {
     if (!nav) return;
     getEventDispatcherInstance()->run_in_event_loop([&] {
         portapack::tx_locked = enable;
-        if (enable && radio::is_transmitting())
+        if (enable && radio::is_tx_on())
             nav->home(true);  // stops what is on the air
     });
     chprintf(chp, "ok\r\n");
