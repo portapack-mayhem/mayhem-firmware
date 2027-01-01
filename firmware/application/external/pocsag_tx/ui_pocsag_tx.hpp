@@ -34,6 +34,7 @@
 #include "app_settings.hpp"
 #include "radio_state.hpp"
 #include "pocsag.hpp"
+#include "file.hpp"
 
 using namespace pocsag;
 
@@ -64,8 +65,27 @@ class POCSAGTXView : public View {
         1750000 /* bandwidth */,
         2280000 /* sampling rate */
     };
+
+    // Last entered values, kept in the settings file together with the message (buffer).
+    uint32_t address_{0};
+    uint8_t bitrate_{1};   // 1200 bps
+    uint8_t type_{2};      // Alphanumeric
+    uint8_t function_{0};  // Function A
+    uint8_t polarity_{0};  // Standard (CCIR Rec. 584)
+
     app_settings::SettingsManager settings_{
-        "tx_pocsag", app_settings::Mode::TX};
+        "tx_pocsag",
+        app_settings::Mode::TX,
+        {
+            {"address"sv, &address_},
+            {"bitrate"sv, &bitrate_},
+            {"type"sv, &type_},
+            {"function"sv, &function_},
+            {"polarity"sv, &polarity_},
+            {"message"sv, &buffer},
+        }};
+
+    std::string preset_name{};
 
     BCHCode BCH_code{
         {1, 0, 1, 0, 0, 1},
@@ -78,6 +98,14 @@ class POCSAGTXView : public View {
     void on_tx_progress(const uint32_t progress, const bool done);
     void on_remete(const PocsagTosendMessage data);
     bool start_tx();
+
+    void store_fields();
+    void save_settings();
+
+    void on_load_preset();
+    void on_save_preset();
+    void load_preset(const std::filesystem::path& path);
+    void save_preset(const std::filesystem::path& path);
 
     Labels labels{
         {{3 * 8, 4 * 8}, "Bitrate:", Theme::getInstance()->fg_light->foreground},
@@ -139,6 +167,18 @@ class POCSAGTXView : public View {
     Button button_message{
         {UI_POS_X(0), 20 * 8, 14 * 8, 32},
         "Set message"};
+
+    Button button_load{
+        {15 * 8, 20 * 8, 7 * 8, 32},
+        "Load"};
+
+    Button button_save{
+        {23 * 8, 20 * 8, 7 * 8, 32},
+        "Save"};
+
+    Text text_preset{
+        {UI_POS_X(0), 24 * 8, screen_width, 16},
+        ""};
 
     ProgressBar progressbar{
         {16, 210, UI_POS_WIDTH_REMAINING(4), 16}};

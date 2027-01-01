@@ -23,6 +23,9 @@
 #include "ui_pocsag_tx.hpp"
 
 #include "baseband_api.hpp"
+#include "convert.hpp"
+#include "file_reader.hpp"
+#include "ui_fileman.hpp"
 #include "string_format.hpp"
 #include "ui_textentry.hpp"
 
@@ -30,6 +33,7 @@
 
 using namespace portapack;
 using namespace pocsag;
+namespace fs = std::filesystem;
 
 namespace ui::external_app::pocsag_tx {
 
@@ -42,6 +46,23 @@ void POCSAGTXView::focus() {
 POCSAGTXView::~POCSAGTXView() {
     transmitter_model.disable();
     baseband::shutdown();
+
+    store_fields();  // Saved by settings_, which is destroyed after this.
+}
+
+void POCSAGTXView::store_fields() {
+    address_ = field_address.to_integer();
+    bitrate_ = options_bitrate.selected_index();
+    type_ = options_type.selected_index();
+    function_ = options_function.selected_index();
+    polarity_ = options_polarity.selected_index();
+    persistent_memory::set_pocsag_last_address(address_);
+}
+
+// Not only on exit: the device may be switched off or reset with the app still open.
+void POCSAGTXView::save_settings() {
+    store_fields();
+    settings_.save();
 }
 
 void POCSAGTXView::on_remete(const PocsagTosendMessage data) {
@@ -172,6 +193,154 @@ void POCSAGTXView::paint(Painter&) {
     }
 }
 
+/* Presets are text files with one "name=value" per line, easy to write on a PC:
+ *   address=1234567
+ *   bitrate=1200 bps
+ *   type=Alphanumeric
+ *   function=A
+ *   polarity=Standard
+ *   message=PORTAPACK
+ * The values are those on the screen, or the first part of them ("bitrate=1200").
+ * Only the address is required, a line that is left out does not change its field. */
+
+static fs::path preset_dir() {
+    return u"POCSAG";
+}
+
+// Index of the first option that starts with the text (in upper or lower case), or -1.
+static int32_t find_option(const OptionsField& field, std::string_view text) {
+    const auto& options = field.options();
+    for (size_t i = 0; i < options.size() && !text.empty(); i++) {
+        const auto& name = options[i].first;
+        size_t n = 0;
+        while (n < text.length() && n < name.length() && ((text[n] ^ name[n]) & ~0x20) == 0) n++;
+        if (n == text.length()) return i;
+    }
+    return -1;
+}
+
+void POCSAGTXView::load_preset(const fs::path& path) {
+    File file;
+    if (file.open(path)) {
+        nav_.display_modal("Error", "Can't open the preset.");
+        return;
+    }
+
+    const std::pair<std::string_view, OptionsField*> fields[] = {
+        {"bitrate"sv, &options_bitrate},
+        {"type"sv, &options_type},
+        {"function"sv, &options_function},
+        {"polarity"sv, &options_polarity}};
+    int32_t indexes[] = {-1, -1, -1, -1};
+    uint32_t address = 0;
+    bool has_address = false;
+    std::string new_message = buffer;
+
+    // Change nothing on the screen until the whole file turns out to be good.
+    auto reader = FileLineReader(file);
+    for (const auto& line : reader) {
+        const auto split = line.find('=');
+        if (split == line.npos) continue;
+
+        const auto name = trim(std::string_view{line}.substr(0, split));
+        const auto value = trim(std::string_view{line}.substr(split + 1));
+        bool valid = true;
+
+        if (name == "address") {
+            has_address = valid = !value.empty() &&
+                                  value.find_first_not_of("0123456789") == value.npos &&
+                                  parse_int(value, address) && address <= 0x1FFFFFU;
+        } else if (name == "message") {
+            new_message = truncate(value, MAX_POCSAG_LENGTH);
+        } else {
+            for (size_t i = 0; i < 4; i++) {
+                if (name == fields[i].first) {
+                    indexes[i] = find_option(*fields[i].second, value);
+                    valid = indexes[i] >= 0;
+                }
+            }
+        }
+
+        if (!valid) {
+            nav_.display_modal("Bad preset", "Wrong value:\n" + truncate(name + "=" + value, 28));
+            return;
+        }
+    }
+
+    if (!has_address) {
+        nav_.display_modal("Bad preset", "There is no address in\nthis file.");
+        return;
+    }
+
+    field_address.set_value(address);
+    field_address.set_dirty();
+    for (size_t i = 0; i < 4; i++) {
+        // Without on_change: a new type would also change the function.
+        if (indexes[i] >= 0) fields[i].second->set_selected_index(indexes[i], false);
+    }
+    buffer = new_message;
+    preset_name = path.stem().string();
+    text_preset.set("Loaded: " + preset_name);
+    set_dirty();  // paint() shows the message
+}
+
+void POCSAGTXView::save_preset(const fs::path& path) {
+    ensure_directory(preset_dir());
+
+    File file;
+    auto error = file.create(path);
+    if (!error) error = file.write_line("address=" + field_address.to_string());
+    if (!error) error = file.write_line("bitrate=" + trim(options_bitrate.selected_index_name()));
+    if (!error) error = file.write_line("type=" + options_type.selected_index_name());
+    if (!error) error = file.write_line("function=" + options_function.selected_index_name());
+    if (!error) error = file.write_line("polarity=" + options_polarity.selected_index_name());
+    if (!error) error = file.write_line("message=" + buffer);
+    if (error) {
+        nav_.display_modal("Error", "Can't save the preset:\n" + error->what());
+        return;
+    }
+
+    text_preset.set("Saved: " + preset_name);
+}
+
+void POCSAGTXView::on_load_preset() {
+    ensure_directory(preset_dir());
+    auto open_view = nav_.push<FileLoadView>(".TXT");
+    open_view->push_dir(preset_dir());
+    open_view->on_changed = [this](fs::path path) {
+        // The file view is still open here, wait until it is gone.
+        nav_.set_on_pop([this, path]() {
+            load_preset(path);
+            save_settings();
+        });
+    };
+}
+
+void POCSAGTXView::on_save_preset() {
+    text_prompt(nav_, preset_name, 20, ENTER_KEYBOARD_MODE_ALPHA, [this](std::string&) {
+        // The keyboard is still open here, wait until it is gone.
+        nav_.set_on_pop([this]() {
+            preset_name = trim(preset_name);
+            if (preset_name.empty()) return;
+
+            const auto path = preset_dir() / (preset_name + ".TXT");
+            if (!fs::file_exists(path)) {
+                save_preset(path);
+                save_settings();
+                return;
+            }
+
+            nav_.display_modal("Save", preset_name + "\nalready exists. Overwrite?", YESNO, [this, path](bool yes) {
+                if (!yes) return;
+                nav_.set_on_pop([this, path]() {
+                    save_preset(path);
+                    save_settings();
+                });
+            });
+        });
+    });
+}
+
 void POCSAGTXView::on_set_text(NavigationView& nav) {
     text_prompt(nav, buffer, MAX_POCSAG_LENGTH, ENTER_KEYBOARD_MODE_ALPHA);
 }
@@ -190,15 +359,22 @@ POCSAGTXView::POCSAGTXView(
                   &text_message,
                   &text_message_l2,
                   &button_message,
+                  &button_load,
+                  &button_save,
+                  &text_preset,
                   &progressbar,
                   &tx_view});
 
-    options_bitrate.set_selected_index(1);   // 1200 bps
-    options_type.set_selected_index(2);      // Alphanumeric
-    options_function.set_selected_index(0);  // Function A
-    options_polarity.set_selected_index(0);  // Standard (CCIR Rec. 584)
+    options_bitrate.set_selected_index(bitrate_);
+    options_type.set_selected_index(type_);
+    options_function.set_selected_index(function_);
+    options_polarity.set_selected_index(polarity_);
+    buffer = truncate(buffer, MAX_POCSAG_LENGTH);
 
-    field_address.set_value(persistent_memory::pocsag_last_address());
+    // The last address used here or received by POCSAG RX, whichever came later. It is 0
+    // when RX got nothing or the memory was cleared, then use the one from the settings.
+    const auto last_address = persistent_memory::pocsag_last_address();
+    field_address.set_value(last_address ? last_address : address_);
 
     options_type.on_change = [this](size_t, int32_t i) {
         if (i == 2)
@@ -209,14 +385,24 @@ POCSAGTXView::POCSAGTXView(
         this->on_set_text(nav);
     };
 
+    button_load.on_select = [this](Button&) {
+        on_load_preset();
+    };
+
+    button_save.on_select = [this](Button&) {
+        on_save_preset();
+    };
+
     tx_view.on_edit_frequency = [this, &nav]() {
         auto new_view = nav.push<FrequencyKeypadView>(transmitter_model.target_frequency());
         new_view->on_changed = [this](rf::Frequency f) {
             transmitter_model.set_target_frequency(f);
+            save_settings();
         };
     };
 
     tx_view.on_start = [this]() {
+        save_settings();
         if (start_tx())
             tx_view.set_transmitting(true);
     };
