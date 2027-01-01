@@ -286,12 +286,18 @@ class BasebandStatisticsMessage : public Message {
 struct ChannelStatistics {
     int32_t max_db;
     size_t count;
+    uint8_t seq;          // the restart it was measured after, see baseband::restart_channel_stats()
+    uint8_t rssi_min{0};  // the RSSI during the same time, all 0 if there is none
+    uint8_t rssi_avg{0};
+    uint8_t rssi_max{0};
 
     constexpr ChannelStatistics(
         int32_t max_db = -120,
-        size_t count = 0)
+        size_t count = 0,
+        uint8_t seq = 0)
         : max_db{max_db},
-          count{count} {
+          count{count},
+          seq{seq} {
     }
 };
 
@@ -2114,9 +2120,12 @@ class MorseRXConfigureMessage : public Message {
 
 class TXDisabledMessage : public Message {
    public:
-    constexpr TXDisabledMessage()
-        : Message{ID::TXDisabled} {
+    constexpr TXDisabledMessage(bool antenna_fault = false)
+        : Message{ID::TXDisabled},
+          antenna_fault{antenna_fault} {
     }
+
+    bool antenna_fault;  // not disabled by the user: an Opera Cake is not on its TX antenna
 };
 
 class MorseTXConfigureMessage : public Message {

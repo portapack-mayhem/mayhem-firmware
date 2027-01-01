@@ -27,6 +27,7 @@
 #include "baseband_api.hpp"
 #include "event_m0.hpp"
 #include "gpio.hpp"
+#include "operacake_manager.hpp"
 using namespace gpio_control;
 
 #include "portapack.hpp"
@@ -117,6 +118,18 @@ void TransmitterModel::enable() {
         return;
     }
 
+    if (antenna_fault_)
+        return;
+
+    const radio::Lock lock;  // no retune of another thread in between
+
+    // Antenna first: nothing may go out on the one used to receive.
+    radio::pause_tx();  // the app may be sending already
+    if (!operacake::OperaCakeManager::instance().confirm_transmit(target_frequency())) {
+        antenna_failed();
+        return;
+    }
+
     enabled_ = true;
     radio::set_direction(rf::Direction::Transmit);
     update_tuning_frequency();
@@ -126,22 +139,42 @@ void TransmitterModel::enable() {
     update_sampling_rate();
     update_tx_gain();
 
-    signal_token_tick_second = rtc_time::signal_tick_second += [this]() {
-        this->on_tick_second();
-    };
+    sleep_wanted_ = portapack::persistent_memory::stealth_mode();
+    if (antenna_fault_)  // it failed in the meantime, maybe before the radio was turned on
+        disable();
+    sleep_when_sending();
+}
 
-    if (portapack::persistent_memory::stealth_mode()) {
-        DisplaySleepMessage message;
-        EventDispatcher::send_message(message);
-    }
+/* When nothing is sent the screen stays on, for the error box. */
+void TransmitterModel::sleep_when_sending() {
+    if (!sleep_wanted_ || !radio::is_sending())
+        return;
+
+    sleep_wanted_ = false;  // once, or each retune would turn off a screen that the user has turned on
+    DisplaySleepMessage message;
+    EventDispatcher::send_message(message);
 }
 
 void TransmitterModel::disable() {
     enabled_ = false;
+    sleep_wanted_ = false;
 
-    radio::disable();
+    radio::disable(!antenna_fault_);  // on a wrong antenna the rest is not sent
+    operacake::OperaCakeManager::instance().transmission_ended();
+}
 
-    rtc_time::signal_tick_second -= signal_token_tick_second;
+void TransmitterModel::antenna_failed() {
+    antenna_fault_ = true;  // first: no other thread can turn the radio on from here on
+    disable();
+    report_antenna_fault();
+}
+
+void TransmitterModel::report_antenna_fault() {
+    if (!antenna_fault_)
+        return;
+
+    TXDisabledMessage message{true};
+    EventDispatcher::send_message(message);
 }
 
 void TransmitterModel::initialize() {
@@ -158,8 +191,38 @@ void TransmitterModel::configure_from_app_settings(
 }
 
 void TransmitterModel::update_tuning_frequency() {
-    if (enabled_)
-        radio::set_tuning_frequency(target_frequency());
+    if (!enabled_)
+        return;
+
+    retune(target_frequency());
+}
+
+bool TransmitterModel::retune(rf::Frequency f) {
+    const radio::Lock lock;  // the antenna and the frequency belong together
+    auto& manager = operacake::OperaCakeManager::instance();
+    const bool moves = manager.moves_antenna(f);
+    if (moves)
+        radio::pause_tx();  // the old frequency must not go out on the new antenna
+
+    if (!manager.on_frequency_changed(f, rf::Direction::Transmit)) {
+        antenna_failed();
+        return false;
+    }
+
+    // Without a valid frequency nothing is sent, until the next one that can be tuned.
+    const bool ok = radio::set_tuning_frequency(f);
+    if (ok)
+        radio::resume_tx();
+    else
+        radio::pause_tx();
+
+    if (antenna_fault_) {  // it failed in the meantime, maybe before the radio was turned on
+        disable();
+        return false;
+    }
+
+    sleep_when_sending();
+    return ok;
 }
 
 void TransmitterModel::update_baseband_bandwidth() {
@@ -195,6 +258,11 @@ void TransmitterModel::update_antenna_bias() {
 }
 
 void TransmitterModel::on_tick_second() {
-    if (portapack::persistent_memory::stealth_mode())
+    if (!portapack::persistent_memory::stealth_mode())
+        return;
+
+    if (radio::is_sending())
         led_tx.toggle();
+    else
+        led_tx.setInactive();
 }

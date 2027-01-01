@@ -34,151 +34,6 @@ namespace fs = std::filesystem;
 
 namespace ui::external_app::scanner {
 
-ScannerThread::ScannerThread(std::vector<rf::Frequency> frequency_list)
-    : frequency_list_{std::move(frequency_list)} {
-    _manual_search = false;
-    create_thread();
-}
-
-ScannerThread::ScannerThread(const scanner_range_t& frequency_range, size_t def_step_hz)
-    : frequency_range_(frequency_range), def_step_hz_(def_step_hz) {
-    _manual_search = true;
-    create_thread();
-}
-
-ScannerThread::~ScannerThread() {
-    stop();
-}
-
-void ScannerThread::create_thread() {
-    thread = chThdCreateFromHeap(NULL, 1024, NORMALPRIO + 10, ScannerThread::static_fn, this);
-}
-
-void ScannerThread::stop() {
-    if (thread) {
-        chThdTerminate(thread);
-        chThdWait(thread);
-        thread = nullptr;
-    }
-}
-
-// Set by "userpause"
-void ScannerThread::set_scanning(const bool v) {
-    _scanning = v;
-}
-
-bool ScannerThread::is_scanning() {
-    return _scanning;
-}
-
-void ScannerThread::set_freq_lock(const uint32_t v) {
-    _freq_lock = v;
-}
-
-uint32_t ScannerThread::is_freq_lock() {
-    return _freq_lock;
-}
-
-// Delete an entry from frequency list
-// Caller must pause scan_thread AND can't delete a second one until this field is cleared
-void ScannerThread::set_freq_del(const rf::Frequency v) {
-    _freq_del = v;
-}
-
-// Force a one-time forward or reverse frequency index change; OK to do this without pausing scan thread
-// (used when rotary encoder is turned)
-void ScannerThread::set_index_stepper(const int32_t v) {
-    _index_stepper = v;
-}
-
-// Set scanning direction; OK to do this without pausing scan_thread
-void ScannerThread::set_scanning_direction(bool fwd) {
-    int32_t new_stepper = fwd ? 1 : -1;
-
-    if (_stepper != new_stepper) {
-        _stepper = new_stepper;
-        chThdSleepMilliseconds(300);  // Give some pause after reversing scanning direction
-    }
-}
-
-msg_t ScannerThread::static_fn(void* arg) {
-    auto obj = static_cast<ScannerThread*>(arg);
-    obj->run();
-    return 0;
-}
-
-void ScannerThread::run() {
-    RetuneMessage message{};
-
-    if (!_manual_search && frequency_list_.size()) {  // IF NOT MANUAL MODE AND THERE IS A FREQUENCY LIST ...
-        int32_t size = frequency_list_.size();
-        int32_t frequency_index = (_stepper > 0) ? size : 0;  // Forcing wraparound to starting frequency on 1st pass
-
-        while (!chThdShouldTerminate()) {
-            bool force_one_step = (_index_stepper != 0);
-            int32_t step = force_one_step ? _index_stepper : _stepper;  //_index_stepper direction takes priority
-
-            if (_scanning || force_one_step) {              // Scanning, or paused and using rotary encoder
-                if ((_freq_lock == 0) || force_one_step) {  // normal scanning (not performing freq_lock)
-                    frequency_index += step;
-                    if (frequency_index >= size)  // Wrap
-                        frequency_index = 0;
-                    else if (frequency_index < 0)
-                        frequency_index = size - 1;
-
-                    if (force_one_step)
-                        _index_stepper = 0;
-
-                    receiver_model.set_target_frequency(frequency_list_[frequency_index]);  // Retune
-                }
-                message.freq = frequency_list_[frequency_index];
-                message.range = frequency_index;  // Inform freq (for coloring purposes also!)
-                EventDispatcher::send_message(message);
-            } else if (_freq_del != 0) {                    // There is a frequency to delete
-                for (int32_t i = 0; i < size; i++) {        // Search for the freq to delete
-                    if (frequency_list_[i] == _freq_del) {  // found: Erase it
-                        frequency_list_.erase(frequency_list_.begin() + i);
-                        size = frequency_list_.size();
-                        break;
-                    }
-                }
-                _freq_del = 0;  // deleted.
-            }
-
-            chThdSleepMilliseconds(SCANNER_SLEEP_MS);  // Needed to (eventually) stabilize the receiver into new freq
-        }
-    } else if (_manual_search && (def_step_hz_ > 0))  // manual search range mode
-    {
-        int64_t size = (frequency_range_.max - frequency_range_.min) / def_step_hz_;
-        int64_t frequency_index = (_stepper > 0) ? size : 0;  // Forcing wraparound to starting frequency on 1st pass
-
-        while (!chThdShouldTerminate()) {
-            bool force_one_step = (_index_stepper != 0);
-            int32_t step = force_one_step ? _index_stepper : _stepper;  //_index_stepper direction takes priority
-
-            if (_scanning || force_one_step) {              // Scanning, or paused and using rotary encoder
-                if ((_freq_lock == 0) || force_one_step) {  // normal scanning (not performing freq_lock)
-                    frequency_index += step;
-                    if (frequency_index >= size)  // Wrap
-                        frequency_index = 0;
-                    else if (frequency_index < 0)
-                        frequency_index = size - 1;
-
-                    if (force_one_step)
-                        _index_stepper = 0;
-
-                    receiver_model.set_target_frequency(frequency_range_.min + frequency_index * def_step_hz_);  // Retune
-                }
-                message.freq = frequency_range_.min + frequency_index * def_step_hz_;
-                message.range = 0;  // Inform freq (for coloring purposes also!)
-                EventDispatcher::send_message(message);
-            }
-
-            chThdSleepMilliseconds(SCANNER_SLEEP_MS);  // Needed to (eventually) stabilize the receiver into new freq
-        }
-    }
-}
-
 void ScannerView::bigdisplay_update(int32_t v) {
     if (v != bigdisplay_current_color) {
         if (v != -1)
@@ -213,47 +68,44 @@ void ScannerView::bigdisplay_update(int32_t v) {
     }
 }
 
-void ScannerView::handle_retune(int64_t freq, uint32_t freq_idx) {
-    current_index = freq_idx;  // since it is an ongoing scan, this is a new index
-    current_frequency = freq;
+/* Tunes to the next (1) or previous (-1) frequency, and measures it anew. */
+void ScannerView::step_frequency(int32_t step) {
+    const int64_t step_hz = field_step.selected_index_value();
+    int64_t count = entries.size();
+    if (manual_search)
+        count = std::max<int64_t>((frequency_range.max - frequency_range.min) / step_hz, 1);
+    if (count == 0)
+        return;
 
-    if (scan_thread) {
-        switch (scan_thread->is_freq_lock()) {
-            case 0:  // NO FREQ LOCK, ONGOING STANDARD SCANNING
-                bigdisplay_update(BDC_GREY);
-                break;
-            case 1:  // STARTING LOCK FREQ
-                bigdisplay_update(BDC_YELLOW);
-                break;
-            case MAX_FREQ_LOCK:  // FREQ IS STRONG: GREEN and scanner will pause when on_statistics_update()
-                bigdisplay_update(BDC_GREEN);
-                break;
-            default:  // freq lock is checking the signal, do not update display
-                return;
-        }
-    }
+    current_index += step;
+    if (current_index >= count)  // Wrap
+        current_index = 0;
+    else if (current_index < 0)
+        current_index = count - 1;
+
+    current_frequency = manual_search ? frequency_range.min + current_index * step_hz : entries[current_index].freq;
+    receiver_model.set_target_frequency(current_frequency);
+    baseband::restart_channel_stats();
+
+    freq_lock = 0;
+    bigdisplay_update(BDC_GREY);
 
     if (!manual_search) {
-        if (entries.size() > 0)
-            field_current_index.set_text(to_string_dec_uint(freq_idx + 1, 3));
+        field_current_index.set_text(to_string_dec_uint(current_index + 1, 3));
 
-        const std::string desc = (freq_idx < entries.size() && entries[freq_idx].description.size() > 1)
-                                     ? entries[freq_idx].description
-                                     : loaded_filename();
+        const auto& description = entries[current_index].description;
+        const std::string desc = description.size() > 1 ? description : loaded_filename();
         if (desc != text_current_desc.get())
             text_current_desc.set(desc);
     }
 }
 
 void ScannerView::handle_encoder(EncoderEvent delta) {
-    auto index_step = delta > 0 ? 1 : -1;
+    step_frequency(delta > 0 ? 1 : -1);
 
-    if (scan_thread)
-        scan_thread->set_index_stepper(index_step);
-
-    // Restart browse timer when frequency changes.
-    if (browse_timer != 0)
-        browse_timer = 1;
+    // Restart the timers when frequency changes.
+    browse_timer = 0;
+    lock_timer = 0;
 }
 
 std::string ScannerView::loaded_filename() const {
@@ -271,11 +123,11 @@ void ScannerView::focus() {
 }
 
 ScannerView::~ScannerView() {
-    // make sure to stop the thread before shutting down the receiver
-    scan_thread.reset();
     audio::output::stop();
     receiver_model.disable();
     baseband::shutdown();
+    radio::set_fast_retune(false);
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);
 }
 
 void ScannerView::show_max_index() {  // show total number of freqs to scan
@@ -323,6 +175,8 @@ ScannerView::ScannerView(
         &button_remove,
     });
 
+    radio::set_fast_retune(true);  // restart_channel_stats() drops what is received while it settles
+
     // Populate option text for these fields
     freqman_set_modulation_option(field_mode);
     freqman_set_step_option(field_step);
@@ -351,14 +205,16 @@ ScannerView::ScannerView(
 
     // Button to clear in-memory frequency list.
     button_clear.on_select = [this, &nav](Button&) {
-        if (scan_thread && entries.size()) {
-            scan_thread->stop();  // STOP SCANNER THREAD
+        if (entries.size()) {
             entries.clear();
 
             show_max_index();  // UPDATE new list size on screen
             field_current_index.set_text("");
-            text_current_desc.set(loaded_filename());
-            scan_thread->set_freq_lock(0);  // Reset the scanner lock
+            if (!manual_search) {
+                text_current_desc.set(loaded_filename());
+                if (!userpause)
+                    scan_resume();  // Nothing left to listen to
+            }
 
             // FUTURE: Consider switching to manual search mode automatically after clear (but would need to validate freq range)
         }
@@ -404,8 +260,6 @@ ScannerView::ScannerView(
 
     // Button to switch to Audio app
     button_audio_app.on_select = [this](Button&) {
-        if (scan_thread)
-            scan_thread->stop();
         auto settings = receiver_model.settings();
         settings.frequency_step = field_step.selected_index_value();
         nav_.replace<AnalogAudioView>(settings);
@@ -413,24 +267,26 @@ ScannerView::ScannerView(
 
     // Button to switch to Mic app
     button_mic_app.on_select = [this](Button&) {
-        if (scan_thread)
-            scan_thread->stop();
         // MicTX wants Frequency, Modulation and Bandwidth overrides, but that's only stored on the RX model.
         nav_.replace<MicTXView>(receiver_model.settings());
     };
 
     // Button to delete current frequency from scan Freq List
     button_remove.on_select = [this](Button&) {
-        if (scan_thread && (entries.size() > current_index)) {
-            scan_thread->set_scanning(false);  // PAUSE Scanning if necessary
-
+        if (!manual_search && current_index >= 0 && current_index < (int64_t)entries.size()) {
             // Remove frequency from the Freq List in memory (it is not removed from the file).
-            scan_thread->set_freq_del(entries[current_index].freq);
             entries.erase(entries.begin() + current_index);
 
-            show_max_index();               // UPDATE new list size on screen
-            text_current_desc.set("");      // Clean up description (cosmetic detail)
-            scan_thread->set_freq_lock(0);  // Reset the scanner lock
+            show_max_index();           // UPDATE new list size on screen
+            text_current_desc.set("");  // Clean up description (cosmetic detail)
+
+            // Go on with the next frequency, it took the index of the removed one.
+            if (fwd)
+                current_index--;
+            if (userpause)
+                step_frequency(fwd ? 1 : -1);
+            else
+                scan_resume();
         }
     };
 
@@ -468,8 +324,8 @@ ScannerView::ScannerView(
         receiver_model.disable();
         baseband::shutdown();
         change_mode((freqman_index_t)v);
-        if (scan_thread && !scan_thread->is_scanning())  // for some motive, audio output gets stopped.
-            audio::output::start();                      // So if scan was stopped we resume audio
+        if (!scanning)               // for some motive, audio output gets stopped.
+            audio::output::start();  // So if scan was stopped we resume audio
         receiver_model.enable();
     };
 
@@ -477,15 +333,13 @@ ScannerView::ScannerView(
     field_step.on_change = [this](size_t, OptionsField::value_t v) {
         receiver_model.set_frequency_step(v);
 
-        if (manual_search && scan_thread)
+        if (manual_search)
             restart_scan();
     };
 
     // Button to toggle Forward/Reverse
     button_dir.on_select = [this](Button&) {
         fwd = !fwd;
-        if (scan_thread)
-            scan_thread->set_scanning_direction(fwd);
         if (userpause)  // If user-paused, resume
             user_resume();
         button_dir.set_text(fwd ? "REVERSE" : "FORWARD");
@@ -629,55 +483,44 @@ void ScannerView::update_squelch_while_paused(int32_t max_db) {
 }
 
 void ScannerView::on_statistics_update(const ChannelStatistics& statistics) {
+    if (!baseband::is_current(statistics))  // the level of the previous frequency
+        return;
+
+    const bool signal = statistics.max_db > squelch;
+
     if (userpause) {
         update_squelch_while_paused(statistics.max_db);
-    } else if (scan_thread)  // Scanning not user-paused
-    {
-        // Resume regardless of signal strength if browse time reached
-        if ((browse_wait != 0) && (browse_timer >= (browse_wait * STATISTICS_UPDATES_PER_SEC))) {
-            browse_timer = 0;
-            scan_resume();  // Resume scanning
+    } else if (!manual_search && entries.empty()) {
+        return;  // Nothing to scan
+    } else if (scanning) {
+        if (!signal) {
+            step_frequency(fwd ? 1 : -1);
+        } else if (++freq_lock < MAX_FREQ_LOCK) {
+            bigdisplay_update(BDC_YELLOW);  // Still checking the signal
         } else {
-            if (statistics.max_db > squelch) {                       // There is something on the air...(statistics.max_db > -squelch)
-                if (scan_thread->is_freq_lock() >= MAX_FREQ_LOCK) {  // Pause scanning when signal checking time reached
-                    if (!browse_timer)                               // Don't bother pausing if already paused
-                        scan_pause();
-                    browse_timer++;  // browse_timer!=0 is also an indication that we've paused the scan
-                    update_squelch_while_paused(statistics.max_db);
-                } else {
-                    scan_thread->set_freq_lock(scan_thread->is_freq_lock() + 1);  // in lock period, still analyzing the signal
-                    if (browse_timer)                                             // Continue incrementing browse timer while paused
-                        browse_timer++;
-                }
-                lock_timer = 0;  // Keep resetting lock timer while signal remains
-            } else {             // There is NOTHING on the air
-                if (!browse_timer) {
-                    // Signal lost and scan was never paused
-                    if (scan_thread->is_freq_lock() > 0) {  // But are we already in freq_lock ?
-                        bigdisplay_update(BDC_GREY);        // Back to grey color
-                        scan_thread->set_freq_lock(0);      // Reset the scanner lock, since there is no sig
-                    }
-                } else {
-                    // Signal lost and scan is still paused
-                    lock_timer++;                                                  // Bump paused time
-                    if (lock_timer >= (lock_wait * STATISTICS_UPDATES_PER_SEC)) {  // Stay on freq until lock_wait time elapses
-                        browse_timer = 0;
-                        scan_resume();
-                    } else {
-                        browse_timer++;  // Bump browse time too (may hit that limit before lock_timer reached)
-                        update_squelch_while_paused(statistics.max_db);
-                    }
-                }
-            }
+            scan_pause();
+            bigdisplay_update(BDC_GREEN);
         }
+    } else {  // Paused on a signal
+        browse_timer++;
+        lock_timer = signal ? 0 : lock_timer + 1;
+
+        const bool browsed = browse_wait != 0 && browse_timer >= browse_wait * STATISTICS_UPDATES_PER_SEC;
+        const bool lost = !signal && lock_timer >= lock_wait * STATISTICS_UPDATES_PER_SEC;
+        if (browsed || lost)
+            scan_resume();
+        else
+            update_squelch_while_paused(statistics.max_db);
     }
 }
 
 void ScannerView::scan_pause() {
-    if (scan_thread && scan_thread->is_scanning()) {
-        scan_thread->set_freq_lock(0);     // Reset the scanner lock (because user paused, or MAX_FREQ_LOCK reached) for next freq scan
-        scan_thread->set_scanning(false);  // WE STOP SCANNING
-    }
+    scanning = false;
+    freq_lock = 0;
+    browse_timer = 0;
+    lock_timer = 0;
+    color_timer = 0;
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);
     audio::output::start();
     receiver_model.set_headphone_volume(receiver_model.headphone_volume());  // quick fix to make sure WM8731S chips don't stay silent after pause
 }
@@ -686,19 +529,17 @@ void ScannerView::scan_resume() {
     audio::output::stop();
     bigdisplay_update(BDC_GREY);  // Back to grey color
 
-    if (scan_thread) {
-        scan_thread->set_index_stepper(fwd ? 1 : -1);
-        scan_thread->set_scanning(true);  // RESUME!
-    }
+    scanning = true;
+    baseband::set_channel_stats_interval(persistent_memory::scan_level_time());
+    step_frequency(fwd ? 1 : -1);
 }
 
 void ScannerView::user_resume() {
-    browse_timer = browse_wait * STATISTICS_UPDATES_PER_SEC + 1;  // Will trigger a scan_resume() on_statistics_update, also advancing to next freq.
-    button_pause.set_text("<PAUSE>");                             // Show button for pause, arrows indicate rotary encoder enabled for freq change
-    userpause = false;                                            // Resume scanning
+    button_pause.set_text("<PAUSE>");  // Show button for pause, arrows indicate rotary encoder enabled for freq change
+    userpause = false;
+    scan_resume();
 }
 
-// Before this, do a scan_thread->stop();  After this do a start_scan_thread()
 void ScannerView::change_mode(freqman_index_t new_mod) {
     using option_t = std::pair<std::string, int32_t>;
     using options_t = std::vector<option_t>;
@@ -734,39 +575,22 @@ void ScannerView::change_mode(freqman_index_t new_mod) {
     }
 }
 
-void ScannerView::start_scan_thread() {
+void ScannerView::restart_scan() {
+    userpause = false;
+    button_pause.set_text("<PAUSE>");
+
     receiver_model.enable();
     show_max_index();
 
-    // Start Scanner Thread
     if (manual_search) {
         button_manual_search.set_text("SCAN");  // Update meaning of Manual Scan button
         text_current_desc.set("SEARCHING...");
-        scan_thread = std::make_unique<ScannerThread>(frequency_range, field_step.selected_index_value());
     } else {
         button_manual_search.set_text("SRCH");  // Update meaning of Manual Scan button
         text_current_desc.set(loaded_filename());
-
-        // TODO: just pass ref to the thread?
-        std::vector<rf::Frequency> frequency_list;
-        frequency_list.reserve(entries.size());
-        for (const auto& entry : entries)
-            frequency_list.push_back(entry.freq);
-
-        scan_thread = std::make_unique<ScannerThread>(std::move(frequency_list));
     }
 
-    scan_thread->set_scanning_direction(fwd);
-}
-
-void ScannerView::restart_scan() {
-    audio::output::stop();
-    if (scan_thread)  // STOP SCANNER THREAD
-        scan_thread->stop();
-
-    if (userpause)  // If user-paused, resume
-        user_resume();
-
-    start_scan_thread();  // RESTART SCANNER THREAD in selected mode
+    current_index = fwd ? -1 : 0;  // Start with the first frequency, or the last one
+    scan_resume();
 }
 }  // namespace ui::external_app::scanner

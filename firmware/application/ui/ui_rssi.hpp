@@ -33,6 +33,14 @@ namespace ui {
 
 class RSSI : public Widget {
    public:
+    // the ends of the bar, as values of the 8 bit ADC. The RSSI output goes from 0.4 V up to raw_max
+    static constexpr int raw_min = (256 * 0.4f) / 3.3f;
+#ifdef PRALINE
+    static constexpr int raw_max = (256 * 2.4f) / 3.3f + 0.5f;
+#else
+    static constexpr int raw_max = (256 * 2.2f) / 3.3f + 0.5f;
+#endif
+
     std::function<void(RSSI&)> on_select{};
     std::function<void(RSSI&)> on_touch_release{};  // Executed when releasing touch, after on_select.
     std::function<void(RSSI&)> on_touch_press{};    // Executed when touching, before on_select.

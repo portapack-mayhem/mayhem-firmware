@@ -46,6 +46,7 @@ using namespace gpio_control;
 
 #include "i2cdevmanager.hpp"
 #include "i2cdev_ppmod.hpp"
+#include "operacake_manager.hpp"
 
 #include "lpc43xx.inc"
 #include "nvic.h"
@@ -425,8 +426,23 @@ void EventDispatcher::pump_application_queue() {
     });
 }
 
+static void sync_opera_cake() {
+    if (!operacake::OperaCakeManager::instance().sync())
+        portapack::transmitter_model.antenna_failed();
+}
+
+// The message about a change gets lost when the queue is full, and waits while the event
+// loop is busy. A transmission must not go on then.
+static void check_opera_cake() {
+    if (operacake::OperaCakeManager::instance().is_outdated())
+        sync_opera_cake();
+}
+
 void EventDispatcher::handle_local_queue() {
     shared_memory.app_local_queue.handle([](Message* const message) {
+        // A message has a single handler, which is for the views.
+        if (message->id == Message::ID::I2CDevListChanged)
+            sync_opera_cake();
         message_map.send(message);
     });
 }
@@ -443,6 +459,11 @@ void EventDispatcher::handle_rtc_tick() {
     }
 
     rtc_time::on_tick_second();
+
+    check_opera_cake();
+    operacake::OperaCakeManager::instance().search_lost_boards();
+    portapack::transmitter_model.report_antenna_fault();
+    portapack::transmitter_model.on_tick_second();
 
     portapack::persistent_memory::cache::persist();
 }
@@ -461,6 +482,7 @@ void EventDispatcher::handle_shell() {
         shellmode_active = true;
         while (shellmode_active) {
             chThdSleepMilliseconds(5);
+            check_opera_cake();
         }
     }
 

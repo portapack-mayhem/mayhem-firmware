@@ -36,6 +36,7 @@
 #include "file.hpp"
 #include "lpc43xx_cpp.hpp"
 #include "memory_map.hpp"
+#include "operacake_manager.hpp"
 #include "radio.hpp"
 
 #include <algorithm>
@@ -434,15 +435,23 @@ static void apply_standalone_rx_bandwidth(uint32_t sample_rate_hz, uint32_t requ
 }
 
 static void ext_radio_disable() {
-    radio::disable();
+    radio::disable(!portapack::transmitter_model.has_antenna_fault());
+    operacake::OperaCakeManager::instance().transmission_ended();
     standalone_radio_active = false;
     standalone_radio_tx = false;
 }
 
+/* An Opera Cake is not on its TX antenna: the radio stays off until the app is closed. */
+static bool ext_radio_failed() {
+    return portapack::transmitter_model.has_antenna_fault();
+}
+
 static bool ext_radio_enable(const standalone_radio_config_t* config) {
-    if (config == nullptr) {
+    if (config == nullptr || ext_radio_failed()) {
         return false;
     }
+
+    const radio::Lock lock;  // no retune of another thread in between
 
     if (config->direction == STANDALONE_RADIO_TX) {
         if (portapack::persistent_memory::config_tx_disabled()) {
@@ -454,9 +463,20 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
         const int8_t max_tx_gain = static_cast<int8_t>(portapack::persistent_memory::config_tx_gain_max_db());
         const int8_t tx_gain = std::min<int8_t>(config->tx_gain_db, max_tx_gain);
 
+        if (standalone_radio_tx)  // the old frequency must not go out on the new antenna
+            ext_radio_disable();
+
+        // Antenna first: nothing may go out on the one used to receive.
+        if (!operacake::OperaCakeManager::instance().confirm_transmit(config->frequency_hz)) {
+            portapack::transmitter_model.antenna_failed();
+            return false;
+        }
         radio::set_direction(rf::Direction::Transmit);
         radio::set_baseband_rate(config->sample_rate_hz);
-        radio::set_tuning_frequency(config->frequency_hz);
+        if (radio::set_tuning_frequency(config->frequency_hz))
+            radio::resume_tx();
+        else
+            radio::pause_tx();
         radio::set_antenna_bias(config->antenna_bias != 0);
         radio::set_rf_amp(rf_amp);
         radio::set_baseband_filter_bandwidth_tx(config->baseband_bandwidth_hz);
@@ -468,6 +488,7 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
 
         radio::set_direction(rf::Direction::Receive);
         radio::set_baseband_rate(config->sample_rate_hz);
+        operacake::OperaCakeManager::instance().on_frequency_changed(config->frequency_hz, rf::Direction::Receive);
         radio::set_tuning_frequency(config->frequency_hz);
         radio::set_antenna_bias(config->antenna_bias != 0);
         radio::set_rf_amp(config->rf_amp != 0);
@@ -478,13 +499,25 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
     }
 
     standalone_radio_active = true;
+
+    if (ext_radio_failed()) {  // in the meantime, maybe before the radio was turned on
+        ext_radio_disable();
+        return false;
+    }
     return true;
 }
 
 static bool ext_radio_set_frequency(uint64_t freq_hz) {
+    if (ext_radio_failed())
+        return false;
+
+    if (standalone_radio_tx)
+        return portapack::transmitter_model.retune(freq_hz);
+
+    operacake::OperaCakeManager::instance().on_frequency_changed(freq_hz, rf::Direction::Receive);
     const bool ok = radio::set_tuning_frequency(freq_hz);
 #ifdef PRALINE
-    if (ok && standalone_radio_active && !standalone_radio_tx) {
+    if (ok && standalone_radio_active) {
         apply_standalone_rx_bandwidth(standalone_rx_sample_rate, standalone_rx_bandwidth);
     }
 #endif
@@ -492,6 +525,9 @@ static bool ext_radio_set_frequency(uint64_t freq_hz) {
 }
 
 static void ext_radio_set_sample_rate(uint32_t rate_hz) {
+    if (ext_radio_failed())
+        return;
+
     radio::set_baseband_rate(rate_hz);
     if (!standalone_radio_tx) {
         standalone_rx_sample_rate = rate_hz;
@@ -504,6 +540,9 @@ static void ext_radio_set_sample_rate(uint32_t rate_hz) {
 }
 
 static void ext_radio_set_baseband_bandwidth(uint32_t bw_hz, bool tx) {
+    if (ext_radio_failed())
+        return;
+
     if (tx) {
         radio::set_baseband_filter_bandwidth_tx(bw_hz);
     } else {
@@ -513,12 +552,18 @@ static void ext_radio_set_baseband_bandwidth(uint32_t bw_hz, bool tx) {
 }
 
 static void ext_radio_set_rx_gains(bool rf_amp, int8_t lna_db, int8_t vga_db) {
+    if (ext_radio_failed())
+        return;
+
     radio::set_rf_amp(rf_amp);
     radio::set_lna_gain(lna_db);
     radio::set_vga_gain(vga_db);
 }
 
 static void ext_radio_set_tx_gain(bool rf_amp, int8_t tx_gain_db) {
+    if (ext_radio_failed())
+        return;
+
     if (portapack::persistent_memory::config_tx_disabled()) {
         radio::set_rf_amp(false);
         radio::set_tx_gain(0);
@@ -531,6 +576,9 @@ static void ext_radio_set_tx_gain(bool rf_amp, int8_t tx_gain_db) {
 }
 
 static void ext_radio_set_antenna_bias(bool on) {
+    if (ext_radio_failed())
+        return;
+
     radio::set_antenna_bias(on);
 }
 

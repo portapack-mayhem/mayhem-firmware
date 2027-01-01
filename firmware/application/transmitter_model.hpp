@@ -24,6 +24,7 @@
 #ifndef __TRANSMITTER_MODEL_H__
 #define __TRANSMITTER_MODEL_H__
 
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 
@@ -33,7 +34,6 @@
 #include "message.hpp"
 #include "receiver_model.hpp"
 #include "rf_path.hpp"
-#include "signal.hpp"
 
 class TransmitterModel {
    public:
@@ -72,6 +72,22 @@ class TransmitterModel {
     void enable();
     void disable();
 
+    // Changes the frequency while sending, and the antenna with it. For apps that don't use
+    // enable() too. Returns false if the radio is not on that frequency.
+    bool retune(rf::Frequency f);
+
+    // Turns the radio off and closes the app: an Opera Cake is not on its TX antenna.
+    // Nothing turns it on again before clear_antenna_fault(), when the app is closed.
+    void antenna_failed();
+    bool has_antenna_fault() const { return antenna_fault_; }
+    void clear_antenna_fault() { antenna_fault_ = false; }
+
+    // Sends the message that closes the app, again each second until it has arrived.
+    void report_antenna_fault();
+
+    // Called from the event loop.
+    void on_tick_second();
+
     void initialize();
 
     void configure_from_app_settings(const app_settings::AppSettings& settings);
@@ -83,15 +99,16 @@ class TransmitterModel {
    private:
     settings_t settings_{};
     bool enabled_ = false;
-    SignalToken signal_token_tick_second{};
+    bool sleep_wanted_ = false;               // stealth mode, and not sending yet
+    std::atomic<bool> antenna_fault_{false};  // apps also send from their own threads
 
+    void sleep_when_sending();
     void update_tuning_frequency();
     void update_baseband_bandwidth();
     void update_sampling_rate();
     void update_tx_gain();
     void update_rf_amp();
     void update_antenna_bias();
-    void on_tick_second();
 };
 
 #endif /*__TRANSMITTER_MODEL_H__*/

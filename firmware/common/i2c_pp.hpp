@@ -53,27 +53,33 @@ class I2C {
    public:
     using address_t = uint8_t;
 
+    /* Far longer than any transfer. A transfer must never wait forever: it
+     * holds the bus, so every other user, the UI included, waits with it. */
+    static constexpr systime_t default_timeout = MS2ST(100);
+
     constexpr I2C(I2CDriver* const driver)
         : _driver(driver) {
     }
 
     void start(const I2CConfig& config);
     void stop();
-    bool probe(i2caddr_t addr, systime_t timeout = TIME_INFINITE);
+    bool probe(i2caddr_t addr, systime_t timeout = default_timeout);
     bool receive(
         const address_t slave_address,
         uint8_t* const data,
         const size_t count,
-        const systime_t timeout = TIME_INFINITE);
+        const systime_t timeout = default_timeout);
 
     bool transmit(
         const address_t slave_address,
         const uint8_t* const data,
         const size_t count,
-        const systime_t timeout = TIME_INFINITE);
+        const systime_t timeout = default_timeout);
 
    private:
     I2CDriver* const _driver;
+
+    void recover();
 
     bool transfer(
         const address_t slave_address,

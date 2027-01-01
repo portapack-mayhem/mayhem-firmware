@@ -245,6 +245,7 @@ set(CPPSRC
 	usb_serial_host_to_device.cpp
 	usb_serial_asyncmsg.cpp
 	qrcodegen.cpp
+	operacake_manager.cpp
 	radio.cpp
 	receiver_model.cpp
 	spec_an_sweep.cpp
@@ -317,6 +318,8 @@ set(CPPSRC
 	apps/ui_looking_glass_app.cpp
 	apps/ui_mictx.cpp
 	apps/ui_modemsetup.cpp
+	apps/ui_operacake.cpp
+	apps/ui_operacake_radar.cpp
 	apps/ui_playlist.cpp
 	apps/ui_rds.cpp
 	apps/ui_recon_settings.cpp

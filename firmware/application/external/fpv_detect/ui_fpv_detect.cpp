@@ -32,12 +32,12 @@
 
 #include "baseband_api.hpp"
 #include "oversample.hpp"
+#include "portapack_persistent_memory.hpp"
 
 using namespace portapack;
 
 namespace ui::external_app::fpv_detect {
 
-static constexpr uint8_t SCAN_DWELL_FRAMES = 1;
 static constexpr uint8_t VERIFY_SAMPLE_TARGET = 5;
 static constexpr uint8_t VERIFY_MIN_HITS = 4;
 static constexpr uint8_t STRONG_LOCK_PEAK_MARGIN_DB = 8;
@@ -46,7 +46,7 @@ static constexpr uint8_t LOCK_CONFIDENCE_MIN = 72;
 /** Center channel must be at least this many dB above adjacent channels to lock.
  *  Ensures we lock on a real FPV carrier (narrow peak) rather than wide/noise. */
 static constexpr int32_t MIN_NEIGHBOR_MARGIN_FOR_LOCK_DB = 3;
-static constexpr uint8_t BEEP_GUARD_FRAMES = 8;
+static constexpr uint32_t BEEP_GUARD_MS = 130;
 
 int32_t FpvDetectView::clamp_value(int32_t value, int32_t low, int32_t high) {
     if (value < low) return low;
@@ -68,6 +68,8 @@ FpvDetectView::~FpvDetectView() {
     receiver_model.disable();
     audio::output::stop();
     baseband::shutdown();
+    radio::set_fast_retune(false);
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);
 }
 
 uint8_t FpvDetectView::channel_index(uint8_t band, uint8_t ch) const {
@@ -114,10 +116,10 @@ int16_t FpvDetectView::neighbor_best_db() const {
 }
 
 void FpvDetectView::request_event_beep(uint32_t hz, uint32_t duration_ms) {
-    if ((frame_counter_ - last_beep_frame_) < BEEP_GUARD_FRAMES) {
+    if ((chTimeNow() - last_beep_) < MS2ST(BEEP_GUARD_MS)) {
         return;
     }
-    last_beep_frame_ = frame_counter_;
+    last_beep_ = chTimeNow();
     baseband::request_audio_beep(hz, 24000, duration_ms);
 }
 
@@ -126,6 +128,7 @@ void FpvDetectView::retune_to(uint8_t band, uint8_t ch) {
     scan_ch = ch;
     freq_ = fpv_frequencies[band][ch];
     receiver_model.set_target_frequency(freq_);
+    baseband::restart_channel_stats();
     update_freq_display();
 }
 
@@ -145,7 +148,6 @@ void FpvDetectView::step_scan() {
     }
 
     retune_to(scan_band, scan_ch);
-    scan_dwell_frames_ = SCAN_DWELL_FRAMES;
 }
 
 void FpvDetectView::reset_detector(bool retune_current) {
@@ -161,7 +163,7 @@ void FpvDetectView::reset_detector(bool retune_current) {
     lock_hold_ = 0;
     neighbor_phase_ = 0;
     neighbors_fresh_ = false;
-    scan_dwell_frames_ = 0;
+    baseband::set_channel_stats_interval(persistent_memory::scan_level_time());
 
     update_state_badge();
     update_confidence_text();
@@ -171,7 +173,6 @@ void FpvDetectView::reset_detector(bool retune_current) {
 
     if (retune_current) {
         retune_to(scan_band, scan_ch);
-        scan_dwell_frames_ = SCAN_DWELL_FRAMES;
     }
 }
 
@@ -304,7 +305,7 @@ void FpvDetectView::evaluate_candidate_sample(const ChannelStatistics& statistic
     verify_misses_ = 0;
     verify_sum_db_ = 0;
     verify_peak_db_ = -120;
-    scan_dwell_frames_ = 0;
+    step_scan();
 
     update_state_badge();
     update_confidence_text();
@@ -316,6 +317,7 @@ void FpvDetectView::evaluate_candidate_sample(const ChannelStatistics& statistic
 void FpvDetectView::enter_lock() {
     detect_state_ = DetectState::Locked;
     lock_hold_ = LOCK_HOLD_MAX;
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);  // lock_hold_ counts them
     candidate_confidence_ = static_cast<uint8_t>(clamp_value(candidate_confidence_, LOCK_CONFIDENCE_MIN, 99));
 
     retune_to(candidate_band_, candidate_ch_);
@@ -364,7 +366,8 @@ void FpvDetectView::update_lock(const ChannelStatistics& statistics) {
     verify_misses_ = 0;
     verify_sum_db_ = 0;
     verify_peak_db_ = -120;
-    scan_dwell_frames_ = 0;
+    baseband::set_channel_stats_interval(persistent_memory::scan_level_time());
+    step_scan();
 
     update_state_badge();
     update_confidence_text();
@@ -535,21 +538,6 @@ void FpvDetectView::update_stats_text(const ChannelStatistics& statistics) {
     }
 }
 
-void FpvDetectView::on_timer() {
-    ++frame_counter_;
-
-    if (detect_state_ != DetectState::Scanning) {
-        return;
-    }
-
-    if (scan_dwell_frames_ > 0) {
-        --scan_dwell_frames_;
-        return;
-    }
-
-    step_scan();
-}
-
 FpvDetectView::FpvDetectView(NavigationView& nav)
     : nav_{nav} {
     add_children({
@@ -589,12 +577,17 @@ FpvDetectView::FpvDetectView(NavigationView& nav)
         reset_detector(true);
     };
 
+    radio::set_fast_retune(true);  // restart_channel_stats() drops what is received while it settles
     change_mode();
     field_band.set_selected_index(FPV_AUTO_SCAN_MODE);
     reset_detector(true);
 }
 
 void FpvDetectView::on_statistics_update(const ChannelStatistics& statistics) {
+    if (!baseband::is_current(statistics)) {  // the level of the previous channel
+        return;
+    }
+
     const bool is_sampling_neighbor =
         (detect_state_ == DetectState::Candidate && (neighbor_phase_ == 1 || neighbor_phase_ == 2));
     if (!is_sampling_neighbor) {
@@ -605,6 +598,8 @@ void FpvDetectView::on_statistics_update(const ChannelStatistics& statistics) {
         case DetectState::Scanning:
             if (is_possible_freq_spike(statistics)) {
                 enter_candidate(statistics);
+            } else {
+                step_scan();
             }
             break;
 

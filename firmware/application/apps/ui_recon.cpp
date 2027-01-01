@@ -37,6 +37,7 @@
 #include "metadata_file.hpp"
 #include "portapack.hpp"
 #include "portapack_persistent_memory.hpp"
+#include "radio.hpp"
 #include "utility.hpp"
 #include "replay_thread.hpp"
 
@@ -47,34 +48,44 @@ namespace fs = std::filesystem;
 
 namespace ui {
 
+/* Sets the radio and the recorder up again, in the same mode. */
+void ReconView::restart_radio() {
+    const auto bandwidth_index = field_bw.selected_index();
+    change_mode(field_mode.selected_index_value());
+    field_bw.set_selected_index(bandwidth_index);  // change_mode() selects the default one
+    last_freq = -1;                                // the radio may be on another frequency, the one of a repeat
+}
+
 void ReconView::reload_restart_recon() {
     // force reload of current
-    change_mode(field_mode.selected_index_value());
-    uint8_t previous_index = current_index;
-    reset_indexes();
-    frequency_file_load();
-    current_index = previous_index;
-    handle_retune();
+    restart_radio();
+    frequency_file_load(current_index);
     if (frequency_list.size() > 0) {
-        if (fwd) {
-            button_dir.set_text("FW>");
-        } else {
-            button_dir.set_text("<RW");
-        }
+        button_dir.set_text(fwd ? "FW>" : "<RW");
         recon_resume();
     }
-    if (scanner_mode) {
-        file_name.set_style(Theme::getInstance()->fg_red);
-        button_scanner_mode.set_style(Theme::getInstance()->fg_red);
-        button_scanner_mode.set_text("SCAN");
-    } else {
-        file_name.set_style(Theme::getInstance()->fg_blue);
-        button_scanner_mode.set_style(Theme::getInstance()->fg_blue);
-        button_scanner_mode.set_text("RECON");
-    }
-    if (frequency_list.size() > FREQMAN_MAX_PER_FILE) {
-        file_name.set_style(Theme::getInstance()->fg_yellow);
-    }
+}
+
+/* Only one box at a time: Recon goes on below it, with nobody there to close it. */
+void ReconView::show_error(const std::string& message) {
+    if (error_is_open)
+        return;
+    error_is_open = true;
+    nav_.display_modal("Error", message);
+    nav_.set_on_pop([this]() { error_is_open = false; });
+}
+
+/* Takes the frequencies to scan from the current entry. */
+void ReconView::load_current_entry(bool forward) {
+    const auto& entry = current_entry();
+    if (entry.type == freqman_type::Unknown)
+        return;
+
+    minfreq = entry.frequency_a;
+    maxfreq = entry.frequency_b;
+    // A Repeater entry is only received on frequency_a, frequency_b is the one to repeat on.
+    const bool both = entry.type == freqman_type::Range || entry.type == freqman_type::HamRadio;
+    freq = (both && !forward) ? maxfreq : minfreq;
 }
 
 void ReconView::check_update_ranges_from_current() {
@@ -107,26 +118,30 @@ void ReconView::set_loop_config(bool v) {
     persistent_memory::set_recon_continuous(continuous);
 }
 
-void ReconView::recon_stop_recording(bool exiting) {
-    if (is_recording) {
-        record_view->stop();
-        is_recording = false;
-        if (field_mode.selected_index_value() == SPEC_MODULATION) {
-            button_audio_app.set_text("RAW");
-            // repeater mode
-            if (!exiting && persistent_memory::recon_repeat_recorded()) {
-                start_repeat();
-            }
-        } else {
-            button_audio_app.set_text("AUDIO");
+bool ReconView::recon_stop_recording(bool exiting) {
+    if (!is_recording)
+        return false;
+
+    const bool recorded = record_view->is_active();  // not anymore after an SD card error
+    record_view->stop();
+    is_recording = false;
+    button_audio_app.set_style(Theme::getInstance()->bg_darkest);
+    button_config.set_style(Theme::getInstance()->bg_darkest);
+    if (field_mode.selected_index_value() == SPEC_MODULATION) {
+        button_audio_app.set_text("RAW");
+        // repeater mode
+        if (!exiting && recorded && persistent_memory::recon_repeat_recorded()) {
+            start_repeat();
+            return true;
         }
-        button_audio_app.set_style(Theme::getInstance()->bg_darkest);
-        button_config.set_style(Theme::getInstance()->bg_darkest);
+    } else {
+        button_audio_app.set_text("AUDIO");
     }
+    return false;
 }
 
 void ReconView::clear_freqlist_for_ui_action() {
-    recon_stop_recording(false);
+    recon_stop_recording(true);
     if (field_mode.selected_index_value() != SPEC_MODULATION)
         audio::output::stop();
     // flag to detect and reload frequency_list
@@ -180,7 +195,7 @@ void ReconView::colorize_waits() {
     }
     // colorize lock time if in SPARSE mode as in continuous the lock_wait time is disarmed at first lock count
     if (recon_match_mode == RECON_MATCH_SPARSE) {
-        if ((recon_lock_duration / STATS_UPDATE_INTERVAL) <= recon_lock_nb_match) {
+        if ((recon_lock_duration / level_time) <= recon_lock_nb_match) {
             field_lock_wait.set_style(Theme::getInstance()->fg_yellow);
         } else {
             field_lock_wait.set_style(Theme::getInstance()->bg_darkest);
@@ -190,15 +205,9 @@ void ReconView::colorize_waits() {
     }
 }
 
-bool ReconView::recon_save_freq(const fs::path& path, size_t freq_index, bool warn_if_exists) {
-    if (frequency_list.size() == 0 || !current_is_valid())
-        return false;
-
-    FreqmanDB freq_db;
-    if (!freq_db.open(path, /*create*/ true))
-        return false;
-
-    freqman_entry entry = *frequency_list[freq_index];  // Makes a copy.
+/* The current entry as it is written to the output file. */
+freqman_entry ReconView::entry_to_save() {
+    freqman_entry entry = current_entry();  // Makes a copy.
 
     // For ranges, save the current frequency instead.
     if (entry.type == freqman_type::Range) {
@@ -209,12 +218,23 @@ bool ReconView::recon_save_freq(const fs::path& path, size_t freq_index, bool wa
         entry.bandwidth = last_entry.bandwidth;
         entry.step = freqman_invalid_index;
     }
+    return entry;
+}
 
+bool ReconView::recon_save_freq(const fs::path& path, bool warn_if_exists) {
+    if (!current_is_valid())
+        return false;
+
+    FreqmanDB freq_db;
+    if (!freq_db.open(path, /*create*/ true))
+        return false;
+
+    const auto entry = entry_to_save();
     auto it = freq_db.find_entry(entry);
     auto found = (it != freq_db.end());
 
     if (found && warn_if_exists)
-        nav_.display_modal("Error", "Frequency already exists");
+        show_error("Frequency already exists");
 
     if (!found)
         freq_db.append_entry(entry);
@@ -233,6 +253,17 @@ void ReconView::load_persisted_settings() {
     load_repeaters = persistent_memory::recon_load_repeaters();
     update_ranges = persistent_memory::recon_update_ranges_when_recon();
     auto_record_locked = persistent_memory::recon_auto_record_locked();
+}
+
+/* In repeater mode an Opera Cake can listen on one antenna and repeat on another. */
+void ReconView::apply_operacake() {
+    auto& manager = operacake::OperaCakeManager::instance();
+    manager.release();
+    opera_active = opera.enabled && persistent_memory::recon_repeat_recorded();
+    if (!opera_active)
+        return;
+
+    opera_fault = !manager.take_over(opera.board, opera.rx_port, opera.tx_port);
 }
 
 void ReconView::audio_output_start() {
@@ -280,7 +311,8 @@ void ReconView::recon_redraw() {
 }
 
 void ReconView::handle_retune() {
-    if (last_freq != freq) {
+    const bool retuned = last_freq != freq;
+    if (retuned) {
         last_freq = freq;
         receiver_model.set_target_frequency(freq);  // Retune
     }
@@ -295,10 +327,11 @@ void ReconView::handle_retune() {
             last_entry.bandwidth = current_entry().bandwidth;
             field_bw.set_selected_index(current_entry().bandwidth);
         }
-        if (last_entry.step != current_entry().step && is_valid(current_entry().step)) {
-            last_entry.step = current_entry().step;
-            step = freqman_entry_get_step_value(last_entry.step);
-            step_mode.set_selected_index(step);
+        // Entries without a step use the one of the manual selector
+        const auto entry_step = is_valid(current_entry().step) ? current_entry().step : def_step;
+        if (last_entry.step != entry_step) {
+            last_entry.step = entry_step;
+            step = freqman_entry_get_step_value(entry_step);
         }
         if (last_index != current_index) {
             last_index = current_index;
@@ -307,6 +340,8 @@ void ReconView::handle_retune() {
             update_description();
         }
     }
+    if (retuned)
+        baseband::restart_channel_stats();
 }
 
 void ReconView::focus() {
@@ -316,6 +351,8 @@ void ReconView::focus() {
 ReconView::~ReconView() {
     if (recon_tx) {
         replay_thread.reset();
+        transmitter_model.disable();  // first, the files take a while
+        finish_repeat_file();
     }
 
     recon_stop_recording(true);
@@ -326,6 +363,9 @@ ReconView::~ReconView() {
     transmitter_model.disable();
     receiver_model.disable();
     baseband::shutdown();
+    radio::set_fast_retune(false);
+    baseband::set_channel_stats_interval(baseband::default_channel_stats_interval);
+    operacake::OperaCakeManager::instance().release();
 }
 
 ReconView::ReconView(NavigationView& nav)
@@ -341,8 +381,8 @@ ReconView::ReconView(NavigationView& nav)
     record_view->set_filename_date_frequency(true);
     record_view->set_auto_trim(false);
     record_view->hidden(true);
-    record_view->on_error = [&nav](std::string message) {
-        nav.display_modal("Error", message);
+    record_view->on_error = [this](std::string message) {
+        show_error(message);
     };
 
     add_children({&labels,
@@ -387,6 +427,8 @@ ReconView::ReconView(NavigationView& nav)
 
     def_step = 0;
     load_persisted_settings();
+    level_time = clip<uint32_t>(level_time, 30, 100);  // from a file, and used as a divisor
+    apply_operacake();
 
     // When update_ranges is set or range invalid, use the rx model frequency instead of the saved values.
     if (update_ranges || frequency_range.max == 0) {
@@ -398,19 +440,23 @@ ReconView::ReconView(NavigationView& nav)
     button_manual_start.set_text(to_string_short_freq(frequency_range.min));
     button_manual_end.set_text(to_string_short_freq(frequency_range.max));
 
-    button_manual_start.on_select = [this, &nav](ButtonWithEncoder& button) {
+    button_manual_start.on_select = [this](ButtonWithEncoder&) {
+        if (recon_tx)
+            return;
         clear_freqlist_for_ui_action();
         auto new_view = nav_.push<FrequencyKeypadView>(frequency_range.min);
-        new_view->on_changed = [this, &button](rf::Frequency f) {
+        new_view->on_changed = [this](rf::Frequency f) {
             frequency_range.min = f;
             button_manual_start.set_text(to_string_short_freq(f));
         };
     };
 
-    button_manual_end.on_select = [this, &nav](ButtonWithEncoder& button) {
+    button_manual_end.on_select = [this](ButtonWithEncoder&) {
+        if (recon_tx)
+            return;
         clear_freqlist_for_ui_action();
-        auto new_view = nav.push<FrequencyKeypadView>(frequency_range.max);
-        new_view->on_changed = [this, &button](rf::Frequency f) {
+        auto new_view = nav_.push<FrequencyKeypadView>(frequency_range.max);
+        new_view->on_changed = [this](rf::Frequency f) {
             frequency_range.max = f;
             button_manual_end.set_text(to_string_short_freq(f));
         };
@@ -431,7 +477,7 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_manual_start.on_change = [this]() {
-        auto step_val = freqman_entry_get_step_value(def_step);
+        auto step_val = step_mode.selected_index_value();
         frequency_range.min = frequency_range.min + button_manual_start.get_encoder_delta() * step_val;
         if (frequency_range.min < 0) {
             frequency_range.min = 0;
@@ -452,7 +498,7 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_manual_end.on_change = [this]() {
-        auto step_val = freqman_entry_get_step_value(def_step);
+        auto step_val = step_mode.selected_index_value();
         frequency_range.max = frequency_range.max + button_manual_end.get_encoder_delta() * step_val;
         if (frequency_range.max < (step_val + 1)) {
             frequency_range.max = (step_val + 1);
@@ -478,6 +524,14 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_pause.on_select = [this](ButtonWithEncoder&) {
+        if (recon_tx) {
+            if (radio::is_sending())
+                repeat_done = true;
+            stop_repeat(false);
+            recon_pause();
+            user_pause = true;
+            return;
+        }
         if (frequency_list.size() > 0) {
             if (freq_lock > 0) {
                 if (fwd) {
@@ -489,7 +543,6 @@ ReconView::ReconView(NavigationView& nav)
             } else {
                 if (!recon) {
                     recon_resume();
-                    user_pause = false;
                 } else {
                     recon_pause();
                     user_pause = true;
@@ -519,23 +572,22 @@ ReconView::ReconView(NavigationView& nav)
 
     rssi.set_peak(true, 500);
 
-    // TODO: *BUG* Both transmitter_model and receiver_model share the same pmem setting for target_frequency.
     button_mic_app.on_select = [this](Button&) {
-        if (frequency_list.size() > 0 && current_index >= 0 && (unsigned)current_index < frequency_list.size()) {
+        // MicTX wants Frequency, Modulation and Bandwidth overrides, but that's only stored on the RX model.
+        auto settings = receiver_model.settings();
+        rf::Frequency mic_rx_frequency = 0;  // same as TX
+        if (current_is_valid()) {
             if (current_entry().type == freqman_type::HamRadio) {
-                // if it's a HamRadio entry, then frequency_a is the freq at which the repeater receives, so we have to set it in transmit in mic app
-                transmitter_model.set_target_frequency(current_entry().frequency_a);
-                // if it's a HamRadio entry, then frequency_b is the freq at which the repeater transmits, so we have to set it in receive in mic app
-                receiver_model.set_target_frequency(current_entry().frequency_b);
+                // frequency_a is the freq at which the repeater receives, so we have to transmit on it in mic app
+                settings.frequency_app_override = current_entry().frequency_a;
+                // frequency_b is the freq at which the repeater transmits, so we have to receive it in mic app
+                mic_rx_frequency = current_entry().frequency_b;
             } else {
-                // it's single or range so we us actual tuned frequency
-                transmitter_model.set_target_frequency(freq);
-                receiver_model.set_target_frequency(freq);
+                // it's single or range so we use actual tuned frequency
+                settings.frequency_app_override = freq;
             }
         }
-
-        // MicTX wants Frequency, Modulation and Bandwidth overrides, but that's only stored on the RX model.
-        nav_.replace<MicTXView>(receiver_model.settings());
+        nav_.replace<MicTXView>(settings, mic_rx_frequency);
     };
 
     button_remove.on_select = [this](ButtonWithEncoder&) {
@@ -551,13 +603,16 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_manual_recon.on_select = [this](Button&) {
+        if (recon_tx)
+            return;
+        recon_stop_recording(true);
         button_remove.set_text("<DELETE>");
         button_add.hidden(false);
         scanner_mode = false;
         manual_mode = true;
         recon_pause();
         if (!frequency_range.min || !frequency_range.max) {
-            nav_.display_modal("Error", "Both START and END freqs\nneed a value");
+            show_error("Both START and END freqs\nneed a value");
         } else {
             if (frequency_range.min > frequency_range.max) {
                 std::swap(frequency_range.min, frequency_range.max);
@@ -604,7 +659,7 @@ ReconView::ReconView(NavigationView& nav)
             last_entry.step = freqman_invalid_index;
             last_index = -1;
 
-            freq = current_entry().frequency_a;
+            load_current_entry(true);
             handle_retune();
             recon_redraw();
             recon_resume();
@@ -625,12 +680,13 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_restart.on_select = [this](Button&) {
-        reload_restart_recon();
+        if (!recon_tx)
+            reload_restart_recon();
     };
 
     button_add.on_select = [this](ButtonWithEncoder&) {
         if (!scanner_mode) {
-            recon_save_freq(freq_file_path, current_index, true);
+            recon_save_freq(freq_file_path, true);
         }
     };
 
@@ -639,7 +695,9 @@ ReconView::ReconView(NavigationView& nav)
         button_add.set_encoder_delta(0);
     };
 
-    button_scanner_mode.on_select = [this, &nav](Button&) {
+    button_scanner_mode.on_select = [this](Button&) {
+        if (recon_tx)
+            return;
         manual_mode = false;
         if (scanner_mode) {
             scanner_mode = false;
@@ -664,14 +722,16 @@ ReconView::ReconView(NavigationView& nav)
     };
 
     button_config.on_select = [this, &nav](Button&) {
-        if (is_recording)  // disabling config while recording
+        if (is_recording || recon_tx)  // disabling config while recording or repeating
             return;
 
         clear_freqlist_for_ui_action();
 
         freq_lock = 0;
         timer = 0;
-        auto open_view = nav.push<ReconSetupView>(input_file, output_file);
+        auto open_view = nav.push<ReconSetupView>(input_file, output_file, level_time, opera);
+        view_is_open = true;  // nothing is scanned, recorded or sent until it closes
+        nav_.set_on_pop([this]() { view_is_open = false; });
         open_view->on_changed = [this](std::vector<std::string> result) {
             input_file = result[0];
             output_file = result[1];
@@ -679,6 +739,10 @@ ReconView::ReconView(NavigationView& nav)
 
             load_persisted_settings();
             ui_settings.save();
+            colorize_waits();
+            baseband::set_channel_stats_interval(level_time);
+            apply_operacake();
+            restart_radio();  // the name of the recordings depends on the repeat option
 
             frequency_file_load();
             freqlist_cleared_for_ui_action = false;
@@ -740,6 +804,8 @@ ReconView::ReconView(NavigationView& nav)
     freqman_set_step_option(step_mode);
 
     // set radio
+    radio::set_fast_retune(true);  // restart_channel_stats() drops what is received while it settles
+    baseband::set_channel_stats_interval(level_time);
     change_mode(AM_MODULATION);              // start on AM.
     field_mode.set_by_value(AM_MODULATION);  // reflect the mode into the manual selector
 
@@ -759,7 +825,14 @@ ReconView::ReconView(NavigationView& nav)
     recon_redraw();
 }
 
-void ReconView::frequency_file_load() {
+void ReconView::frequency_file_load(int32_t index) {
+    recon_stop_recording(true);
+
+    if (manual_mode) {  // the file takes the place of the manual range
+        manual_mode = false;
+        button_remove.set_text("<REMOVE>");
+    }
+
     if (field_mode.selected_index_value() != SPEC_MODULATION)
         audio::output::stop();
 
@@ -789,6 +862,7 @@ void ReconView::frequency_file_load() {
         file_name.set_style(Theme::getInstance()->fg_red);
         desc_cycle.set("...empty file...");
         frequency_list.clear();
+        reset_indexes();
         text_cycle.set_text(" ");
         return;
     }
@@ -798,18 +872,9 @@ void ReconView::frequency_file_load() {
     }
 
     reset_indexes();
-    step = freqman_entry_get_step_value(
-        is_valid(current_entry().step) ? current_entry().step : def_step);
+    current_index = clip<int32_t>(index, 0, frequency_list.size() - 1);
+    load_current_entry(fwd);
 
-    if (current_entry().type == freqman_type::Single) {
-        freq = current_entry().frequency_a;
-    } else if (current_entry().type != freqman_type::Unknown) {
-        minfreq = current_entry().frequency_a;
-        maxfreq = current_entry().frequency_b;
-        freq = fwd ? minfreq : maxfreq;
-    }
-
-    step_mode.set_selected_index(def_step);  // Impose the default step into the manual step selector
     receiver_model.enable();
     receiver_model.set_squelch_level(0);
     text_cycle.set_text(to_string_dec_uint(current_index + 1, 3));
@@ -819,15 +884,24 @@ void ReconView::frequency_file_load() {
 }
 
 void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
-    if (recon_tx)
+    if (recon_tx || is_repeat_active() || view_is_open)
         return;
 
-    if (is_repeat_active())
+    if (!baseband::is_current(statistics))  // the level of the previous frequency
         return;
 
     chrono_end = chTimeNow();
     systime_t time_interval = chrono_end - chrono_start;
     chrono_start = chrono_end;
+
+    if (opera_fault) {  // found where no box can be shown
+        opera_fault = false;
+        recon_pause();
+        user_pause = true;
+        show_error(operacake::OperaCakeManager::instance().board_present(opera.board)
+                       ? "Opera Cake did not switch\nto the receive antenna.\nRecon is paused."
+                       : "No Opera Cake found.\nTurn it off in CONFIG to\nrepeat without it.");
+    }
 
     // hack to reload the list if it was cleared by going into CONFIG
     if (freqlist_cleared_for_ui_action) {
@@ -842,7 +916,7 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
         freqlist_cleared_for_ui_action = false;
     }
     db = statistics.max_db;
-    if (recon) {
+    if (recon && current_is_valid()) {
         if (!timer) {
             status = 0;
             freq_lock = 0;
@@ -853,12 +927,15 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
             if (status != 1) {
                 status = 1;
                 if (wait != 0) {
-                    recon_stop_recording(false);
+                    if (recon_stop_recording(false))
+                        return;
                     if (field_mode.selected_index_value() != SPEC_MODULATION)
                         audio::output::stop();
                 }
             }
-            if (db > squelch)  // MATCHING LEVEL
+            // With a move pending this entry is done, after a repeat for instance: don't lock, and record, it again
+            const bool leaving = stepper != 0 || index_stepper != 0;
+            if (db > squelch && !leaving)  // MATCHING LEVEL
             {
                 freq_lock++;
                 timer += time_interval;  // give some more time for next lock
@@ -875,26 +952,21 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
             if (status != 2) {
                 status = 2;
                 // FREQ IS STRONG: GREEN and recon will pause when on_statistics_update()
-                if ((!scanner_mode) && autosave && frequency_list.size() > 0) {
-                    recon_save_freq(freq_file_path, current_index, false);
+                if ((!scanner_mode) && autosave) {
+                    recon_save_freq(freq_file_path, false);
                 }
                 if (wait != 0) {
                     if (field_mode.selected_index_value() != SPEC_MODULATION)
                         audio_output_start();
                     // contents of a possible recon_start_recording(), but not yet since it's only called once
                     if (auto_record_locked && !is_recording) {
-                        button_audio_app.set_style(Theme::getInstance()->fg_red);
-                        if (field_mode.selected_index_value() == SPEC_MODULATION) {
-                            button_audio_app.set_text("RAW REC");
-                        } else
-                            button_audio_app.set_text("WAV REC");
                         record_view->start();
-                        button_config.set_style(Theme::getInstance()->fg_light);  // disable config while recording as it's causing an IO error pop up at exit
-                        is_recording = true;
+                        is_recording = record_view->is_active();  // false when the file can't be created
                     }
-                    // FREQ IS STRONG: GREEN and recon will pause when on_statistics_update()
-                    if ((!scanner_mode) && autosave && frequency_list.size() > 0) {
-                        recon_save_freq(freq_file_path, current_index, false);
+                    if (is_recording) {
+                        button_audio_app.set_style(Theme::getInstance()->fg_red);
+                        button_audio_app.set_text(field_mode.selected_index_value() == SPEC_MODULATION ? "RAW REC" : "WAV REC");
+                        button_config.set_style(Theme::getInstance()->fg_light);  // disable config while recording as it's causing an IO error pop up at exit
                     }
                 }
                 if (wait >= 0) {
@@ -922,6 +994,9 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
     }
     if (recon || stepper != 0 || index_stepper != 0) {
         if (!timer || stepper != 0 || index_stepper != 0) {
+            // A recording belongs to the current entry, end it before moving to the next one
+            if (recon_stop_recording(false))
+                return;
             // IF THERE IS A FREQUENCY LIST ...
             if (frequency_list.size() > 0) {
                 has_looped = false;
@@ -1037,11 +1112,11 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
                             }
                         }
                     } else {
-                        current_index += index_stepper;
+                        // the encoder can ask for more steps than there are entries
+                        const int32_t count = frequency_list.size();
+                        current_index = (current_index + index_stepper) % count;
                         if (current_index < 0)
-                            current_index += frequency_list.size();
-                        if ((unsigned)current_index >= frequency_list.size())
-                            current_index -= frequency_list.size();
+                            current_index += count;
 
                         entry_has_changed = true;
 
@@ -1049,36 +1124,10 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
                         if (!recon && field_mode.selected_index_value() != SPEC_MODULATION)
                             audio_output_start();
                     }
-                    // reload entry if changed
-                    if (entry_has_changed) {
-                        timer = 0;
-                        switch (current_entry().type) {
-                            case freqman_type::Repeater:
-                            case freqman_type::Single:
-                                freq = current_entry().frequency_a;
-                                break;
-                            case freqman_type::Range:
-                                minfreq = current_entry().frequency_a;
-                                maxfreq = current_entry().frequency_b;
-                                if ((fwd && !stepper && !index_stepper) || stepper > 0 || index_stepper > 0) {
-                                    freq = minfreq;
-                                } else if ((!fwd && !stepper && !index_stepper) || stepper < 0 || index_stepper < 0) {
-                                    freq = maxfreq;
-                                }
-                                break;
-                            case freqman_type::HamRadio:
-                                minfreq = current_entry().frequency_a;
-                                maxfreq = current_entry().frequency_b;
-                                if ((fwd && !stepper && !index_stepper) || stepper > 0 || index_stepper > 0) {
-                                    freq = minfreq;
-                                } else if ((!fwd && !stepper && !index_stepper) || stepper < 0 || index_stepper < 0) {
-                                    freq = maxfreq;
-                                }
-                                break;
-                            default:
-                                break;
-                        }
-                    }
+                    // each move starts a new lock, on the entry's frequencies if it is another one
+                    timer = 0;
+                    if (entry_has_changed)
+                        load_current_entry(index_stepper != 0 ? index_stepper > 0 : (stepper != 0 ? stepper > 0 : fwd));
                     if (has_looped && !continuous) {
                         recon_pause();
                     }
@@ -1096,6 +1145,7 @@ void ReconView::on_statistics_update(const ChannelStatistics& statistics) {
 void ReconView::recon_pause() {
     timer = 0;
     freq_lock = 0;
+    stepper = 0;
     recon = false;
 
     if (field_mode.selected_index_value() != SPEC_MODULATION)
@@ -1109,6 +1159,8 @@ void ReconView::recon_resume() {
     timer = 0;
     freq_lock = 0;
     recon = true;
+    user_pause = false;
+    chrono_start = chTimeNow();  // what was spent on a repeat or in a view does not count
 
     if (field_mode.selected_index_value() != SPEC_MODULATION)
         audio::output::stop();
@@ -1150,11 +1202,11 @@ void ReconView::on_stepper_delta(int32_t v) {
 }
 
 size_t ReconView::change_mode(freqman_index_t new_mod) {
-    if (recon_tx || is_repeat_active() || is_recording)
+    if (recon_tx || is_repeat_active())
         return 0;
+    recon_stop_recording(true);
     field_mode.on_change = [this](size_t, OptionsField::value_t) {};
     field_bw.on_change = [this](size_t, OptionsField::value_t) {};
-    recon_stop_recording(false);
     if (record_view != nullptr) {
         remove_child(record_view.get());
         record_view.reset();
@@ -1184,7 +1236,7 @@ size_t ReconView::change_mode(freqman_index_t new_mod) {
     add_child(record_view.get());
     record_view->hidden(true);
     record_view->on_error = [this](std::string message) {
-        nav_.display_modal("Error", message);
+        show_error(message);
     };
     receiver_model.disable();
     transmitter_model.disable();
@@ -1285,7 +1337,10 @@ void ReconView::handle_remove_current_item() {
     if (frequency_list.empty() || !current_is_valid())
         return;
 
-    auto entry = current_entry();  // Copy the current entry.
+    recon_stop_recording(true);
+
+    // A manual range is not in the output file, the frequencies found in it are.
+    const auto entry = mode() == recon_mode::Manual ? entry_to_save() : current_entry();
 
     // In Scanner or Recon modes, remove from the in-memory list.
     if (mode() != recon_mode::Manual) {
@@ -1297,18 +1352,18 @@ void ReconView::handle_remove_current_item() {
     // In Scanner or Manual mode, remove the entry from the output file.
     if (mode() != recon_mode::Recon) {
         FreqmanDB freq_db;
-        if (!freq_db.open(freq_file_path))
-            return;
-
-        freq_db.delete_entry(entry);
+        if (freq_db.open(freq_file_path))
+            freq_db.delete_entry(entry);
     }
 
     // Clip
     if (frequency_list.size() > 0) {
         current_index = clip<int32_t>(current_index, 0u, frequency_list.size() - 1);
         text_cycle.set_text(to_string_dec_uint(current_index + 1, 3));
-        entry = current_entry();
-        freq = entry.frequency_a;
+        if (mode() != recon_mode::Manual) {
+            last_index = -1;  // another entry, at the same index
+            load_current_entry(fwd);
+        }
     } else {
         current_index = 0;
         text_cycle.set_text(" ");
@@ -1321,7 +1376,7 @@ void ReconView::on_repeat_tx_progress(const uint32_t progress) {
 }
 
 void ReconView::repeat_file_error(const std::filesystem::path& path, const std::string& message) {
-    nav_.display_modal("Error", "Error opening file \n" + path.string() + "\n" + message);
+    show_error("Error opening file \n" + path.string() + "\n" + message);
 }
 
 bool ReconView::is_repeat_active() const {
@@ -1329,9 +1384,13 @@ bool ReconView::is_repeat_active() const {
 }
 
 void ReconView::start_repeat() {
+    bool no_metadata = false;
+
     // Prepare to send a file.
     if (recon_tx == false) {
         recon_tx = true;
+        repeat_done = false;
+        button_pause.set_text("<STOPTX>");
 
         if (record_view != nullptr) {
             record_view->stop();
@@ -1350,6 +1409,8 @@ void ReconView::start_repeat() {
             File capture_file;
             auto error = capture_file.open(rawfile);
             if (error) {
+                repeat_done = true;
+                stop_repeat(false);
                 repeat_file_error(rawfile, "Can't open file to send for size");
                 return;
             }
@@ -1366,11 +1427,12 @@ void ReconView::start_repeat() {
         // If no metadata found, fallback to the TX frequency.
         if (!metadata) {
             metadata = {freq, 500'000};
-            repeat_file_error(rawmeta, "Can't open file to read meta, using default rx_freq,500'000");
+            no_metadata = true;
         }
 
         const auto schedule = replay::select(metadata->sample_rate);
         if (!schedule.valid()) {
+            repeat_done = true;
             stop_repeat(false);
             repeat_file_error(rawmeta, "Unsupported Replay sample rate.");
             return;
@@ -1384,16 +1446,15 @@ void ReconView::start_repeat() {
         transmitter_model.set_baseband_bandwidth(metadata->sample_rate <= 500'000 ? 1'750'000 : 2'500'000);  // TX LPF min 1M75 for SR <=500K, and  2M5 (by experimental test) for SR >500K
 
         // set TX to repeater TX freq if entry is Repeater and have a valid freq, else use recorded one
-        if (current_entry().type == freqman_type::Repeater && current_entry().frequency_b != 0) {
+        if (current_is_valid() && current_entry().type == freqman_type::Repeater && current_entry().frequency_b != 0) {
             transmitter_model.set_target_frequency(current_entry().frequency_b);
         } else {
             transmitter_model.set_target_frequency(metadata->center_frequency);
         }
 
-        // set TX powers and enable transmitter
+        // set TX powers
         transmitter_model.set_tx_gain(persistent_memory::recon_repeat_gain());
         transmitter_model.set_rf_amp(persistent_memory::recon_repeat_amp());
-        transmitter_model.enable();
     }
 
     // clear replay thread and set reader
@@ -1401,6 +1462,8 @@ void ReconView::start_repeat() {
     auto reader = std::make_unique<FileConvertReader>();
     auto error = reader->open(rawfile);
     if (error) {
+        repeat_done = true;
+        stop_repeat(false);
         repeat_file_error(rawfile, "Can't open file to send to thread");
         return;
     }
@@ -1426,6 +1489,36 @@ void ReconView::start_repeat() {
         }
     }
 
+    const auto give_up = [this, &reader](const std::string& reason) {
+        const bool repeated = repeat_cur_rep > 0;
+        reader.reset();  // stop_repeat() deletes or renames the file
+        stop_repeat(false);
+        recon_pause();  // or each new lock would add an error box
+        user_pause = true;
+        if (!reason.empty())
+            show_error(reason + (repeated ? "Repeat stopped." : "Nothing was sent."));
+    };
+
+    // Never transmit on the receive antenna. Each repetition checks it, and after the delay: the board can fail at any time.
+    auto& manager = operacake::OperaCakeManager::instance();
+    if ((opera_active && !manager.has_lent_board()) || !manager.confirm_transmit(transmitter_model.target_frequency())) {
+        give_up("An Opera Cake is not on\nits TX antenna.\n");
+        return;
+    }
+
+    // Only now, or there would be a carrier during the delay. Each repetition needs it, stop_repeat() ends the previous one.
+    transmitter_model.enable();
+    if (!radio::is_sending()) {
+        // With a failed antenna, or TX off in the settings, the app is closed and has its own box.
+        const bool closing = transmitter_model.has_antenna_fault() || persistent_memory::config_tx_disabled();
+        give_up(closing ? "" : "The TX frequency can't\nbe tuned.\n");
+        return;
+    }
+
+    // Only now, it would hide the errors above.
+    if (no_metadata)
+        repeat_file_error(rawmeta, "Can't open file to read meta, using default rx_freq,500'000");
+
     // ReplayThread starts immediately on construction; must be set before creating.
     repeat_ready_signal = true;
     repeat_cur_rep++;
@@ -1440,13 +1533,24 @@ void ReconView::start_repeat() {
         });
 }
 
+/* The next recording has the same name, so the file is renamed to keep it. Nobody may have it open anymore. */
+void ReconView::finish_repeat_file() {
+    // Never delete what was not sent, because of an antenna or as the app was closed.
+    if (!repeat_done || persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
+        std::filesystem::path base_path = next_filename_matching_pattern(repeat_rec_path / u"REC_????.*");
+        rename_file(rawfile, base_path.replace_extension(u".C16"));
+        rename_file(rawmeta, base_path.replace_extension(u".TXT"));
+    } else {
+        delete_file(rawfile);
+        delete_file(rawmeta);
+    }
+}
+
 void ReconView::stop_repeat(const bool do_loop) {
     repeat_ready_signal = false;
 
-    if (is_repeat_active()) {
-        replay_thread.reset();
-        transmitter_model.disable();
-    }
+    replay_thread.reset();
+    transmitter_model.disable();
 
     // repeat transmit if current number of repetitions (repeat_cur_rep) is < recon configured number of repetitions (recon_repeat_nb)
     if (do_loop && repeat_cur_rep < persistent_memory::recon_repeat_nb()) {
@@ -1454,22 +1558,29 @@ void ReconView::stop_repeat(const bool do_loop) {
     } else {
         repeat_cur_rep = 0;
         recon_tx = false;
-        if (persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
-            // rename file here to keep
-            std::filesystem::path base_path = next_filename_matching_pattern(repeat_rec_path / u"REC_????.*");
-            rename_file(rawfile, base_path.replace_extension(u".C16"));
-            rename_file(rawmeta, base_path.replace_extension(u".TXT"));
-        }
-        reload_restart_recon();
+        finish_repeat_file();
+
+        // The list and the current frequency are still valid: listen again, then move on
+        restart_radio();
+        handle_retune();
+        recon_resume();
+        if (stepper == 0 && index_stepper == 0)
+            stepper = fwd ? 1 : -1;
+
         progressbar.hidden(true);
         set_dirty();  // fix progressbar no hiding
     }
 }
 
 void ReconView::handle_repeat_thread_done(const uint32_t return_code) {
+    if (!recon_tx)  // stopped by the user in the meantime
+        return;
     if (return_code == ReplayThread::END_OF_FILE) {
+        if (radio::is_sending())  // else the file went nowhere
+            repeat_done = true;
         stop_repeat(true);
     } else if (return_code == ReplayThread::READ_ERROR) {
+        repeat_done = true;  // or unreadable files would fill the card
         stop_repeat(false);
         repeat_file_error(rawfile, "Can't open file to send.");
     }

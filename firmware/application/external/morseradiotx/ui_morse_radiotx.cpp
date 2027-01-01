@@ -145,6 +145,7 @@ MorseRadiotxView::MorseRadiotxView(ui::NavigationView& nav)
         if (tx_thread) {
             chThdTerminate(tx_thread);
             chThdWait(tx_thread);
+            transmitter_model.disable();  // it may have been about to turn it on
         }
         transmit = false;
         transmit_time = 0;

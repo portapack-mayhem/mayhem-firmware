@@ -333,7 +333,7 @@ class SystemStatusView : public View {
     void refresh();
     void on_clk();
     void on_sd_card();
-    void on_tx_disabled();
+    void on_tx_disabled(bool antenna_fault);
     void rtc_battery_workaround();
     void on_battery_data(const BatteryStateMessage* msg);
     void on_battery_details();
@@ -348,8 +348,7 @@ class SystemStatusView : public View {
     MessageHandlerRegistration message_handler_tx_disabled{
         Message::ID::TXDisabled,
         [this](const Message* const p) {
-            (void)p;
-            this->on_tx_disabled();
+            this->on_tx_disabled(static_cast<const TXDisabledMessage*>(p)->antenna_fault);
         }};
 
     MessageHandlerRegistration message_handler_battery{

@@ -158,7 +158,7 @@ class EPIRBTXAppView : public View {
     uint32_t selected_beacon{0};
 
     // Frequency of the transmitter before starting the app (used to restore frequency when leaving)
-    rf::Frequency original_frequency{0};
+    rf::Frequency original_frequency{portapack::transmitter_model.target_frequency()};
     // Frequency of the AM emergency signal
     rf::Frequency am_frequency{AM_TEST_FREQUENCY};
     // Frequency of the 406 MHz BPSK signal

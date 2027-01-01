@@ -43,12 +43,27 @@ struct Configuration {
     int8_t vga_gain;
 };
 
+/* Keeps the other threads off the radio over several calls. Each function takes it
+ * for itself, and a thread can take it again. */
+class Lock {
+   public:
+    Lock();
+    ~Lock();
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+
+   private:
+    const bool taken_;
+};
+
 void init();
 
+/* Transmit starts paused: call resume_tx() when the radio is tuned. */
 void set_direction(const rf::Direction new_direction);
 bool set_tuning_frequency(const rf::Frequency frequency);
-/* Skip the fixed post-retune sleep. For callers that discard samples until
- * the synthesizers settle themselves (e.g. the spectrum analyzer sweep). */
+/* Skip the fixed post-retune sleep of the receiver. For callers that discard
+ * samples until the synthesizers settle themselves (e.g. the spectrum analyzer
+ * sweep, or baseband::restart_channel_stats()). */
 void set_fast_retune(const bool enabled);
 void set_rf_amp(const bool rf_amp);
 void set_lna_gain(const int_fast8_t db);
@@ -66,7 +81,16 @@ void set_rx_max283x_iq_phase_calibration(const size_t v);
 /* Use ReceiverModel or TransmitterModel instead. */
 // void enable(Configuration configuration);
 // void configure(Configuration configuration);
-void disable();
+/* Without the drain, what is still queued to be sent is dropped. */
+void disable(const bool drain = true);
+
+/* Nothing is sent in between, for a change of the antenna. The synthesizers stay on
+ * and can be tuned. resume_tx() does nothing if the radio was turned off meanwhile. */
+void pause_tx();
+void resume_tx();
+
+/* False as long as the radio is paused, without a valid frequency for example. */
+bool is_sending();
 
 #ifdef PRALINE
 // RX-only overrides; the one-argument APIs retain normal behavior.

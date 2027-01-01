@@ -500,6 +500,34 @@ void FrequencyOptionsView::on_reference_ppm_correction_changed(int32_t v) {
     }
 }
 
+OptionsField::options_t level_time_options() {
+    return {{"30 ms", 30}, {"50 ms", 50}, {"100ms", 100}};
+}
+
+void LevelTimeHelp::set(uint32_t ms) {
+    ms_ = ms;
+    set_dirty();
+}
+
+void LevelTimeHelp::paint(Painter& painter) {
+    const char* pro = "+ steadiest level";
+    const char* con = "- half the speed of 50 ms";
+    if (ms_ <= 30) {
+        pro = "+ 3x faster than 100 ms";
+        con = "- can miss pulsed DMR signals";
+    } else if (ms_ <= 50) {
+        pro = "+ fast, catches pulsed DMR";
+        con = "- a third slower than 30 ms";
+    }
+
+    const auto rect = screen_rect();
+    const auto& font = style().font;
+    const auto background = style().background;
+    painter.fill_rectangle(rect, background);
+    painter.draw_string(rect.location(), font, Theme::getInstance()->fg_green->foreground, background, pro);
+    painter.draw_string(rect.location() + Point{0, font.line_height()}, font, Theme::getInstance()->fg_yellow->foreground, background, con);
+}
+
 /* RFAmpField ************************************************************/
 
 RFAmpField::RFAmpField(

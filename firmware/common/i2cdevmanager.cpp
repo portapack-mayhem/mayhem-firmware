@@ -33,12 +33,14 @@
 #include "i2cdev_bh1750.hpp"
 #include "i2cdev_ppmod.hpp"
 #include "i2cdev_sht4x.hpp"
+#include "i2cdev_operacake.hpp"
 
 namespace i2cdev {
 
 // statics
 uint16_t I2CDevManager::scan_interval = 0;
-bool I2CDevManager::force_scan = false;
+std::atomic<uint32_t> I2CDevManager::changes{0};
+volatile bool I2CDevManager::force_scan = false;
 Thread* I2CDevManager::thread;
 std::vector<I2DevListElement> I2CDevManager::devlist;
 Mutex I2CDevManager::mutex_list{};
@@ -52,9 +54,8 @@ EventDispatcher* I2CDevManager::_eventDispatcher;
 
 bool I2CDevManager::found(uint8_t addr) {
     // check if present already
-    for (size_t i = 0; i < devlist.size(); i++) {
-        if (devlist[i].addr == addr) return false;
-    }
+    auto known = std::find_if(devlist.begin(), devlist.end(), [addr](const I2DevListElement& x) { return x.addr == addr; });
+    if (known != devlist.end() && !known->retry) return false;
     // try to find a suitable driver
     I2DevListElement item;
     item.addr = addr;
@@ -97,6 +98,19 @@ bool I2CDevManager::found(uint8_t addr) {
     if (!item.dev && (addr == I2CDEV_PPMOD_ADDR_1)) {
         item.dev = std::make_unique<I2cDev_PPmod>();
         if (!item.dev->init(addr)) item.dev = nullptr;
+    }
+
+    if (!item.dev && (addr >= I2CDEV_OPERACAKE_ADDR_FIRST && addr <= I2CDEV_OPERACAKE_ADDR_LAST)) {
+        item.dev = std::make_unique<I2cDev_OperaCake>();
+        if (!item.dev->init(addr)) {
+            item.retry = item.dev->transfer_failed();
+            item.dev = nullptr;
+        }
+    }
+
+    if (known != devlist.end()) {  // it was a retry
+        *known = std::move(item);
+        return !known->retry;  // it is known now what it is
     }
 
     // if can't find any driver, add it too with empty, so we won't try to init it again and again
@@ -152,12 +166,12 @@ void I2cDev::got_success() {
 bool I2cDev::i2c_read(uint8_t* reg, uint8_t reg_size, uint8_t* data, uint8_t bytes) {
     if (bytes == 0) return false;
     bool ret = true;
-    if (reg_size > 0 && reg) ret = i2cbus.transmit(addr, reg, reg_size, 150);
+    if (reg_size > 0 && reg) ret = i2cbus.transmit(addr, reg, reg_size, timeout);
     if (!ret) {
         got_error();
         return false;
     }
-    ret = i2cbus.receive(addr, data, bytes, 150);
+    ret = i2cbus.receive(addr, data, bytes, timeout);
     if (!ret)
         got_error();
     else
@@ -178,7 +192,7 @@ bool I2cDev::i2c_write(uint8_t* reg, uint8_t reg_size, uint8_t* data, uint8_t by
     // Copy the data into the buffer after the register data
     memcpy(buffer + reg_size, data, bytes);
     // Transmit the combined data
-    bool result = i2cbus.transmit(addr, buffer, total_size, 150);
+    bool result = i2cbus.transmit(addr, buffer, total_size, timeout);
     if (!result)
         got_error();
     else
@@ -230,6 +244,24 @@ void I2CDevManager::init() {
 
 void I2CDevManager::manual_scan() {
     force_scan = true;
+}
+
+bool I2CDevManager::wait_for_scan(uint32_t max_ms) {
+    const systime_t start = chTimeNow();
+    while (force_scan) {
+        if (chTimeNow() - start >= MS2ST(max_ms)) return false;
+        chThdSleepMilliseconds(5);
+    }
+    return true;
+}
+
+bool I2CDevManager::wait_for_first_scan(uint32_t max_ms) {
+    const systime_t start = chTimeNow();
+    while (changes == 0) {
+        if (chTimeNow() - start >= MS2ST(max_ms)) return false;
+        chThdSleepMilliseconds(5);
+    }
+    return true;
 }
 
 void I2CDevManager::set_autoscan_interval(uint16_t interval) {
@@ -287,6 +319,17 @@ std::vector<uint8_t> I2CDevManager::get_gev_list_by_addr() {
     return ret;
 }
 
+I2CDevState I2CDevManager::state_of(uint8_t addr) {
+    I2CDevState state = I2CDevState::Missing;
+    chMtxLock(&mutex_list);
+    for (const auto& item : devlist) {
+        if (item.addr == addr)
+            state = item.dev ? I2CDevState::Ready : (item.retry ? I2CDevState::Retry : I2CDevState::NoDriver);
+    }
+    chMtxUnlock();
+    return state;
+}
+
 bool I2CDevManager::scan() {
     bool changed = false;
     std::vector<uint8_t> currList;
@@ -301,8 +344,8 @@ bool I2CDevManager::scan() {
     }
     // remove those not present
     for (size_t i = 0; i < devlist.size(); ++i) {
-        if (std::find(currList.begin(), currList.end(), devlist[i].addr) == currList.end()) {
-            // found on our list, but now not discovered, so remove it
+        if (std::find(currList.begin(), currList.end(), devlist[i].addr) == currList.end() && !i2cbus.probe(devlist[i].addr, 50)) {
+            // found on our list, but now not discovered, not even with a second try, so remove it
             devlist[i].addr = 0;  // mark to delete
             changed = true;
         }
@@ -350,7 +393,8 @@ msg_t I2CDevManager::timer_fn(void* arg) {
         chMtxUnlock();
         if (cnt != devlist.size()) changed = true;
 
-        if (changed) {
+        if (changed || changes == 0) {  // the first scan counts without any device too
+            changes = changes + 1;
             I2CDevListChangedMessage msg{};
             EventDispatcher::send_message(msg);
         }

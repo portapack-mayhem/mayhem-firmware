@@ -260,6 +260,11 @@ uint8_t encoder_dial_sensitivity();
 void set_encoder_dial_sensitivity(uint8_t v);
 uint8_t encoder_rate_multiplier();
 void set_encoder_rate_multiplier(uint8_t v);
+
+/* Time to measure the level of each scanned frequency, in ms. */
+uint32_t scan_level_time();
+void set_scan_level_time(uint32_t ms);
+
 bool encoder_dial_direction();
 void set_encoder_dial_direction(bool v);
 

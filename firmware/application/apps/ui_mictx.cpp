@@ -625,7 +625,8 @@ MicTXView::MicTXView(
 
 MicTXView::MicTXView(
     NavigationView& nav,
-    ReceiverModel::settings_t override)
+    ReceiverModel::settings_t override,
+    rf::Frequency rx_override)
     : MicTXView(nav) {
     // Settings to override when launched from another app (versus from AppSettings .ini file)
     // Try to use the modulation/bandwidth from RX settings.
@@ -649,7 +650,9 @@ MicTXView::MicTXView(
     }
 
     field_frequency.set_value(override.frequency_app_override);
-    check_common_freq_tx_rx.set_value(true);  // freq passed from other app is in tx_frequency, so set rx_frequency=tx_frequency
+    check_common_freq_tx_rx.set_value(rx_override == 0);  // freq passed from other app is in tx_frequency, so set rx_frequency=tx_frequency unless there is one
+    if (rx_override != 0)
+        field_rxfrequency.set_value(rx_override);
 
     // TODO: bandwidth selection is tied too tightly to the UI
     // controls. It's not possible to set the bandwidth here without

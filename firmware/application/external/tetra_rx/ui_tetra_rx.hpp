@@ -316,8 +316,9 @@ class TetraRxView : public View {
     bool syncing_fields_{false};
     bool cur_got_sync_{false};
     bool cur_got_full_{false};
-    uint16_t scan_ticks_{0u};
-    uint16_t cur_sync_tick_{0u};
+    systime_t tuned_at_{0u};
+    systime_t synced_at_{0u};
+    bool level_known_{false};  // the level of this channel was measured
 
     TetraBand active_band_{TetraBand::E390};
     TetraBand scan_sub_band_{TetraBand::E390};

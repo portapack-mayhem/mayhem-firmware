@@ -287,6 +287,7 @@ SubGhzChatView::~SubGhzChatView() {
         transmitter_model.disable();
     else
         receiver_model.disable();
+    transmitter_model.clear_antenna_fault();  // of the goodbye: the next app has nothing to do with it
     baseband::shutdown();
     cipher_.clear();
     chat_crypto::wipe(&chat_settings_.secret[0], chat_settings_.secret.size());

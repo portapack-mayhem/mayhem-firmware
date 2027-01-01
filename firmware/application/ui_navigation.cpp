@@ -41,6 +41,7 @@
 #include "ui_iq_trim.hpp"
 #include "ui_looking_glass_app.hpp"
 #include "ui_mictx.hpp"
+#include "ui_operacake.hpp"
 
 #include "ui_playlist.hpp"
 #include "ui_rds.hpp"
@@ -175,6 +176,7 @@ const NavigationView::AppList NavigationView::appList = {
     {"wefax_rx", "WeFax", RX, Color::yellow(), &bitmap_icon_noaa, new ViewFactory<ui::external_app::wefax_rx::WeFaxRxView>()},
 #endif
     {"blerx", "BLE Rx", RX, Color::green(), &bitmap_icon_btle, new ViewFactory<BLERxView>()},
+    {"operacake", "Opera Cake", RX, Color::orange(), &bitmap_icon_peripherals_details, new ViewFactory<OperaCakeView>()},
     {"pocsag", "POCSAG", RX, Color::green(), &bitmap_icon_pocsag, new ViewFactory<POCSAGAppView>()},
     {"radiosonde", "Radiosnde", RX, Color::green(), &bitmap_icon_sonde, new ViewFactory<SondeView>()},
     {"search", "Search", RX, Color::yellow(), &bitmap_icon_search, new ViewFactory<SearchView>()},
@@ -488,9 +490,19 @@ SystemStatusView::SystemStatusView(
     refresh();
 }
 
-void SystemStatusView::on_tx_disabled() {
+void SystemStatusView::on_tx_disabled(bool antenna_fault) {
     if (!nav_.is_valid())
         return;
+
+    if (antenna_fault) {
+        if (!transmitter_model.has_antenna_fault())  // its app is closed already
+            return;
+
+        // It can happen at any time: a keypad or a box may be open above the app.
+        nav_.home(true);
+        nav_.display_modal("Error", "An Opera Cake is not on\nits TX antenna.\nTransmission stopped,\napplication closed.");
+        return;
+    }
 
     nav_.pop();
     nav_.display_modal("Error", "RF transmit disabled.\nApplication closed.");
@@ -860,6 +872,7 @@ void NavigationView::home(bool trigger_update) {
     while (view_stack.size() > 1) {
         pop(false);
     }
+    transmitter_model.clear_antenna_fault();  // its app is closed now
 
     if (trigger_update)
         update_view();

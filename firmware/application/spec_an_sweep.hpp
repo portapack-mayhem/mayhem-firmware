@@ -173,6 +173,7 @@ class Sweep {
     void compute_plan();
     int64_t raw_slice_lo(uint16_t slice) const;
     int64_t slice_lo(uint16_t slice) const;
+    uint64_t slice_centre(uint16_t slice) const;
     void issue(uint16_t slice, bool retune);
     void request(uint16_t slice, bool retune);
     void defer(bool retune);

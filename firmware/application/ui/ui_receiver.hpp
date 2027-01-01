@@ -339,6 +339,21 @@ class FrequencyOptionsView : public View {
     };
 };
 
+/* How long the level is measured on each frequency or antenna, in ms. */
+OptionsField::options_t level_time_options();
+
+/* Two lines on what the selected level time is good and bad for. */
+class LevelTimeHelp : public Widget {
+   public:
+    using Widget::Widget;
+
+    void set(uint32_t ms);
+    void paint(Painter& painter) override;
+
+   private:
+    uint32_t ms_{0};
+};
+
 class RFAmpField : public NumberField {
    public:
     RFAmpField(Point parent_pos);

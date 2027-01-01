@@ -25,7 +25,6 @@
 #include "baseband_api.hpp"
 #include "file.hpp"
 #include "io_file.hpp"
-#include "portapack_persistent_memory.hpp"
 #include "ui_fileman.hpp"
 #include "ui_freqman.hpp"
 
@@ -91,12 +90,7 @@ SpectrumPainterView::SpectrumPainterView(
             With this min TX LPF filter , we minimized the harmonics aliasing multipicture overlapped.
             So original fw 1.7.4., was already selecting the best setting (1M75)  */
             transmitter_model.set_baseband_bandwidth(1'750'000);  // Already tested, is the best setting for this App.
-            transmitter_model.enable();
-
-            if (persistent_memory::stealth_mode()) {
-                DisplaySleepMessage message;
-                EventDispatcher::send_message(message);
-            }
+            transmitter_model.enable();                           // turns the screen off in stealth mode
 
             button_play.set_bitmap(&bitmap_stop);
 
