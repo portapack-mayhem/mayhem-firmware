@@ -42,10 +42,10 @@ namespace {
 constexpr systime_t MESSAGE_GAP = MS2ST(500);
 constexpr size_t MAX_RECEIVED = 1024;
 constexpr size_t MAX_TEXT = 200;
-// The FSK transmitter runs at 2.28 MHz and holds each bit samples_per_bit + 1 samples:
-// 227 gives 10000 baud, within the CC1101's tolerance of 9992.6.
+// The FSK transmitter runs at 2.28 MHz: 228 samples per bit gives 10000 baud,
+// within the CC1101's tolerance of 9992.6.
 constexpr uint32_t TX_SAMPLE_RATE = 2280000;
-constexpr uint32_t TX_SAMPLES_PER_BIT = 227;
+constexpr uint32_t TX_SAMPLES_PER_BIT = 228;
 // Between the packets of one message: idle preamble, so the receiver can re-arm.
 constexpr size_t GAP_BYTES = 12;
 // Before the first packet: the receiver gets time to find the level and the bit clock.

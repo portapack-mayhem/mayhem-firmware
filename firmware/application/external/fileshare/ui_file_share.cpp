@@ -20,7 +20,7 @@ namespace proto = ui::external_app::fileshare::protocol;
 namespace ui::external_app::fileshare {
 namespace {
 constexpr uint32_t TX_SAMPLE_RATE = 2280000;
-constexpr uint32_t TX_SAMPLES_PER_BIT = 227;
+constexpr uint32_t TX_SAMPLES_PER_BIT = 228;
 constexpr systime_t TX_MARGIN = MS2ST(1000);
 constexpr systime_t TX_SETTLE_MS = 20;
 constexpr systime_t TX_DRAIN_MS = 10;
