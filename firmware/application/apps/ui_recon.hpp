@@ -198,6 +198,7 @@ class ReconView : public View {
     void on_repeat_tx_progress(const uint32_t progress);
     void start_repeat();
     void stop_repeat(const bool do_loop);
+    void finish_repeat_file();
     bool is_repeat_active() const;
     void handle_repeat_thread_done(const uint32_t return_code);
     void repeat_file_error(const std::filesystem::path& path, const std::string& message);

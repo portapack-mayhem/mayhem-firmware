@@ -490,9 +490,19 @@ SystemStatusView::SystemStatusView(
     refresh();
 }
 
-void SystemStatusView::on_tx_disabled() {
+void SystemStatusView::on_tx_disabled(bool antenna_fault) {
     if (!nav_.is_valid())
         return;
+
+    if (antenna_fault) {
+        if (!transmitter_model.has_antenna_fault())  // its app is closed already
+            return;
+
+        // It can happen at any time: a keypad or a box may be open above the app.
+        nav_.home(true);
+        nav_.display_modal("Error", "An Opera Cake is not on\nits TX antenna.\nTransmission stopped,\napplication closed.");
+        return;
+    }
 
     nav_.pop();
     nav_.display_modal("Error", "RF transmit disabled.\nApplication closed.");
@@ -862,6 +872,7 @@ void NavigationView::home(bool trigger_update) {
     while (view_stack.size() > 1) {
         pop(false);
     }
+    transmitter_model.clear_antenna_fault();  // its app is closed now
 
     if (trigger_update)
         update_view();

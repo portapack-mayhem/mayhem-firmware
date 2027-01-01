@@ -39,6 +39,7 @@ namespace i2cdev {
 
 // statics
 uint16_t I2CDevManager::scan_interval = 0;
+std::atomic<uint32_t> I2CDevManager::changes{0};
 volatile bool I2CDevManager::force_scan = false;
 Thread* I2CDevManager::thread;
 std::vector<I2DevListElement> I2CDevManager::devlist;
@@ -109,7 +110,7 @@ bool I2CDevManager::found(uint8_t addr) {
 
     if (known != devlist.end()) {  // it was a retry
         *known = std::move(item);
-        return known->dev != nullptr;
+        return !known->retry;  // it is known now what it is
     }
 
     // if can't find any driver, add it too with empty, so we won't try to init it again and again
@@ -254,6 +255,15 @@ bool I2CDevManager::wait_for_scan(uint32_t max_ms) {
     return true;
 }
 
+bool I2CDevManager::wait_for_first_scan(uint32_t max_ms) {
+    const systime_t start = chTimeNow();
+    while (changes == 0) {
+        if (chTimeNow() - start >= MS2ST(max_ms)) return false;
+        chThdSleepMilliseconds(5);
+    }
+    return true;
+}
+
 void I2CDevManager::set_autoscan_interval(uint16_t interval) {
     scan_interval = interval;
 }
@@ -307,6 +317,17 @@ std::vector<uint8_t> I2CDevManager::get_gev_list_by_addr() {
     }
     chMtxUnlock();
     return ret;
+}
+
+I2CDevState I2CDevManager::state_of(uint8_t addr) {
+    I2CDevState state = I2CDevState::Missing;
+    chMtxLock(&mutex_list);
+    for (const auto& item : devlist) {
+        if (item.addr == addr)
+            state = item.dev ? I2CDevState::Ready : (item.retry ? I2CDevState::Retry : I2CDevState::NoDriver);
+    }
+    chMtxUnlock();
+    return state;
 }
 
 bool I2CDevManager::scan() {
@@ -372,7 +393,8 @@ msg_t I2CDevManager::timer_fn(void* arg) {
         chMtxUnlock();
         if (cnt != devlist.size()) changed = true;
 
-        if (changed) {
+        if (changed || changes == 0) {  // the first scan counts without any device too
+            changes = changes + 1;
             I2CDevListChangedMessage msg{};
             EventDispatcher::send_message(msg);
         }

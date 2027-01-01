@@ -62,6 +62,22 @@ using namespace gpio_control;
  * instead of calling these functions directly. */
 namespace radio {
 
+/* Apps also send from their own threads, and the event loop turns the radio off when
+ * an Opera Cake fails. Each function has the chips for itself: two transfers at once
+ * halt the firmware. They call each other, so a thread can take the lock again. */
+static MUTEX_DECL(radio_mutex);
+
+Lock::Lock()
+    : taken_{radio_mutex.m_owner != chThdSelf()} {
+    if (taken_)
+        chMtxLock(&radio_mutex);
+}
+
+Lock::~Lock() {
+    if (taken_)
+        chMtxUnlock();
+}
+
 static constexpr uint32_t ssp1_cpsr = 2;
 
 static constexpr uint32_t ssp_scr(
@@ -135,6 +151,8 @@ static max5864::MAX5864 baseband_codec{ssp1_target_max5864};
 
 // load_sram() is called at boot in portapack.cpp, including verify CPLD part, so default direction is Receive
 static rf::Direction direction{rf::Direction::Receive};
+static bool tx_on = false;  // from set_direction() to disable()
+static bool tx_paused = false;
 static bool baseband_invert = false;
 static bool mixer_invert = false;
 
@@ -206,6 +224,7 @@ void init() {
 }
 
 void set_direction(const rf::Direction new_direction) {
+    const Lock lock;
     /* TODO: Refactor all the various "Direction" enumerations into one. */
     /* TODO: Only make changes if direction changes, but beware of clock enabling. */
 
@@ -274,7 +293,9 @@ void set_direction(const rf::Direction new_direction) {
     baseband_cpld.set_invert(mixer_invert ^ baseband_invert);
 #endif
 
-    second_if->set_mode((direction == rf::Direction::Transmit) ? max283x::Mode::Transmit : max283x::Mode::Receive);
+    /* The transmitter starts paused: it is not tuned yet. */
+    tx_on = tx_paused = direction == rf::Direction::Transmit;
+    second_if->set_mode((direction == rf::Direction::Transmit) ? max283x::Mode::Standby : max283x::Mode::Receive);
     rf_path.set_direction(direction);
 
     baseband_codec.set_mode((direction == rf::Direction::Transmit) ? max5864::Mode::Transmit : max5864::Mode::Receive);
@@ -283,6 +304,26 @@ void set_direction(const rf::Direction new_direction) {
         led_rx.setActive();
     else
         led_tx.setActive();
+}
+
+static void update_tx_mode() {
+    if (tx_on)
+        second_if->set_mode(tx_paused ? max283x::Mode::Standby : max283x::Mode::Transmit);
+}
+
+void pause_tx() {
+    const Lock lock;
+    tx_paused = true;
+    update_tx_mode();
+}
+
+void resume_tx() {
+    const Lock lock;
+    if (!tx_paused)
+        return;
+
+    tx_paused = false;
+    update_tx_mode();
 }
 
 static bool fast_retune = false;
@@ -298,6 +339,7 @@ bool set_tuning_frequency(const rf::Frequency frequency) {
 
 bool set_tuning_frequency(const rf::Frequency frequency, const bool disable_afe_quarter_shift) {
 #endif
+    const Lock lock;
     rf::Frequency final_frequency = frequency;
     // if converter feature is enabled
     if (portapack::persistent_memory::config_converter()) {
@@ -394,6 +436,7 @@ bool set_tuning_frequency(const rf::Frequency frequency, const bool disable_afe_
 }
 
 void set_rf_amp(const bool rf_amp) {
+    const Lock lock;
 #ifdef PRALINE
     cached_rf_amp = rf_amp;  // Track state for debug and potentialy other purposes.
 #endif
@@ -401,6 +444,7 @@ void set_rf_amp(const bool rf_amp) {
 }
 
 void set_lna_gain(const int_fast8_t db) {
+    const Lock lock;
 #ifdef PRALINE
     cached_lna_gain = db;  // Track state for debug and potentially other purposes.
 #endif
@@ -408,6 +452,7 @@ void set_lna_gain(const int_fast8_t db) {
 }
 
 void set_vga_gain(const int_fast8_t db) {
+    const Lock lock;
 #ifdef PRALINE
     cached_vga_gain = db;  // Track state for debug and potentially other purposes.
 #endif
@@ -415,10 +460,12 @@ void set_vga_gain(const int_fast8_t db) {
 }
 
 void set_tx_gain(const int_fast8_t db) {
+    const Lock lock;
     second_if->set_tx_vga_gain(db);
 }
 
 void set_baseband_filter_bandwidth_rx(const uint32_t bandwidth_minimum) {
+    const Lock lock;
 #ifdef PRALINE
     set_baseband_filter_bandwidth_rx(bandwidth_minimum, rx_afe::NarrowbandPolicy::Auto);
 #else
@@ -428,6 +475,7 @@ void set_baseband_filter_bandwidth_rx(const uint32_t bandwidth_minimum) {
 
 #ifdef PRALINE
 void set_baseband_filter_bandwidth_rx(const uint32_t bandwidth_minimum, rx_afe::NarrowbandPolicy policy) {
+    const Lock lock;
     if (direction != rf::Direction::Receive)
         policy = rx_afe::NarrowbandPolicy::Auto;
     rx_aa_override_active = policy != rx_afe::NarrowbandPolicy::Auto;
@@ -436,15 +484,18 @@ void set_baseband_filter_bandwidth_rx(const uint32_t bandwidth_minimum, rx_afe::
 #endif
 
 void set_baseband_filter_bandwidth_tx(const uint32_t bandwidth_minimum) {
+    const Lock lock;
     second_if->set_lpf_rf_bandwidth_tx(bandwidth_minimum);
 }
 
 void set_baseband_rate(const uint32_t rate) {
+    const Lock lock;
     portapack::clock_manager.set_sampling_frequency(rate);
     // TODO: actually set baseband too?
 }
 
 void set_antenna_bias(const bool on) {
+    const Lock lock;
 #ifdef PRALINE
     /* Praline: P2_12 = GPIO1[12], ANT_BIAS_EN_N (active LOW) */
     rf_path.set_ant_bias(on);
@@ -466,21 +517,17 @@ bool get_baseband_invert() {
 }
 
 void set_tx_max283x_iq_phase_calibration(const size_t v) {
+    const Lock lock;
     second_if->set_tx_LO_iq_phase_calibration(v);
 }
 
 void set_rx_max283x_iq_phase_calibration(const size_t v) {
+    const Lock lock;
     second_if->set_rx_LO_iq_phase_calibration(v);
 }
 
-void disable() {
-#ifdef PRALINE
-    if (rx_aa_override_active) {
-        gpio_control::aa_en.setInactive();
-        rx_aa_override_active = false;
-    }
-#endif
-    if (direction == rf::Direction::Transmit && baseband::is_image_running()) {
+void disable(const bool drain) {
+    if (drain && direction == rf::Direction::Transmit && baseband::is_image_running()) {
         static constexpr uint32_t radio_tx_drain_timeout_ms = 100;
         shared_memory.radio_tx_drain = 1;  // Request drain of the current DMA queue.
         for (uint32_t waited_ms = 0;
@@ -493,6 +540,14 @@ void disable() {
      * acknowledgement that may never arrive in normal operation. */
     shared_memory.radio_tx_drain = 0;
 
+    const Lock lock;
+#ifdef PRALINE
+    if (rx_aa_override_active) {
+        gpio_control::aa_en.setInactive();
+        rx_aa_override_active = false;
+    }
+#endif
+    tx_on = false;
     set_antenna_bias(false);
     baseband_codec.set_mode(max5864::Mode::Shutdown);
 #ifdef PRALINE

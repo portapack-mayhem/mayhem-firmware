@@ -97,8 +97,12 @@ class OperaCakeManager {
 
     /* The I2C device manager finds the boards, and drops those that stopped
      * answering. This takes its list over and gives each new board its routing.
-     * Called from the event loop whenever the list has changed. */
-    void sync();
+     * Called from the event loop whenever the list has changed. False if a
+     * transmission is going on and not on its antenna for sure anymore. */
+    bool sync();
+
+    /* True if the list has changed since the last sync(): the message was lost. */
+    bool is_outdated() const;
 
     /* Called each second from the event loop. Searches for the boards that stopped
      * answering, but not while sending: one found then would switch its antenna. */
@@ -129,8 +133,13 @@ class OperaCakeManager {
      * away from it, enough to pick the wrong range near an edge. Finds the
      * matching range (last range = catch-all) and switches the frequency-mode
      * boards to its RX or TX port, but only when the port actually changes.
-     * Cheap no-op when no board is in Frequency mode or taken over. */
-    void on_frequency_changed(uint64_t freq_hz, rf::Direction direction);
+     * Cheap no-op when no board is in Frequency mode or taken over. False if a
+     * transmission would go out on another antenna: a board did not switch, or
+     * stopped answering. */
+    bool on_frequency_changed(uint64_t freq_hz, rf::Direction direction);
+
+    /* True if that would move an antenna while sending. */
+    bool moves_antenna(uint64_t freq_hz);
 
     /* Called when the transmitter is turned off. The antenna stays the same, but
      * lost boards are searched for again. */
@@ -144,10 +153,12 @@ class OperaCakeManager {
      * does not exist. */
     bool take_over(uint8_t board, uint8_t rx_port, uint8_t tx_port);
 
-    /* Puts the lent board on tx_port, whatever port it should be on already, and
-     * reads it back. To be called right before each transmission that must not go
-     * out on another antenna. False if the board is not on that port for sure. */
-    bool confirm_transmit();
+    bool has_lent_board() const { return taken_board_ != no_port; }
+
+    /* To be called right before each transmission. Puts every board on its antenna
+     * for that, whatever port it should be on already, and reads it back. False if
+     * one is not there for sure: nothing may be sent then. */
+    bool confirm_transmit(uint64_t freq_hz);
 
     /* Ends take_over() and puts the board's own routing back. */
     void release();
@@ -170,12 +181,20 @@ class OperaCakeManager {
 
     /* These need the mutex, which a thread can't lock twice: they never call a
      * public function that locks it. */
-    void look_for_boards();
+    bool look_for_boards();
     void apply_routing(uint8_t board);
     void apply_ports(uint8_t board);
     bool activate_ports(uint8_t board, uint8_t PA, uint8_t PB);
     bool route(uint8_t board, uint8_t port);
-    void route_frequency(uint64_t freq_hz, rf::Direction direction);
+    bool confirm(uint8_t board);
+    bool confirm_all();
+    bool confirm_all_for(uint64_t freq_hz);
+    uint8_t range_of(uint64_t freq_hz) const;
+    void set_target(uint64_t freq_hz, rf::Direction direction);
+    void take_list();
+    void update_unknown(uint8_t board, bool present);
+    bool board_missing() const;
+    bool route_frequency(uint64_t freq_hz, rf::Direction direction);
     bool select(rf::Direction direction);
     void set_direction(rf::Direction direction);
     void give_back();
@@ -196,6 +215,10 @@ class OperaCakeManager {
     std::vector<FreqRange> ranges_{};
     uint8_t current_range_ = 0xFF;  // INVALID_RANGE
     uint8_t lost_boards_ = 0;       // one bit for each board that stopped answering
+    uint8_t unknown_boards_ = 0;    // the same for those that answered, but were never set up
+    uint8_t other_devices_ = 0;     // the same for the addresses used by something else
+    uint8_t searches_ = 0;          // for the unknown boards
+    uint32_t seen_changes_ = 0;     // of the device list, at the last sync()
     systime_t looked_at_ = 0;
 
     uint64_t last_freq_hz_ = 0;  // of the last retune

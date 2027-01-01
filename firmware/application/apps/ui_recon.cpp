@@ -351,6 +351,8 @@ void ReconView::focus() {
 ReconView::~ReconView() {
     if (recon_tx) {
         replay_thread.reset();
+        transmitter_model.disable();  // first, the files take a while
+        finish_repeat_file();
     }
 
     recon_stop_recording(true);
@@ -1480,12 +1482,13 @@ void ReconView::start_repeat() {
     }
 
     // Never transmit on the receive antenna. Each repetition checks it, and after the delay: the board can fail at any time.
-    if (opera_active && !operacake::OperaCakeManager::instance().confirm_transmit()) {
+    auto& manager = operacake::OperaCakeManager::instance();
+    if ((opera_active && !manager.has_lent_board()) || !manager.confirm_transmit(transmitter_model.target_frequency())) {
         const bool repeated = repeat_cur_rep > 0;
         reader.reset();  // stop_repeat() deletes or renames the file
         stop_repeat(false);
         recon_pause();  // or each new lock would add an error box
-        show_error(std::string{"Opera Cake did not switch\nto the repeat antenna.\n"} +
+        show_error(std::string{"An Opera Cake is not on\nits TX antenna.\n"} +
                    (repeated ? "Repeat stopped." : "Nothing was sent."));
         return;
     }
@@ -1507,6 +1510,18 @@ void ReconView::start_repeat() {
         });
 }
 
+/* The next recording has the same name, so the file is renamed to keep it. Nobody may have it open anymore. */
+void ReconView::finish_repeat_file() {
+    if (persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
+        std::filesystem::path base_path = next_filename_matching_pattern(repeat_rec_path / u"REC_????.*");
+        rename_file(rawfile, base_path.replace_extension(u".C16"));
+        rename_file(rawmeta, base_path.replace_extension(u".TXT"));
+    } else {
+        delete_file(rawfile);
+        delete_file(rawmeta);
+    }
+}
+
 void ReconView::stop_repeat(const bool do_loop) {
     repeat_ready_signal = false;
 
@@ -1519,15 +1534,7 @@ void ReconView::stop_repeat(const bool do_loop) {
     } else {
         repeat_cur_rep = 0;
         recon_tx = false;
-        if (persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
-            // rename file here to keep
-            std::filesystem::path base_path = next_filename_matching_pattern(repeat_rec_path / u"REC_????.*");
-            rename_file(rawfile, base_path.replace_extension(u".C16"));
-            rename_file(rawmeta, base_path.replace_extension(u".TXT"));
-        } else {
-            delete_file(rawfile);
-            delete_file(rawmeta);
-        }
+        finish_repeat_file();
 
         // The list and the current frequency are still valid: listen again, then move on
         restart_radio();

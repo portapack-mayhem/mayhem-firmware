@@ -43,8 +43,22 @@ struct Configuration {
     int8_t vga_gain;
 };
 
+/* Keeps the other threads off the radio over several calls. Each function takes it
+ * for itself, and a thread can take it again. */
+class Lock {
+   public:
+    Lock();
+    ~Lock();
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+
+   private:
+    const bool taken_;
+};
+
 void init();
 
+/* Transmit starts paused: call resume_tx() when the radio is tuned. */
 void set_direction(const rf::Direction new_direction);
 bool set_tuning_frequency(const rf::Frequency frequency);
 /* Skip the fixed post-retune sleep of the receiver. For callers that discard
@@ -67,7 +81,13 @@ void set_rx_max283x_iq_phase_calibration(const size_t v);
 /* Use ReceiverModel or TransmitterModel instead. */
 // void enable(Configuration configuration);
 // void configure(Configuration configuration);
-void disable();
+/* Without the drain, what is still queued to be sent is dropped. */
+void disable(const bool drain = true);
+
+/* Nothing is sent in between, for a change of the antenna. The synthesizers stay on
+ * and can be tuned. resume_tx() does nothing if the radio was turned off meanwhile. */
+void pause_tx();
+void resume_tx();
 
 #ifdef PRALINE
 // RX-only overrides; the one-argument APIs retain normal behavior.

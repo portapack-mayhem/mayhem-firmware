@@ -24,6 +24,7 @@
 #ifndef __TRANSMITTER_MODEL_H__
 #define __TRANSMITTER_MODEL_H__
 
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 
@@ -72,6 +73,19 @@ class TransmitterModel {
     void enable();
     void disable();
 
+    // Changes the frequency while sending, and the antenna with it. For apps that don't use
+    // enable() too. Returns false if the radio is not on that frequency.
+    bool retune(rf::Frequency f);
+
+    // Turns the radio off and closes the app: an Opera Cake is not on its TX antenna.
+    // Nothing turns it on again before clear_antenna_fault(), when the app is closed.
+    void antenna_failed();
+    bool has_antenna_fault() const { return antenna_fault_; }
+    void clear_antenna_fault() { antenna_fault_ = false; }
+
+    // Sends the message that closes the app, again each second until it has arrived.
+    void report_antenna_fault();
+
     void initialize();
 
     void configure_from_app_settings(const app_settings::AppSettings& settings);
@@ -83,6 +97,7 @@ class TransmitterModel {
    private:
     settings_t settings_{};
     bool enabled_ = false;
+    std::atomic<bool> antenna_fault_{false};  // apps also send from their own threads
     SignalToken signal_token_tick_second{};
 
     void update_tuning_frequency();

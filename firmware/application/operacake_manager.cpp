@@ -28,6 +28,7 @@
 #include "portapack.hpp"
 #include "string_format.hpp"
 
+#include <algorithm>
 #include <string>
 
 using namespace i2cdev;
@@ -63,6 +64,7 @@ static constexpr uint8_t INVALID_RANGE = 0xFF;
 /* Time between two searches for a missing board. The menu searches by itself,
  * this is for the apps. */
 static constexpr systime_t SEARCH_INTERVAL = S2ST(5);
+static constexpr uint8_t MAX_SEARCHES = 3;  // for a device that may not be a board
 
 static constexpr char SETTINGS_STORE[] = "operacake";
 
@@ -134,32 +136,56 @@ static bool read_board(uint8_t board, uint8_t& out, uint8_t& in) {
     });
 }
 
-void OperaCakeManager::sync() {
+/* 0 if the board is missing. */
+static uint32_t serial_of(uint8_t board) {
+    uint32_t serial = 0;
+    with_board(board, [&serial](I2cDev_OperaCake& device) {
+        serial = device.serial();
+        return true;
+    });
+    return serial;
+}
+
+bool OperaCakeManager::sync() {
     const Lock lock{mutex_};
+
+    /* A board that turns up while sending: nobody has checked its antenna. It is not
+     * switched under power, the next call takes it over when the radio is off. */
+    if (last_direction_ == rf::Direction::Transmit) {
+        for (uint8_t board = 0; board < max_boards; board++) {
+            const uint32_t serial = serial_of(board);
+            if (serial != 0 && serial != state_[board].serial)
+                return false;
+        }
+    }
+
+    take_list();
+    return last_direction_ != rf::Direction::Transmit || confirm_all();
+}
+
+void OperaCakeManager::take_list() {
+    seen_changes_ = I2CDevManager::list_changes();
+    /* Read before the list: a board gets its bit before it gets into the list. */
+    const uint8_t known = I2cDev_OperaCake::known_boards;
     uint8_t found = 0;
+    lost_boards_ = 0;
     present_boards_.clear();
 
     for (uint8_t board = 0; board < max_boards; board++) {
-        uint32_t serial = 0;
-        with_board(board, [&serial](I2cDev_OperaCake& device) {
-            serial = device.serial();
-            return true;
-        });
-
+        const uint32_t serial = serial_of(board);
         if (serial != 0)
             present_boards_.push_back(board);
+        else
+            lost_boards_ |= known & (1 << board);
+        update_unknown(board, serial != 0);
 
         if (serial == state_[board].serial)
             continue;
 
         state_[board].serial = serial;
         state_[board].routed = no_port;
-        if (serial != 0) {
+        if (serial != 0)
             found |= 1 << board;
-            lost_boards_ &= ~(1 << board);
-        } else {
-            lost_boards_ |= 1 << board;
-        }
     }
 
     recompute_frequency_flag();
@@ -170,19 +196,64 @@ void OperaCakeManager::sync() {
     }
 }
 
-void OperaCakeManager::search_lost_boards() {
-    const Lock lock{mutex_};
-    if (lost_boards_ != 0 && last_direction_ == rf::Direction::Receive)
-        look_for_boards();
+/* A board that could not be set up is remembered, also when it does not answer
+ * anymore: nobody knows where its antenna is. */
+void OperaCakeManager::update_unknown(uint8_t board, bool present) {
+    const uint8_t bit = 1 << board;
+    if (present) {
+        unknown_boards_ &= ~bit;
+        other_devices_ &= ~bit;
+        return;
+    }
+
+    switch (I2CDevManager::state_of(I2CDEV_OPERACAKE_ADDR_FIRST + board)) {
+        case I2CDevState::NoDriver:
+            unknown_boards_ &= ~bit;
+            other_devices_ |= bit;
+            break;
+        case I2CDevState::Retry:
+            if (((unknown_boards_ | other_devices_) & bit) == 0) {
+                unknown_boards_ |= bit;
+                searches_ = 0;
+            }
+            break;
+        case I2CDevState::Missing:
+            /* A scan can miss a device. While sending, it has to stay known when it is
+             * found again: nothing is written to an unknown one then. */
+            if (last_direction_ == rf::Direction::Receive)
+                other_devices_ &= ~bit;
+            break;
+        case I2CDevState::Ready:  // set up just now: the next change of the list is for it
+            break;
+    }
 }
 
-void OperaCakeManager::look_for_boards() {
+/* An unknown board can also be another device that refuses the transfers. Without
+ * any Opera Cake settings it is taken for one after a few searches, or it would
+ * block all transmissions forever. */
+bool OperaCakeManager::board_missing() const {
+    return lost_boards_ != 0 ||
+           (unknown_boards_ != 0 && (has_settings_ || searches_ <= MAX_SEARCHES));
+}
+
+bool OperaCakeManager::is_outdated() const {
+    return seen_changes_ != I2CDevManager::list_changes();
+}
+
+void OperaCakeManager::search_lost_boards() {
+    const Lock lock{mutex_};
+    if (board_missing() && last_direction_ == rf::Direction::Receive && look_for_boards() && searches_ <= MAX_SEARCHES)
+        searches_++;
+}
+
+bool OperaCakeManager::look_for_boards() {
     const systime_t now = chTimeNow();
     if (now - looked_at_ < SEARCH_INTERVAL)
-        return;
+        return false;
 
     looked_at_ = now;
     I2CDevManager::manual_scan();
+    return true;
 }
 
 /* Puts a board where its mode, or the app it is lent to, wants it. */
@@ -278,9 +349,7 @@ uint8_t OperaCakeManager::manual_PB(uint8_t board) const {
 }
 
 void OperaCakeManager::clear_ranges() {
-    const Lock lock{mutex_};
-    ranges_.clear();
-    current_range_ = INVALID_RANGE;
+    set_ranges({});
 }
 
 void OperaCakeManager::set_ranges(const std::vector<FreqRange>& ranges) {
@@ -292,7 +361,17 @@ void OperaCakeManager::set_ranges(const std::vector<FreqRange>& ranges) {
         ranges_.push_back(r);
     }
     current_range_ = INVALID_RANGE;
-    apply_target_frequency();
+
+    if (!ranges_.empty()) {
+        apply_target_frequency();
+        return;
+    }
+
+    /* Without ranges the boards use their manual ports, to receive and to transmit. */
+    for (uint8_t board : present_boards_) {
+        if (state_[board].mode == Mode::Frequency)
+            apply_routing(board);
+    }
 }
 
 void OperaCakeManager::recompute_frequency_flag() {
@@ -332,18 +411,75 @@ bool OperaCakeManager::select(rf::Direction direction) {
     return route(taken_board_, direction == rf::Direction::Transmit ? taken_tx_ : taken_rx_);
 }
 
-bool OperaCakeManager::confirm_transmit() {
+bool OperaCakeManager::confirm_transmit(uint64_t freq_hz) {
+    if (!I2CDevManager::wait_for_first_scan(2000))  // an app that is started at boot
+        return false;
+
     const Lock lock{mutex_};
-    const uint8_t wanted = output_for(taken_tx_, mirror_port(taken_tx_));
-    const auto switched = [this, wanted] {
-        uint8_t out = 0;
-        uint8_t in = 0;
-        return board_present(taken_board_) &&
-               activate_ports(taken_board_, taken_tx_, mirror_port(taken_tx_)) &&
-               read_board(taken_board_, out, in) &&
-               out == wanted && ((in ^ wanted) & SWITCH_LINES) == 0;
+    return confirm_all_for(freq_hz);
+}
+
+/* The event loop can be late with the list. A scan that is running does not even tell
+ * yet that it has just set a board up, so the list is always read again here. */
+bool OperaCakeManager::confirm_all_for(uint64_t freq_hz) {
+    set_target(freq_hz, rf::Direction::Transmit);
+    take_list();
+    return confirm_all();
+}
+
+bool OperaCakeManager::moves_antenna(uint64_t freq_hz) {
+    const Lock lock{mutex_};
+    if (is_outdated())
+        return true;
+
+    if (taken_board_ != no_port && state_[taken_board_].routed != taken_tx_)
+        return true;
+
+    if (!any_frequency_mode_ || ranges_.empty())
+        return false;
+
+    const uint8_t port = ranges_[range_of(freq_hz)].tx_port;
+    return std::any_of(present_boards_.begin(), present_boards_.end(), [this, port](uint8_t board) {
+        return state_[board].mode == Mode::Frequency && board != taken_board_ && state_[board].routed != port;
+    });
+}
+
+/* Nobody knows where the antenna of a missing board is. */
+bool OperaCakeManager::confirm_all() {
+    if (board_missing() || (taken_board_ != no_port && !board_present(taken_board_)))
+        return false;
+
+    bool ok = true;
+    for (uint8_t board : present_boards_)
+        ok = confirm(board) && ok;
+    return ok;
+}
+
+/* Writes the ports used to transmit, and checks that the board has them. A single
+ * failed transfer is tried again. */
+bool OperaCakeManager::confirm(uint8_t board) {
+    uint8_t PA = state_[board].PA;
+    uint8_t PB = state_[board].PB;
+    if (board == taken_board_ || (state_[board].mode == Mode::Frequency && current_range_ < ranges_.size())) {
+        PA = board == taken_board_ ? taken_tx_ : ranges_[current_range_].tx_port;
+        PB = mirror_port(PA);
+    }
+
+    const uint8_t wanted = output_for(PA, PB);
+    const auto switched = [this, board, PA, PB, wanted] {
+        return activate_ports(board, PA, PB) &&
+               with_board(board, [wanted](I2cDev_OperaCake& device) {
+                   uint8_t out = 0;
+                   uint8_t in = 0;
+                   return device.is_set_up() && device.read_pins(out, in) &&
+                          out == wanted && ((in ^ wanted) & SWITCH_LINES) == 0;
+               });
     };
-    return switched() || switched();  // a single failed transfer is tried again
+    if (switched() || switched())
+        return true;
+
+    state_[board].routed = no_port;  // the write alone may have worked
+    return false;
 }
 
 void OperaCakeManager::release() {
@@ -372,9 +508,11 @@ void OperaCakeManager::set_bearing(uint8_t port, int16_t degrees) {
         bearings_[port] = (degrees >= 0 && degrees < 360) ? degrees : no_antenna;
 }
 
-void OperaCakeManager::on_frequency_changed(uint64_t freq_hz, rf::Direction direction) {
+bool OperaCakeManager::on_frequency_changed(uint64_t freq_hz, rf::Direction direction) {
     const Lock lock{mutex_};
-    route_frequency(freq_hz, direction);
+    if (direction == rf::Direction::Transmit && is_outdated())
+        return confirm_all_for(freq_hz);
+    return route_frequency(freq_hz, direction);
 }
 
 void OperaCakeManager::transmission_ended() {
@@ -387,35 +525,49 @@ void OperaCakeManager::set_direction(rf::Direction direction) {
     I2cDev_OperaCake::transmitting = direction == rf::Direction::Transmit;
 }
 
-void OperaCakeManager::route_frequency(uint64_t freq_hz, rf::Direction direction) {
+/* Ranges are in priority order; the last range is the catch-all default. */
+uint8_t OperaCakeManager::range_of(uint64_t freq_hz) const {
+    const uint32_t freq_mhz = static_cast<uint32_t>(freq_hz / 1000000u);
+
+    for (size_t range = 0; range < ranges_.size(); range++) {
+        if (freq_mhz >= ranges_[range].min_mhz && freq_mhz <= ranges_[range].max_mhz)
+            return static_cast<uint8_t>(range);
+    }
+    return static_cast<uint8_t>(ranges_.size() - 1);
+}
+
+void OperaCakeManager::set_target(uint64_t freq_hz, rf::Direction direction) {
     last_freq_hz_ = freq_hz;
     set_direction(direction);
 
-    if (taken_board_ != no_port)
-        select(direction);
-
     /* Cheap early-out: this runs on every retune, including fast sweeps. */
+    if (any_frequency_mode_ && !ranges_.empty())
+        current_range_ = range_of(freq_hz);
+}
+
+bool OperaCakeManager::route_frequency(uint64_t freq_hz, rf::Direction direction) {
+    const bool sending = direction == rf::Direction::Transmit;
+    /* While sending, a new port is read back. One that stays was, at the start. */
+    const auto put_on = [this, sending](uint8_t board, uint8_t port) {
+        return (sending && board_present(board) && state_[board].routed != port) ? confirm(board) : route(board, port);
+    };
+
+    set_target(freq_hz, direction);
+
+    bool ok = !sending || !board_missing();
+    if (taken_board_ != no_port && !put_on(taken_board_, sending ? taken_tx_ : taken_rx_))
+        ok = false;
+
     if (!any_frequency_mode_ || ranges_.empty())
-        return;
+        return ok;
 
-    const uint32_t freq_mhz = static_cast<uint32_t>(freq_hz / 1000000u);
-
-    /* Ranges are in priority order; the last range is the catch-all default. */
-    size_t range = 0;
-    for (; range < ranges_.size(); range++) {
-        if (freq_mhz >= ranges_[range].min_mhz && freq_mhz <= ranges_[range].max_mhz)
-            break;
-    }
-    if (range == ranges_.size())
-        range = ranges_.size() - 1;
-
-    current_range_ = static_cast<uint8_t>(range);
-    const uint8_t port = direction == rf::Direction::Transmit ? ranges_[range].tx_port : ranges_[range].rx_port;
+    const uint8_t port = sending ? ranges_[current_range_].tx_port : ranges_[current_range_].rx_port;
 
     for (uint8_t addr : present_boards_) {
-        if (state_[addr].mode == Mode::Frequency && addr != taken_board_)
-            route(addr, port);
+        if (state_[addr].mode == Mode::Frequency && addr != taken_board_ && !put_on(addr, port))
+            ok = false;
     }
+    return ok;
 }
 
 /* ---- Persistence -------------------------------------------------------- */
@@ -480,6 +632,8 @@ void OperaCakeManager::load() {
         state_[i].mode = (m == static_cast<uint8_t>(Mode::Frequency)) ? Mode::Frequency : Mode::Manual;
         state_[i].PA = pa <= PB4 ? static_cast<uint8_t>(pa) : static_cast<uint8_t>(PA1);
         state_[i].PB = pb <= PB4 ? static_cast<uint8_t>(pb) : static_cast<uint8_t>(PB1);
+        if (output_for(state_[i].PA, state_[i].PB) == 0)
+            state_[i].PB = mirror_port(state_[i].PA);  // both on the same side: no board can do that
     }
 
     /* Restore the range table (read all 8 slots so the cursor stays aligned). */

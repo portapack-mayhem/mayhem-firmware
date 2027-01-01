@@ -109,6 +109,9 @@ void TransmitterModel::set_antenna_bias() {
 }
 
 void TransmitterModel::enable() {
+    if (antenna_fault_)
+        return;
+
     if (portapack::persistent_memory::config_tx_disabled()) {
         radio::disable();
 
@@ -118,9 +121,16 @@ void TransmitterModel::enable() {
         return;
     }
 
-    enabled_ = true;
+    const radio::Lock lock;  // no retune of another thread in between
+
     // Antenna first: nothing may go out on the one used to receive.
-    operacake::OperaCakeManager::instance().on_frequency_changed(target_frequency(), rf::Direction::Transmit);
+    radio::pause_tx();  // the app may be sending already
+    if (!operacake::OperaCakeManager::instance().confirm_transmit(target_frequency())) {
+        antenna_failed();
+        return;
+    }
+
+    enabled_ = true;
     radio::set_direction(rf::Direction::Transmit);
     update_tuning_frequency();
     update_antenna_bias();
@@ -137,15 +147,32 @@ void TransmitterModel::enable() {
         DisplaySleepMessage message;
         EventDispatcher::send_message(message);
     }
+
+    if (antenna_fault_)  // it failed in the meantime, maybe before the radio was turned on
+        disable();
 }
 
 void TransmitterModel::disable() {
     enabled_ = false;
 
-    radio::disable();
+    radio::disable(!antenna_fault_);  // on a wrong antenna the rest is not sent
     operacake::OperaCakeManager::instance().transmission_ended();
 
     rtc_time::signal_tick_second -= signal_token_tick_second;
+}
+
+void TransmitterModel::antenna_failed() {
+    antenna_fault_ = true;  // first: no other thread can turn the radio on from here on
+    disable();
+    report_antenna_fault();
+}
+
+void TransmitterModel::report_antenna_fault() {
+    if (!antenna_fault_)
+        return;
+
+    TXDisabledMessage message{true};
+    EventDispatcher::send_message(message);
 }
 
 void TransmitterModel::initialize() {
@@ -162,10 +189,34 @@ void TransmitterModel::configure_from_app_settings(
 }
 
 void TransmitterModel::update_tuning_frequency() {
-    if (enabled_) {
-        operacake::OperaCakeManager::instance().on_frequency_changed(target_frequency(), rf::Direction::Transmit);
-        radio::set_tuning_frequency(target_frequency());
+    if (!enabled_)
+        return;
+
+    retune(target_frequency());
+}
+
+bool TransmitterModel::retune(rf::Frequency f) {
+    const radio::Lock lock;  // the antenna and the frequency belong together
+    auto& manager = operacake::OperaCakeManager::instance();
+    const bool moves = manager.moves_antenna(f);
+    if (moves)
+        radio::pause_tx();  // the old frequency must not go out on the new antenna
+
+    if (!manager.on_frequency_changed(f, rf::Direction::Transmit)) {
+        antenna_failed();
+        return false;
     }
+
+    // Without a valid frequency it stays paused: the old one is not for this antenna.
+    const bool ok = radio::set_tuning_frequency(f);
+    if (ok)
+        radio::resume_tx();
+
+    if (antenna_fault_) {  // it failed in the meantime, maybe before the radio was turned on
+        disable();
+        return false;
+    }
+    return ok;
 }
 
 void TransmitterModel::update_baseband_bandwidth() {

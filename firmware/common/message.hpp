@@ -2120,9 +2120,12 @@ class MorseRXConfigureMessage : public Message {
 
 class TXDisabledMessage : public Message {
    public:
-    constexpr TXDisabledMessage()
-        : Message{ID::TXDisabled} {
+    constexpr TXDisabledMessage(bool antenna_fault = false)
+        : Message{ID::TXDisabled},
+          antenna_fault{antenna_fault} {
     }
+
+    bool antenna_fault;  // not disabled by the user: an Opera Cake is not on its TX antenna
 };
 
 class MorseTXConfigureMessage : public Message {

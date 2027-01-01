@@ -22,6 +22,7 @@
 #ifndef __I2CDEVMANAGER_H__
 #define __I2CDEVMANAGER_H__
 
+#include <atomic>
 #include <cstdint>
 #include <vector>
 #include <memory>
@@ -86,9 +87,18 @@ class I2DevListElement {
     bool retry = false;                     // the init failed because of the bus, not because it is another device. the next scan tries again
 };
 
+enum class I2CDevState : uint8_t {
+    Missing,   // nothing answers there, as of the last scan
+    Retry,     // it answers, but could not be initialised yet
+    NoDriver,  // it is none of the devices that have a driver
+    Ready
+};
+
 class I2CDevManager {
    public:
     static void init();                                    // creates the thread, and sets an one time full scan
+    static I2CDevState state_of(uint8_t addr);             // what is known about the device at this address
+    static uint32_t list_changes() { return changes; }     // differs after each change of the list. the message about it can be lost when the queue is full
     static void manual_scan();                             // it'll init a forced device scan in the thread's next cycle. (1sec max)
     static void set_autoscan_interval(uint16_t interval);  // 0 no auto scan, other values: seconds
     static uint16_t get_autoscan_interval();
@@ -99,6 +109,9 @@ class I2CDevManager {
 
     // waits for a requested scan, like the one at boot, to finish. returns false if it takes longer
     static bool wait_for_scan(uint32_t max_ms);
+
+    // the same for the scan at boot only: no device is known before. returns at once when it is done
+    static bool wait_for_first_scan(uint32_t max_ms);
 
     // calls use(device) if that device is there, and returns its result. the device can't be removed meanwhile, so
     // it is safe in any thread. don't call the other functions of the manager in it!
@@ -121,7 +134,8 @@ class I2CDevManager {
 
    private:
     static uint16_t scan_interval;
-    static volatile bool force_scan;  // if set to true, on hte next run it'll do an i2c scan, ONCE
+    static std::atomic<uint32_t> changes;  // only written by the thread
+    static volatile bool force_scan;       // if set to true, on hte next run it'll do an i2c scan, ONCE
     static std::vector<I2DevListElement> devlist;
 
     static bool found(uint8_t addr);  // returns true on any new device. also initializes the driver if there is a suitable one

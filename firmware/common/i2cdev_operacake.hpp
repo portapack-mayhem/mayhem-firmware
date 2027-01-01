@@ -41,6 +41,9 @@ class I2cDev_OperaCake : public I2cDev {
      * set up is left alone then: default_output may be the receive antenna. */
     static std::atomic<bool> transmitting;
 
+    /* One bit for each address where a board was set up since the start. */
+    static std::atomic<uint8_t> known_boards;
+
     bool init(uint8_t addr_) override;
 
     /* Checks that the board is still there: nothing else talks to it as long as
@@ -51,6 +54,9 @@ class I2cDev_OperaCake : public I2cDev {
 
     /* The output register, and the levels its pins really have. */
     bool read_pins(uint8_t& output, uint8_t& input);
+
+    /* False if the pins are inputs, as after a power loss, or on an I2C failure. */
+    bool is_set_up();
 
     /* Differs each time a board is found, never 0. The antenna of a board found
      * again is not known. */
@@ -63,6 +69,8 @@ class I2cDev_OperaCake : public I2cDev {
     static constexpr uint8_t reg_config = 0x03;
 
     static uint32_t last_serial;
+
+    bool set_up(uint8_t wanted, bool& matches);
 
     bool read_register(uint8_t reg, uint8_t& value);
 

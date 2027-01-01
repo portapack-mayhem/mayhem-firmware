@@ -25,6 +25,7 @@ namespace i2cdev {
 
 uint32_t I2cDev_OperaCake::last_serial = 0;
 std::atomic<bool> I2cDev_OperaCake::transmitting{false};
+std::atomic<uint8_t> I2cDev_OperaCake::known_boards{0};
 
 bool I2cDev_OperaCake::init(uint8_t addr_) {
     /* The codec would take the writes below as register writes. */
@@ -42,24 +43,44 @@ bool I2cDev_OperaCake::init(uint8_t addr_) {
     uint8_t config = 0xFF;
     if (!read_register(reg_output, output) || !read_register(reg_config, config))
         return false;
-    const bool is_set_up = config == 0x00 && (output & fixed_bits) == (default_output & fixed_bits);
-    if (!is_set_up && transmitting) {
+    const bool keep = config == 0x00 && (output & fixed_bits) == (default_output & fixed_bits);
+    if (!keep && transmitting) {
         got_error();  // the next scan tries again
         return false;
     }
-    const uint8_t wanted = is_set_up ? output : default_output;
+    const uint8_t wanted = keep ? output : default_output;
 
-    /* A board reads both registers back, another device hardly would. */
-    if (!write_output(wanted) ||
-        !write8_1(reg_config, 0x00) ||    // all pins are outputs
-        !write8_1(reg_polarity, 0x00) ||  // for read_pins()
-        !read_register(reg_output, output) ||
-        !read_register(reg_config, config) ||
-        output != wanted || config != 0x00)
+    /* A board reads both registers back, another device hardly would. A bad contact
+     * can spoil that once, or a supply that is still coming up. */
+    const uint8_t bit = 1 << (addr - I2CDEV_OPERACAKE_ADDR_FIRST);
+    bool matches = false;
+    for (int i = 0; i < 3 && !matches; i++) {
+        if (i != 0) chThdSleepMilliseconds(5);
+        if (!set_up(wanted, matches))
+            return false;
+    }
+    if (!matches) {
+        if (known_boards & bit)
+            got_error();  // it is the board: the next scan tries again
         return false;
+    }
 
+    known_boards = known_boards | bit;  // no other thread writes it
     serial_ = ++last_serial;
     return true;
+}
+
+/* False if a transfer failed. */
+bool I2cDev_OperaCake::set_up(uint8_t wanted, bool& matches) {
+    uint8_t output = 0;
+    uint8_t config = 0xFF;
+    const bool ok = write_output(wanted) &&
+                    write8_1(reg_config, 0x00) &&    // all pins are outputs
+                    write8_1(reg_polarity, 0x00) &&  // for read_pins()
+                    read_register(reg_output, output) &&
+                    read_register(reg_config, config);
+    matches = ok && output == wanted && config == 0x00;
+    return ok;
 }
 
 /* A board that is gone is dropped after the usual number of errors. One that lost
@@ -68,11 +89,14 @@ bool I2cDev_OperaCake::init(uint8_t addr_) {
 void I2cDev_OperaCake::update() {
     /* The device list is not locked here, and another thread may use the board. */
     I2CDevManager::with_device<I2cDev_OperaCake>(addr, model, [](I2cDev_OperaCake& device) {
-        uint8_t config = 0;
-        if (!device.read_register(reg_config, config))
-            return false;
-        if (config != 0x00)
-            device.need_del = true;
+        for (int i = 0; i < 2; i++) {  // a single wrong value does not stop a transmission
+            uint8_t config = 0;
+            if (!device.read_register(reg_config, config))
+                return false;
+            if (config == 0x00)
+                return true;
+        }
+        device.need_del = true;
         return true;
     });
 }
@@ -83,6 +107,11 @@ bool I2cDev_OperaCake::write_output(uint8_t value) {
 
 bool I2cDev_OperaCake::read_pins(uint8_t& output, uint8_t& input) {
     return read_register(reg_output, output) && read_register(reg_input, input);
+}
+
+bool I2cDev_OperaCake::is_set_up() {
+    uint8_t config = 0xFF;
+    return read_register(reg_config, config) && config == 0x00;
 }
 
 bool I2cDev_OperaCake::read_register(uint8_t reg, uint8_t& value) {
