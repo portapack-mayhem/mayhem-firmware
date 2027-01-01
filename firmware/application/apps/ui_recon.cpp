@@ -525,6 +525,8 @@ ReconView::ReconView(NavigationView& nav)
 
     button_pause.on_select = [this](ButtonWithEncoder&) {
         if (recon_tx) {
+            if (radio::is_sending())
+                repeat_done = true;
             stop_repeat(false);
             recon_pause();
             user_pause = true;
@@ -1382,9 +1384,12 @@ bool ReconView::is_repeat_active() const {
 }
 
 void ReconView::start_repeat() {
+    bool no_metadata = false;
+
     // Prepare to send a file.
     if (recon_tx == false) {
         recon_tx = true;
+        repeat_done = false;
         button_pause.set_text("<STOPTX>");
 
         if (record_view != nullptr) {
@@ -1404,6 +1409,7 @@ void ReconView::start_repeat() {
             File capture_file;
             auto error = capture_file.open(rawfile);
             if (error) {
+                repeat_done = true;
                 stop_repeat(false);
                 repeat_file_error(rawfile, "Can't open file to send for size");
                 return;
@@ -1421,11 +1427,12 @@ void ReconView::start_repeat() {
         // If no metadata found, fallback to the TX frequency.
         if (!metadata) {
             metadata = {freq, 500'000};
-            repeat_file_error(rawmeta, "Can't open file to read meta, using default rx_freq,500'000");
+            no_metadata = true;
         }
 
         const auto schedule = replay::select(metadata->sample_rate);
         if (!schedule.valid()) {
+            repeat_done = true;
             stop_repeat(false);
             repeat_file_error(rawmeta, "Unsupported Replay sample rate.");
             return;
@@ -1455,6 +1462,7 @@ void ReconView::start_repeat() {
     auto reader = std::make_unique<FileConvertReader>();
     auto error = reader->open(rawfile);
     if (error) {
+        repeat_done = true;
         stop_repeat(false);
         repeat_file_error(rawfile, "Can't open file to send to thread");
         return;
@@ -1481,20 +1489,35 @@ void ReconView::start_repeat() {
         }
     }
 
-    // Never transmit on the receive antenna. Each repetition checks it, and after the delay: the board can fail at any time.
-    auto& manager = operacake::OperaCakeManager::instance();
-    if ((opera_active && !manager.has_lent_board()) || !manager.confirm_transmit(transmitter_model.target_frequency())) {
+    const auto give_up = [this, &reader](const std::string& reason) {
         const bool repeated = repeat_cur_rep > 0;
         reader.reset();  // stop_repeat() deletes or renames the file
         stop_repeat(false);
         recon_pause();  // or each new lock would add an error box
-        show_error(std::string{"An Opera Cake is not on\nits TX antenna.\n"} +
-                   (repeated ? "Repeat stopped." : "Nothing was sent."));
+        user_pause = true;
+        if (!reason.empty())
+            show_error(reason + (repeated ? "Repeat stopped." : "Nothing was sent."));
+    };
+
+    // Never transmit on the receive antenna. Each repetition checks it, and after the delay: the board can fail at any time.
+    auto& manager = operacake::OperaCakeManager::instance();
+    if ((opera_active && !manager.has_lent_board()) || !manager.confirm_transmit(transmitter_model.target_frequency())) {
+        give_up("An Opera Cake is not on\nits TX antenna.\n");
         return;
     }
 
     // Only now, or there would be a carrier during the delay. Each repetition needs it, stop_repeat() ends the previous one.
     transmitter_model.enable();
+    if (!radio::is_sending()) {
+        // With a failed antenna, or TX off in the settings, the app is closed and has its own box.
+        const bool closing = transmitter_model.has_antenna_fault() || persistent_memory::config_tx_disabled();
+        give_up(closing ? "" : "The TX frequency can't\nbe tuned.\n");
+        return;
+    }
+
+    // Only now, it would hide the errors above.
+    if (no_metadata)
+        repeat_file_error(rawmeta, "Can't open file to read meta, using default rx_freq,500'000");
 
     // ReplayThread starts immediately on construction; must be set before creating.
     repeat_ready_signal = true;
@@ -1512,7 +1535,8 @@ void ReconView::start_repeat() {
 
 /* The next recording has the same name, so the file is renamed to keep it. Nobody may have it open anymore. */
 void ReconView::finish_repeat_file() {
-    if (persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
+    // Never delete what was not sent, because of an antenna or as the app was closed.
+    if (!repeat_done || persistent_memory::recon_repeat_recorded_file_mode() == RECON_REPEAT_AND_KEEP) {
         std::filesystem::path base_path = next_filename_matching_pattern(repeat_rec_path / u"REC_????.*");
         rename_file(rawfile, base_path.replace_extension(u".C16"));
         rename_file(rawmeta, base_path.replace_extension(u".TXT"));
@@ -1552,8 +1576,11 @@ void ReconView::handle_repeat_thread_done(const uint32_t return_code) {
     if (!recon_tx)  // stopped by the user in the meantime
         return;
     if (return_code == ReplayThread::END_OF_FILE) {
+        if (radio::is_sending())  // else the file went nowhere
+            repeat_done = true;
         stop_repeat(true);
     } else if (return_code == ReplayThread::READ_ERROR) {
+        repeat_done = true;  // or unreadable files would fill the card
         stop_repeat(false);
         repeat_file_error(rawfile, "Can't open file to send.");
     }

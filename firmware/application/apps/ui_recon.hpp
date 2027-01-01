@@ -206,6 +206,7 @@ class ReconView : public View {
     std::unique_ptr<ReplayThread> replay_thread{};
     bool repeat_ready_signal{false};
     bool recon_tx{false};
+    bool repeat_done{false};    // sent once, stopped or unreadable: else the recording is kept
     bool view_is_open{false};   // the setup page covers it
     bool error_is_open{false};  // an error box covers it
 
