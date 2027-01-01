@@ -153,6 +153,7 @@ static max5864::MAX5864 baseband_codec{ssp1_target_max5864};
 static rf::Direction direction{rf::Direction::Receive};
 static bool tx_on = false;  // from set_direction() to disable()
 static bool tx_paused = false;
+static int32_t tx_iq_phase = -1;  // not written yet
 static bool baseband_invert = false;
 static bool mixer_invert = false;
 
@@ -315,6 +316,15 @@ static void update_tx_mode() {
         led_tx.setState(!tx_paused);
 }
 
+/* The calibration turns the transmitter on for a moment, so it waits until it is tuned. */
+static void write_tx_iq_phase() {
+    if (!tx_on || tx_paused || tx_iq_phase < 0)
+        return;
+
+    second_if->set_tx_LO_iq_phase_calibration(tx_iq_phase);
+    tx_iq_phase = -1;
+}
+
 void pause_tx() {
     const Lock lock;
     tx_paused = true;
@@ -327,6 +337,7 @@ void resume_tx() {
         return;
 
     tx_paused = false;
+    write_tx_iq_phase();
     update_tx_mode();
 }
 
@@ -527,7 +538,8 @@ bool get_baseband_invert() {
 
 void set_tx_max283x_iq_phase_calibration(const size_t v) {
     const Lock lock;
-    second_if->set_tx_LO_iq_phase_calibration(v);
+    tx_iq_phase = v;
+    write_tx_iq_phase();
 }
 
 void set_rx_max283x_iq_phase_calibration(const size_t v) {
