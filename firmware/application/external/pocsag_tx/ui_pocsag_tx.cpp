@@ -47,13 +47,22 @@ POCSAGTXView::~POCSAGTXView() {
     transmitter_model.disable();
     baseband::shutdown();
 
-    // Saved by settings_, which is destroyed after this.
+    store_fields();  // Saved by settings_, which is destroyed after this.
+}
+
+void POCSAGTXView::store_fields() {
     address_ = field_address.to_integer();
     bitrate_ = options_bitrate.selected_index();
     type_ = options_type.selected_index();
     function_ = options_function.selected_index();
     polarity_ = options_polarity.selected_index();
     persistent_memory::set_pocsag_last_address(address_);
+}
+
+// Not only on exit: the device may be switched off or reset with the app still open.
+void POCSAGTXView::save_settings() {
+    store_fields();
+    settings_.save();
 }
 
 void POCSAGTXView::on_remete(const PocsagTosendMessage data) {
@@ -300,7 +309,10 @@ void POCSAGTXView::on_load_preset() {
     open_view->push_dir(preset_dir());
     open_view->on_changed = [this](fs::path path) {
         // The file view is still open here, wait until it is gone.
-        nav_.set_on_pop([this, path]() { load_preset(path); });
+        nav_.set_on_pop([this, path]() {
+            load_preset(path);
+            save_settings();
+        });
     };
 }
 
@@ -314,11 +326,16 @@ void POCSAGTXView::on_save_preset() {
             const auto path = preset_dir() / (preset_name + ".TXT");
             if (!fs::file_exists(path)) {
                 save_preset(path);
+                save_settings();
                 return;
             }
 
             nav_.display_modal("Save", preset_name + "\nalready exists. Overwrite?", YESNO, [this, path](bool yes) {
-                if (yes) nav_.set_on_pop([this, path]() { save_preset(path); });
+                if (!yes) return;
+                nav_.set_on_pop([this, path]() {
+                    save_preset(path);
+                    save_settings();
+                });
             });
         });
     });
@@ -380,10 +397,12 @@ POCSAGTXView::POCSAGTXView(
         auto new_view = nav.push<FrequencyKeypadView>(transmitter_model.target_frequency());
         new_view->on_changed = [this](rf::Frequency f) {
             transmitter_model.set_target_frequency(f);
+            save_settings();
         };
     };
 
     tx_view.on_start = [this]() {
+        save_settings();
         if (start_tx())
             tx_view.set_transmitting(true);
     };

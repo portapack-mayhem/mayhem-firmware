@@ -99,6 +99,9 @@ class POCSAGTXView : public View {
     void on_remete(const PocsagTosendMessage data);
     bool start_tx();
 
+    void store_fields();
+    void save_settings();
+
     void on_load_preset();
     void on_save_preset();
     void load_preset(const std::filesystem::path& path);
