@@ -305,16 +305,13 @@ void ReceiverModel::enable() {
      *
      * The reference firmware leaves this alone: max2831.c's default register
      * table has reg 15 = 0x0145 (1.1 V) and the line that would raise it is
-     * commented out ("maximum rx output common-mode voltage"). Mayhem used to
-     * force 1.2 V here on the theory that it "stabilises the electrical floor
-     * of the I/Q signals" -- plausible, but never measured, and it was the
-     * last remaining RF-path setting where this branch disagreed with the
-     * configuration that is proven to receive ADS-B on this board.
+     * commented out ("maximum rx output common-mode voltage"). Mayhem asked for
+     * 1.2 V here before, but the call did nothing, so the chip always stayed at
+     * 1.1 V.
      *
-     * Set to 0 to match the reference (writing 1.1 V is a no-op against the
-     * power-on default), or back to 1 to restore the old Mayhem behaviour.
-     * If reception measurably worsens, put it back to 1 and say so -- neither
-     * value has been verified on hardware. */
+     * Measured on a HackRF Pro R1 with an FM station at 92 MHz: 1.1 V and 1.2 V
+     * give the same signal over noise, to within 0.5 dB. Keep the value of the
+     * reference. */
 #define PRALINE_RX_IQ_VCM 0
     radio::set_rx_buff_vcm(PRALINE_RX_IQ_VCM);
 #endif

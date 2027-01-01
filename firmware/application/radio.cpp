@@ -98,14 +98,6 @@ static constexpr SPIConfig ssp_config_max283x = {
     .cpsr = ssp1_cpsr,
 };
 
-static max283x::MAX283x* transceiver = nullptr;
-
-void set_rx_buff_vcm(const size_t v) {
-    if (transceiver) {
-        transceiver->set_rx_buff_vcm(v);
-    }
-}
-
 #else
 /* MAX2837/MAX2839 use 16-bit SPI transfers */
 static constexpr SPIConfig ssp_config_max283x = {
@@ -542,6 +534,13 @@ void set_tx_max283x_iq_phase_calibration(const size_t v) {
     tx_iq_phase = v;
     write_tx_iq_phase();
 }
+
+#ifdef PRALINE
+void set_rx_buff_vcm(const size_t v) {
+    const Lock lock;
+    second_if->set_rx_buff_vcm(v);
+}
+#endif
 
 void set_rx_max283x_iq_phase_calibration(const size_t v) {
     const Lock lock;
