@@ -44,9 +44,9 @@ void EPIRBTXAppView::focus() {
 }
 
 EPIRBTXAppView::~EPIRBTXAppView() {
+    transmitter_model.disable();  // first, or the signal would move to the restored frequency
     // Restore original frequency before leaving
     transmitter_model.set_target_frequency(original_frequency);
-    transmitter_model.disable();
     baseband::shutdown();
 }
 
