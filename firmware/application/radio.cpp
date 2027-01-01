@@ -144,10 +144,10 @@ static max5864::MAX5864 baseband_codec{ssp1_target_max5864};
 // load_sram() is called at boot in portapack.cpp, including verify CPLD part, so default direction is Receive
 static rf::Direction direction{rf::Direction::Receive};
 static bool tx_on = false;  // from set_direction() to disable()
-static bool tx_paused = false;
-static int32_t tx_iq_phase = -1;  // not written yet
 static bool baseband_invert = false;
 static bool mixer_invert = false;
+static bool tx_paused = false;
+static int32_t tx_iq_phase = -1;  // not written yet
 
 #ifdef PRALINE
 static rf::Direction cached_direction = rf::Direction::Receive;
@@ -249,6 +249,7 @@ void set_direction(const rf::Direction new_direction) {
 #endif
 
     direction = new_direction;
+    tx_on = direction == rf::Direction::Transmit;
 
     if (hackrf_r9) {
         /*
@@ -288,7 +289,7 @@ void set_direction(const rf::Direction new_direction) {
 #endif
 
     /* The transmitter starts paused: it is not tuned yet. */
-    tx_on = tx_paused = direction == rf::Direction::Transmit;
+    tx_paused = tx_on;
     second_if->set_mode((direction == rf::Direction::Transmit) ? max283x::Mode::Standby : max283x::Mode::Receive);
     rf_path.set_direction(direction);
 
@@ -568,7 +569,6 @@ void disable(const bool drain) {
         rx_aa_override_active = false;
     }
 #endif
-    tx_on = false;
     set_antenna_bias(false);
     baseband_codec.set_mode(max5864::Mode::Shutdown);
 #ifdef PRALINE
@@ -581,6 +581,7 @@ void disable(const bool drain) {
 
     led_rx.setInactive();
     led_tx.setInactive();
+    tx_on = false;
 }
 
 #ifdef PRALINE

@@ -109,9 +109,6 @@ void TransmitterModel::set_antenna_bias() {
 }
 
 void TransmitterModel::enable() {
-    if (antenna_fault_)
-        return;
-
     if (portapack::persistent_memory::config_tx_disabled()) {
         radio::disable();
 
@@ -120,6 +117,9 @@ void TransmitterModel::enable() {
 
         return;
     }
+
+    if (antenna_fault_)
+        return;
 
     const radio::Lock lock;  // no retune of another thread in between
 
