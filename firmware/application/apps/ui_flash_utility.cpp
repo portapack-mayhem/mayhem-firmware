@@ -152,11 +152,14 @@ std::filesystem::path FlashUtilityView::extract_tar(std::filesystem::path::strin
 bool FlashUtilityView::flash_firmware(std::filesystem::path::string_type path) {
     ui::Painter painter;
     menu_view.hidden(true);
+    if (endsWith(path, u".ppapps.tar")) {  // apps only, like standalone app pack
+        extract_tar(u'/' + path, painter).native();
+        return true;
+    }
     if (endsWith(path, u".tar")) {
         // extract, then update
         path = extract_tar(u'/' + path, painter).native();
     }
-
     if (path.empty() || !valid_firmware_file(path.c_str())) {
         painter.fill_rectangle({0, 50, portapack::display.width(), 90}, Theme::getInstance()->bg_darkest->background);
         painter.draw_string({0, 60}, *Theme::getInstance()->fg_red, "BAD FIRMWARE FILE OR W/R ERR");
