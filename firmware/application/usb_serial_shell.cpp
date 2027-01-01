@@ -197,6 +197,14 @@ static void cmd_screenshot(BaseSequentialStream* chp, int argc, char* argv[]) {
     chprintf(chp, "generated %s\r\n", path.string().c_str());
 }
 
+// The main loop, and so the whole UI, waits while a screen is sent. A host that stops reading, when its
+// program was closed for instance, must not keep it waiting forever.
+static constexpr systime_t SCREEN_SEND_TIMEOUT = S2ST(3);
+
+static bool send_screen_data(BaseSequentialStream* chp, const char* data, size_t size) {
+    return fillOBufferTimeout(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)data, size, SCREEN_SEND_TIMEOUT) == size;
+}
+
 // gives full color.
 static void cmd_screenframe(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
@@ -204,21 +212,22 @@ static void cmd_screenframe(BaseSequentialStream* chp, int argc, char* argv[]) {
 
     auto evtd = getEventDispatcherInstance();
     evtd->enter_shell_working_mode();
+    bool ok = true;
 
-    for (int i = 0; i < ui::screen_height; i++) {
+    for (int i = 0; ok && i < ui::screen_height; i++) {
         std::vector<ui::ColorRGB888> row(ui::screen_width);
         portapack::display.read_pixels({0, i, ui::screen_width, 1}, row);
-        for (int px = 0; px < ui::screen_width; px += 5) {
+        for (int px = 0; ok && px < ui::screen_width; px += 5) {
             char buffer[5 * 3 * 2 + 1];
             sprintf(buffer, "%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X", row[px].r, row[px].g, row[px].b, row[px + 1].r, row[px + 1].g, row[px + 1].b, row[px + 2].r, row[px + 2].g, row[px + 2].b, row[px + 3].r, row[px + 3].g, row[px + 3].b, row[px + 4].r, row[px + 4].g, row[px + 4].b);
-            fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, 5 * 3 * 2);
+            ok = send_screen_data(chp, buffer, 5 * 3 * 2);
         }
-        chprintf(chp, "\r\n");
+        ok = ok && send_screen_data(chp, "\r\n", 2);
     }
 
     evtd->exit_shell_working_mode();
 
-    chprintf(chp, "ok\r\n");
+    chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
 }
 
 // calculates the 1 byte rgb value, and add 32 to it, so it can be a printable character.
@@ -232,12 +241,13 @@ static char getChrFromRgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 // keep track of a buffer, and sends only if full. not only line by line
-static void screenbuffer_helper_add(BaseSequentialStream* chp, char* buffer, size_t& wp, char ch) {
+static bool screenbuffer_helper_add(BaseSequentialStream* chp, char* buffer, size_t& wp, char ch) {
     buffer[wp++] = ch;
     if (wp > USBSERIAL_BUFFERS_SIZE - 1) {
-        fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, USBSERIAL_BUFFERS_SIZE);
         wp = 0;
+        return send_screen_data(chp, buffer, USBSERIAL_BUFFERS_SIZE);
     }
+    return true;
 }
 
 // sends only 1 byte (printable only) per pixel, so around 96 colors
@@ -248,21 +258,21 @@ static void cmd_screenframeshort(BaseSequentialStream* chp, int argc, char* argv
     evtd->enter_shell_working_mode();
     char buffer[USBSERIAL_BUFFERS_SIZE];
     size_t wp = 0;
-    for (int y = 0; y < ui::screen_height; y++) {
+    bool ok = true;
+    for (int y = 0; ok && y < ui::screen_height; y++) {
         std::vector<ui::ColorRGB888> row(ui::screen_width);
         portapack::display.read_pixels({0, y, ui::screen_width, 1}, row);
-        for (int i = 0; i < ui::screen_width; ++i) {
-            screenbuffer_helper_add(chp, buffer, wp, getChrFromRgb(row[i].r, row[i].g, row[i].b));
+        for (int i = 0; ok && i < ui::screen_width; ++i) {
+            ok = screenbuffer_helper_add(chp, buffer, wp, getChrFromRgb(row[i].r, row[i].g, row[i].b));
         }
-        screenbuffer_helper_add(chp, buffer, wp, '\r');
-        screenbuffer_helper_add(chp, buffer, wp, '\n');
+        ok = ok && screenbuffer_helper_add(chp, buffer, wp, '\r') && screenbuffer_helper_add(chp, buffer, wp, '\n');
     }
-    if (wp > 0) {
+    if (ok && wp > 0) {
         // send remaining
-        fillOBuffer(&((SerialUSBDriver*)chp)->oqueue, (const uint8_t*)buffer, wp);
+        ok = send_screen_data(chp, buffer, wp);
     }
     evtd->exit_shell_working_mode();
-    chprintf(chp, "\r\nok\r\n");
+    chprintf(chp, ok ? "\r\nok\r\n" : "\r\nerror\r\n");
 }
 
 static void cmd_write_memory(BaseSequentialStream* chp, int argc, char* argv[]) {

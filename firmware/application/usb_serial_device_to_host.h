@@ -54,6 +54,8 @@ void init_serial_usb_driver(SerialUSBDriver* sdp);
 extern "C" {
 #endif
 size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n);
+/* Gives up once the host has taken nothing for that time. Returns the number of bytes queued. */
+size_t fillOBufferTimeout(OutputQueue* oqp, const uint8_t* bp, size_t n, systime_t time);
 void usb_serial_tx_reset(void);
 #ifdef __cplusplus
 }

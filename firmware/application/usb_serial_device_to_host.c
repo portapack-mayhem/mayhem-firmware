@@ -148,6 +148,10 @@ static msg_t qwait(GenericQueue* qp, systime_t time) {
 
 // This function fills the output buffer, and sends all data in 1 packet
 size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n) {
+    return fillOBufferTimeout(oqp, bp, n, TIME_INFINITE);
+}
+
+size_t fillOBufferTimeout(OutputQueue* oqp, const uint8_t* bp, size_t n, systime_t time) {
     qnotify_t nfy = oqp->q_notify;
     size_t w = 0;
 
@@ -155,7 +159,7 @@ size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n) {
     chSysLock();
     while (TRUE) {
         while (chOQIsFullI(oqp)) {
-            if (qwait((GenericQueue*)oqp, TIME_INFINITE) != Q_OK) {
+            if (qwait((GenericQueue*)oqp, time) != Q_OK) {
                 chSysUnlock();
                 return w;
             }
