@@ -447,32 +447,31 @@ bool fft2048_advance(FftProgress& progress, uint8_t budget) {
     return progress.step >= kFftSteps;
 }
 
+/* Steps from `first` on; the twiddle table (Pro) is built once. */
+static void fft2048_run(FftComplex* data, uint8_t first) {
+#if defined(DAB_FFT_PACKED) && defined(PRALINE)
+    ensure_twiddle_table();
+#endif
+    for (uint8_t step = first; step < kFftSteps; ++step)
+        fft2048_step(data, step);
+}
+
 bool fft2048(FftComplex* data, uint8_t* out_shift) {
     if (data == nullptr)
         return false;
 
-    /* Defined via the incremental path so the two cannot diverge. */
-    FftProgress progress;
-    fft2048_begin(progress, data);
-    fft2048_advance(progress, kFftSteps);
+    /* The same steps fft2048_advance() takes, in one go. */
+    fft2048_run(data, 0);
 
     if (out_shift != nullptr)
-        *out_shift = progress.shift;
+        *out_shift = 4;
 
     return true;
 }
 
-#ifdef PRALINE
 void fft2048_from_stage2(FftComplex* data) {
-    if (data == nullptr)
-        return;
-#if defined(DAB_FFT_PACKED)
-    ensure_twiddle_table();
-#endif
-    for (uint8_t step = 2; step < kFftSteps; ++step)
-        fft2048_step(data, step);
+    fft2048_run(data, 2);
 }
-#endif
 
 /* ---- Phase reference symbol ---- */
 
@@ -1181,11 +1180,22 @@ void FrequencyCorrector::apply(const Iq8* samples, FftComplex* out, size_t count
 #endif
 }
 
-#ifdef PRALINE
+#if defined(DAB_FFT_PACKED) && !defined(PRALINE)
+/* (lo >> n) in the low half, (hi >> n) in the high: no saturation needed. */
+static inline uint32_t pack_shr(int32_t lo, int32_t hi, uint32_t n) {
+#if defined(DAB_SIMD_PORTABLE)
+    return static_cast<uint16_t>(lo >> n) | (static_cast<uint32_t>(hi >> n) << 16);
+#else
+    uint32_t r;
+    __asm("pkhbt %0, %1, %2, lsl #16" : "=r"(r) : "r"(lo >> n), "r"(hi >> n));
+    return r;
+#endif
+}
+#endif
+
 void FrequencyCorrector::apply_fft_input(const Iq8* samples, FftComplex* out) {
-    if (samples == nullptr || out == nullptr)
-        return;
 #if defined(DAB_FFT_PACKED)
+#ifdef PRALINE
     if (phase_increment_ == 0 && boost_ == 0) {
         corr_fused<false>(samples, out, 0, 0);
         return;
@@ -1195,12 +1205,32 @@ void FrequencyCorrector::apply_fft_input(const Iq8* samples, FftComplex* out) {
         phase_ = corr_fused<true>(samples, out, phase_, static_cast<uint32_t>(phase_increment_));
         return;
     }
+#else
+    /* Same arithmetic as apply(): (x * twiddle) >> (7 - boost), written
+     * bit-reversed with the radix-2 stage done (boost <= 4: no saturation). */
+    const uint32_t inc = static_cast<uint32_t>(phase_increment_);
+    const uint32_t rshift = 7u - boost_;
+    uint32_t pa = phase_;
+    uint32_t pb = pa + inc * static_cast<uint32_t>(kFftSize / 2);
+    for (size_t n = 0; n < kFftSize / 2; n++, pa += inc, pb += inc) {
+        const uint32_t ta = pack_twiddle_i8(static_cast<uint8_t>(pa >> 24));
+        const uint32_t tb = pack_twiddle_i8(static_cast<uint8_t>(pb >> 24));
+        const uint32_t xa = load_iq8_packed(samples + n);
+        const uint32_t xb = load_iq8_packed(samples + kFftSize / 2 + n);
+        const uint32_t a = pack_shr(dsp_smusd(xa, ta), dsp_smuadx(xa, ta), rshift);
+        const uint32_t b = pack_shr(dsp_smusd(xb, tb), dsp_smuadx(xb, tb), rshift);
+        FftComplex* const p = out + (reverse_bits32(static_cast<uint32_t>(n)) >> (32 - kStages));
+        fft_store(p, dsp_qadd16(a, b));
+        fft_store(p + 1, dsp_qsub16(a, b));
+    }
+    phase_ = pb;
+    return;
+#endif
 #endif
     apply(samples, out, kFftSize);
     fft2048_step(out, 0);
     fft2048_step(out, 1);
 }
-#endif
 
 void extract_carriers(const Iq16* bins, Iq16* out) {
     if (bins == nullptr || out == nullptr)

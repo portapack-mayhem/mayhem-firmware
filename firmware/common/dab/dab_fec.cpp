@@ -78,8 +78,10 @@ void TimeDeinterleaver::reset() {
 
 bool TimeDeinterleaver::end_cif() {
     for (uint8_t j = 0; j < kInterleaverBranches; ++j) {
-        if (depth_[j] != 0)
-            head_[j] = static_cast<uint8_t>((head_[j] + 1) % depth_[j]);
+        if (depth_[j] != 0) {
+            const uint8_t next = static_cast<uint8_t>(head_[j] + 1);
+            head_[j] = next >= depth_[j] ? 0 : next;
+        }
     }
 
     ++pushed_;

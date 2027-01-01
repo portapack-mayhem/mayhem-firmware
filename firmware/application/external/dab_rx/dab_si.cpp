@@ -390,8 +390,6 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSinkTarget& s
                     protection.kind = ProtectionKind::Uep;
                     protection.level = static_cast<uint8_t>(p[offset + 2] & 0x3F);
                     protection.option_b = false;
-                    size_cu = 0;
-                    sink.on_subchannel(subch_id, start_cu, size_cu, protection);
                     offset += 3;
                 } else {
                     if (offset + 4 > remaining_total) {
@@ -413,9 +411,9 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSinkTarget& s
                     protection.option_b = (option == 1);
                     protection.level = static_cast<uint8_t>(((p[offset + 2] >> 2) & 0x03) + 1);
                     size_cu = static_cast<uint16_t>(((p[offset + 2] & 0x03) << 8) | p[offset + 3]);
-                    sink.on_subchannel(subch_id, start_cu, size_cu, protection);
                     offset += 4;
                 }
+                sink.on_subchannel(subch_id, start_cu, size_cu, protection);
             }
             break;
         }
@@ -442,16 +440,21 @@ void FigParser::parse_type0(const uint8_t* body, size_t length, FigSinkTarget& s
                     const uint8_t tmid = static_cast<uint8_t>((p[offset] >> 6) & 0x03);
                     const bool primary = ((p[offset + 1] >> 1) & 1) != 0;
 
+#ifdef PRALINE
                     if (tmid == 0 || tmid == 1) {
                         const uint8_t ascty = static_cast<uint8_t>(p[offset] & 0x3F);
                         const uint8_t subch_id = static_cast<uint8_t>((p[offset + 1] >> 2) & 0x3F);
                         const ComponentKind kind = (tmid == 0) ? ComponentKind::MscStreamAudio : ComponentKind::MscStreamData;
                         sink.on_service_component(sid, subch_id, kind, ascty, primary);
-                    }
-#ifdef PRALINE
-                    else if (tmid == 3) {
+                    } else if (tmid == 3) {
                         const uint16_t scid = static_cast<uint16_t>(((p[offset] & 0x3F) << 6) | ((p[offset + 1] >> 2) & 0x3F));
                         sink.on_packet_component(sid, scid);
+                    }
+#else
+                    if (tmid == 0) {
+                        const uint8_t ascty = static_cast<uint8_t>(p[offset] & 0x3F);
+                        const uint8_t subch_id = static_cast<uint8_t>((p[offset + 1] >> 2) & 0x3F);
+                        sink.on_service_component(sid, subch_id, ComponentKind::MscStreamAudio, ascty, primary);
                     }
 #endif
 
@@ -642,13 +645,8 @@ void FigParser::parse_type1(const uint8_t* body, size_t length, FigSinkTarget& s
 /* ---- Ensemble database ---- */
 
 void EnsembleDatabase::clear() {
-    for (size_t i = 0; i < kMaxServices; ++i)
-        services_[i] = DabService{};
     service_count_ = 0;
-
-    for (size_t i = 0; i < kMaxSubchannels; ++i)
-        subchannels_[i] = Subchannel{};
-
+    std::memset(subchannels_, 0, sizeof(subchannels_));
     ensemble_label_[0] = '\0';
     ensemble_id_ = 0;
     has_ensemble_id_ = false;
@@ -787,18 +785,15 @@ void EnsembleDatabase::on_label(uint32_t id, LabelKind kind, const char* text) {
     if (text == nullptr)
         return;
 
-    if (kind == LabelKind::Ensemble) {
-        std::strncpy(ensemble_label_, text, kLabelBytes);
-        ensemble_label_[kLabelBytes] = '\0';
-        return;
+    char* dst = ensemble_label_;
+    if (kind != LabelKind::Ensemble) {
+        DabService* s = find_or_add(id);
+        if (s == nullptr)
+            return;
+        dst = s->label;
     }
-
-    DabService* s = find_or_add(id);
-    if (s == nullptr)
-        return;
-
-    std::strncpy(s->label, text, kLabelBytes);
-    s->label[kLabelBytes] = '\0';
+    std::strncpy(dst, text, kLabelBytes);
+    dst[kLabelBytes] = '\0';
 }
 
 #ifdef PRALINE

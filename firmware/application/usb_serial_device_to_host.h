@@ -22,6 +22,7 @@
 #ifndef __USB_SERIAL_DEVICE_TO_HOST_H
 #define __USB_SERIAL_DEVICE_TO_HOST_H
 
+#include <stdbool.h>
 #include "ch.h"
 #include "hal.h"
 
@@ -57,6 +58,8 @@ size_t fillOBuffer(OutputQueue* oqp, const uint8_t* bp, size_t n);
 /* Gives up once the host has taken nothing for that time. Returns the number of bytes queued. */
 size_t fillOBufferTimeout(OutputQueue* oqp, const uint8_t* bp, size_t n, systime_t time);
 void usb_serial_tx_reset(void);
+bool usb_serial_tx_wait(void);
+bool usb_serial_tx_direct_start(const uint8_t* data, size_t n);
 #ifdef __cplusplus
 }
 #endif

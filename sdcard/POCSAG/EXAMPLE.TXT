@@ -1,0 +1,6 @@
+address=1234567
+bitrate=1200 bps
+type=Alphanumeric
+function=A
+polarity=Standard
+message=PORTAPACK

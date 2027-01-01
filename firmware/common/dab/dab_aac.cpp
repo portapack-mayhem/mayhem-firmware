@@ -96,34 +96,63 @@ constexpr uint8_t kNumSwbLong16 = 42;
 constexpr uint8_t kSwbShort16[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 18, 22, 27, 30};
 constexpr uint8_t kNumSwbShort16 = 15;
 
+/* 960-sample frames at 48 kHz (and 32 kHz, whose 1024 table matches up to 960):
+ * 49 bands, the last ending at 960. */
+constexpr uint8_t kSwbLong48[] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20,
+    22, 24, 27, 30, 33, 36, 40, 44, 49, 54, 60, 66, 73, 80, 88, 96,
+    104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224,
+    232, 240};
+constexpr uint8_t kNumSwbLong48 = 49;
+
+/* The 128-sample table for 48/32 kHz with its last band clipped to 120. */
+constexpr uint8_t kSwbShort48[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 14, 17, 20, 24, 28, 30};
+constexpr uint8_t kNumSwbShort48 = 14;
+
 static_assert(sizeof(kSwbLong16) / sizeof(kSwbLong16[0]) == kNumSwbLong16 + 1 &&
                   sizeof(kSwbShort16) / sizeof(kSwbShort16[0]) == kNumSwbShort16 + 1 &&
                   sizeof(kSwbLong24) / sizeof(kSwbLong24[0]) == kNumSwbLong24 + 1 &&
-                  sizeof(kSwbShort24) / sizeof(kSwbShort24[0]) == kNumSwbShort24 + 1,
+                  sizeof(kSwbShort24) / sizeof(kSwbShort24[0]) == kNumSwbShort24 + 1 &&
+                  sizeof(kSwbLong48) / sizeof(kSwbLong48[0]) == kNumSwbLong48 + 1 &&
+                  sizeof(kSwbShort48) / sizeof(kSwbShort48[0]) == kNumSwbShort48 + 1,
               "band tables must end at the frame length");
 
-/* TNS bands, long and short: 46/14 at 24 kHz, 42/14 at 16 kHz. */
+/* TNS max bands (AAC-LC): indexed by rate_idx_ (24, 16, 48, 32 kHz). */
 #ifdef PRALINE
-constexpr uint8_t kTnsMaxBandsLong24 = 46;
-constexpr uint8_t kTnsMaxBandsLong16 = 42;
-constexpr uint8_t kTnsMaxBandsShort = 14;
+constexpr uint8_t kTnsMaxBandsLong[4] = {46, 42, 40, 49};
 #endif
+constexpr uint8_t kTnsMaxBandsShort = 14;
 constexpr uint8_t kTnsMaxOrderLong = 12;
 constexpr uint8_t kTnsMaxOrderShort = 7;
 
-#ifdef PRALINE
-/* TNS reflection coefficients in Q15 (halves table size vs float). */
-constexpr int16_t kTnsCoefQ15[4][16] = {
-    {0, 14217, 25619, 31946, -32270, -28378, -21063, -11207,
-     -14217, -25619, -31946, -31946, -32270, -28378, -21063, -11207},
-    {0, 6813, 13328, 19261, 24351, 28378, 31164, 32588,
-     -32628, -31517, -29333, -26149, -22076, -17250, -11837, -6021},
-    {0, 14217, -21063, -11207, 31946, 25619, -21063, -11207,
-     -14217, -25619, -21063, -11207, -25619, -14217, -21063, -11207},
-    {0, 6813, 13328, 19261, -22076, -17250, -11837, -6021,
-     32588, 31164, 28378, 24351, -22076, -17250, -11837, -6021},
+/* TNS reflection coefficients in Q15: 8 entries for 3-bit (res=0), 16 for
+ * 4-bit (res=1). Compressed mode (comp=1) indexes the outer halves of each. */
+constexpr int16_t kTnsCoefQ15[24] = {
+    0,
+    14217,
+    25619,
+    31946,
+    -32270,
+    -28378,
+    -21063,
+    -11207,
+    0,
+    6813,
+    13328,
+    19261,
+    24351,
+    28378,
+    31164,
+    32588,
+    -32628,
+    -31517,
+    -29333,
+    -26149,
+    -22076,
+    -17250,
+    -11837,
+    -6021,
 };
-#endif
 
 struct BookInfo {
     uint8_t values; /* 4 = quad, 2 = pair */
@@ -185,24 +214,15 @@ inline float fast_cbrt(float x) {
     return y;
 }
 
-/* |q|^(4/3) via fast_cbrt: avoids a 1 KB lookup table at ~0.1% CPU cost. */
+/* |q|^(4/3): |q| <= 15 covers ~99% of non-zero coefficients; avoids
+ * fast_cbrt's two float divides per coefficient. */
 inline float pow43(int32_t q) {
-#ifdef PRALINE
-    /* |q| <= 15 for 99% of the non-zero coefficients (6.137): a table, not
-     * a cube root with two divides each. */
     static constexpr float kSmall[16] = {0.0f, 1.0f, 2.51984215f, 4.32674885f,
                                          6.34960413f, 8.54988003f, 10.9027233f, 13.3905182f,
                                          16.0f, 18.7207546f, 21.5443478f, 24.4637814f,
                                          27.4731426f, 30.5673504f, 33.741993f, 36.9931793f};
     const uint32_t a = q < 0 ? uint32_t(0u - uint32_t(q)) : uint32_t(q);
     const float r = a < 16 ? kSmall[a] : float(a) * fast_cbrt(float(a));
-#else
-    if (q == 0) return 0.0f;
-    /* Rather than -q: well defined for INT32_MIN. */
-    const uint32_t a = q < 0 ? uint32_t(0u - uint32_t(q)) : uint32_t(q);
-    const float af = float(a);
-    const float r = af * fast_cbrt(af);
-#endif
     return q < 0 ? -r : r;
 }
 
@@ -251,13 +271,11 @@ uint32_t AacLcDecoder::BitReader::read(uint8_t n) {
 
 namespace {
 
-#ifdef PRALINE
 /* br.read(1) without the call: a sign bit per non-zero coefficient. */
 DAB_AAC_INLINE uint32_t read_bit(AacLcDecoder::BitReader& br) {
     const size_t b = br.bit++;
     return b < br.bytes * 8 ? (br.data[b >> 3] >> (7 - (b & 7))) & 1u : 0u;
 }
-#endif
 
 /* Canonical Huffman: walk lengths with a running codeword and the first symbol
  * index of the current length. The bit fetch is inlined: -Os will not inline
@@ -296,15 +314,23 @@ void AacLcDecoder::reset() {
     overlap_scale_ = 0.0f;
     primed_ = false;
     prev_window_shape_ = 0;
-    error_ = kErrNone;
+    DAB_AAC_SET_ERR(kErrNone);
 }
 
 bool AacLcDecoder::configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats) {
-    if ((sample_rate != 24000 && sample_rate != 16000) || channels < 1 || channels > 2)
+    static constexpr uint16_t kRates[4] = {24000, 16000, 48000, 32000};
+    uint8_t rate_idx = 4;
+    for (uint8_t i = 0; i < 4; i++) {
+        if (sample_rate == kRates[i])
+            rate_idx = i;
+    }
+    if (rate_idx == 4)
         return false;
-    rate16_ = sample_rate == 16000;
+    if (channels < 1 || channels > 2)
+        return false;
     if (scratch == nullptr || scratch_floats < kScratchFloats)
         return false;
+    rate_idx_ = rate_idx;
     scratch_ = scratch;
     configured_ = true;
     reset();
@@ -331,8 +357,13 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
                 ics.num_window_groups++;
             }
         }
-        ics.num_swb = rate16_ ? kNumSwbShort16 : kNumSwbShort24;
-        ics.swb_offset = rate16_ ? kSwbShort16 : kSwbShort24;
+        if (rate_idx_ >= 2) {
+            ics.num_swb = kNumSwbShort48;
+            ics.swb_offset = kSwbShort48;
+        } else {
+            ics.num_swb = rate_idx_ ? kNumSwbShort16 : kNumSwbShort24;
+            ics.swb_offset = rate_idx_ ? kSwbShort16 : kSwbShort24;
+        }
     } else {
         ics.max_sfb = uint8_t(br.read(6));
         if (br.read(1) != 0) {  // predictor_data_present: main profile only
@@ -342,13 +373,20 @@ bool AacLcDecoder::decode_ics_info(BitReader& br, Ics& ics) {
         ics.num_windows = 1;
         ics.num_window_groups = 1;
         ics.window_group_length[0] = 1;
-        ics.num_swb = rate16_ ? kNumSwbLong16 : kNumSwbLong24;
-        ics.swb_offset = rate16_ ? kSwbLong16 : kSwbLong24;
+        if (rate_idx_ >= 2) {
+            ics.num_swb = kNumSwbLong48;
+            ics.swb_offset = kSwbLong48;
+        } else {
+            ics.num_swb = rate_idx_ ? kNumSwbLong16 : kNumSwbLong24;
+            ics.swb_offset = rate_idx_ ? kSwbLong16 : kSwbLong24;
+        }
     }
 
     static_assert(kAacMaxWindowGroups * kNumSwbShort24 <= kAacMaxSfbFlat &&
-                      kNumSwbLong24 <= kAacMaxSfbFlat,
-                  "flat sfb table too small for 24 kHz frames");
+                      kAacMaxWindowGroups * kNumSwbShort48 <= kAacMaxSfbFlat &&
+                      kNumSwbLong48 <= kAacMaxSfb &&
+                      kNumSwbLong48 <= kAacMaxSfbFlat,
+                  "flat sfb table too small");
 
     if (ics.max_sfb > ics.num_swb) {
         DAB_AAC_SET_ERR(kErrMaxSfb);
@@ -399,9 +437,9 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
                 continue;
             }
             /* Perceptual noise substitution: the first band carries a 9-bit
-             * absolute level, later ones a Huffman-coded delta. */
+             * offset-256 delta, later ones a Huffman-coded delta. */
             if (cb == kNoiseHcb && !noise_started) {
-                noise += int32_t(br.read(9));
+                noise += int32_t(br.read(9)) - 256;
                 noise_started = true;
                 ics.scale_factor[bi] = int16_t(noise);
                 continue;
@@ -428,6 +466,7 @@ bool AacLcDecoder::decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_
     return true;
 }
 
+#ifdef PRALINE
 bool AacLcDecoder::decode_pulse_data(BitReader& br, const Ics& ics) {
     const uint8_t count = uint8_t(br.read(2) + 1);
     const uint8_t start_sfb = uint8_t(br.read(6));
@@ -435,20 +474,16 @@ bool AacLcDecoder::decode_pulse_data(BitReader& br, const Ics& ics) {
         DAB_AAC_SET_ERR(kErrSection);
         return false;
     }
-#ifdef PRALINE
     pulse_count_ = count;
     pulse_start_sfb_ = start_sfb;
     for (uint8_t i = 0; i < count; i++) {
         pulse_offset_[i] = uint16_t(br.read(5));
         pulse_amp_[i] = uint8_t(br.read(4));
     }
-#else
-    br.bit += size_t(count) * 9;
-#endif
     return true;
 }
+#endif
 
-#ifdef PRALINE
 bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     const bool is_short = ics.window_sequence == kEightShort;
     const uint8_t n_filt_bits = is_short ? 1 : 2;
@@ -472,7 +507,7 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
             tf.length = length;
             tf.order = order;
             if (order > max_order) {
-                error_ = kErrSection;
+                DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             if (order == 0)
@@ -487,31 +522,6 @@ bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
     }
     return true;
 }
-#else
-bool AacLcDecoder::decode_tns_data(BitReader& br, Ics& ics) {
-    const bool is_short = ics.window_sequence == kEightShort;
-    for (uint8_t w = 0; w < ics.num_windows; w++) {
-        const uint8_t n_filt = uint8_t(br.read(is_short ? 1 : 2));
-        if (n_filt == 0)
-            continue;
-        const uint8_t coef_res = uint8_t(br.read(1));
-        const uint8_t max_f = is_short ? 1 : 3;
-        for (uint8_t f = 0; f < n_filt && f < max_f; f++) {
-            br.skip(is_short ? 4 : 6);
-            const uint8_t order = uint8_t(br.read(is_short ? 3 : 5));
-            if (order > (is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong)) {
-                DAB_AAC_SET_ERR(kErrSection);
-                return false;
-            }
-            if (order != 0) {
-                br.skip(1);
-                br.bit += size_t(order) * (coef_res + 3u - br.read(1));
-            }
-        }
-    }
-    return true;
-}
-#endif
 
 bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* spec) {
     std::memset(spec, 0, kAacFrameLength * sizeof(float));
@@ -525,18 +535,41 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
         for (uint8_t sfb = 0; sfb < ics.max_sfb; sfb++) {
             const size_t bi = ics.band_index(g, sfb);
             const uint8_t cb = ics.sfb_cb[bi];
-            if (cb == kZeroHcb || cb >= kNoiseHcb)
+            if (cb == kZeroHcb || cb > kNoiseHcb)
                 continue;
+            if (cb == kNoiseHcb) {
+                /* Perceptual noise substitution (ISO/IEC 14496-3 4.6.13):
+                 * unit-energy random vector scaled to 2^(0.25 * noise_nrg). */
+                const uint16_t lo = ics.swb(sfb);
+                const uint16_t hi = ics.swb(sfb + 1);
+                const float target = exp2_quarter(int32_t(ics.scale_factor[bi]));
+                uint32_t rng = pns_rng_ ? pns_rng_ : 0x12345678u;
+                for (uint8_t w = 0; w < group_windows; w++) {
+                    float* out = &spec[size_t(window_base + w) * window_len];
+                    float energy = 0.0f;
+                    for (uint16_t k = lo; k < hi; k++) {
+                        rng = rng * 1664525u + 1013904223u;
+                        const float r = float(int16_t(rng >> 16));
+                        out[k] = r;
+                        energy += r * r;
+                    }
+                    if (energy > 0.0f) {
+                        const float scale = target / std::sqrt(energy);
+                        for (uint16_t k = lo; k < hi; k++)
+                            out[k] *= scale;
+                    }
+                }
+                pns_rng_ = rng;
+                continue;
+            }
             if (cb > 11) {
                 DAB_AAC_SET_ERR(kErrSection);
                 return false;
             }
             const BookInfo& info = kBooks[cb - 1];
             const Codebook& book = kCodebooks[cb - 1];
-#ifdef PRALINE
             /* x / radix as (x * recip) >> 16: exact for every symbol (<= 288). */
             const uint32_t recip = (65536u + info.radix - 1) / info.radix;
-#endif
             const uint16_t lo = ics.swb(sfb);
             const uint16_t hi = ics.swb(sfb + 1);
             /* Dequantise here: keeping quantised values would cost 1.9 KB RAM. */
@@ -547,36 +580,24 @@ bool AacLcDecoder::decode_spectral_data(BitReader& br, const Ics& ics, float* sp
                 for (uint16_t k = lo; k < hi; k += info.values) {
                     const int32_t sym = decode_symbol(br, book);
                     if (sym < 0 || br.overrun()) {
-                        error_ = kErrHuffman;
+                        DAB_AAC_SET_ERR(kErrHuffman);
                         return false;
                     }
                     /* The symbol is the tuple in the book's radix, most
                      * significant value first. */
                     int32_t v[4];
-#ifdef PRALINE
                     uint32_t rest = uint32_t(sym);
                     for (int i = info.values - 1; i >= 0; i--) {
                         const uint32_t q = (rest * recip) >> 16;
                         v[i] = int32_t(rest - q * info.radix);
                         rest = q;
                     }
-#else
-                    int32_t rest = sym;
-                    for (int i = info.values - 1; i >= 0; i--) {
-                        v[i] = rest % info.radix;
-                        rest /= info.radix;
-                    }
-#endif
                     /* An unsigned book sends every non-zero value's sign bit
                      * first, then codebook 11's escapes; per value loses sync. */
                     if (info.unsigned_cb) {
                         uint8_t neg = 0;
                         for (uint8_t i = 0; i < info.values; i++)
-#ifdef PRALINE
                             if (v[i] != 0 && read_bit(br))
-#else
-                            if (v[i] != 0 && br.read(1))
-#endif
                                 neg |= uint8_t(1u << i);
                         if (cb == 11) {
                             for (uint8_t i = 0; i < info.values; i++) {
@@ -636,11 +657,22 @@ void AacLcDecoder::apply_pulses(const Ics& ics, float* spec) {
         spec[k] = pow43(q) * gain;
     }
 }
+#endif
 
 void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
+#ifndef PRALINE
+    /* HE-AAC on HackRF One skips TNS (matching upstream CPU budget); keep TNS
+     * for 48/32 kHz AAC-LC where HF transients need it. */
+    if (rate_idx_ < 2)
+        return;
+#endif
     const bool is_short = ics.window_sequence == kEightShort;
     const uint16_t window_len = is_short ? uint16_t(kAacShortLength) : uint16_t(kAacFrameLength);
-    const uint8_t max_band = is_short ? kTnsMaxBandsShort : (rate16_ ? kTnsMaxBandsLong16 : kTnsMaxBandsLong24);
+#ifdef PRALINE
+    const uint8_t max_band = is_short ? kTnsMaxBandsShort : kTnsMaxBandsLong[rate_idx_];
+#else
+    const uint8_t max_band = is_short ? kTnsMaxBandsShort : uint8_t(rate_idx_ == 2 ? 40 : 49);
+#endif
     const uint8_t max_order = is_short ? kTnsMaxOrderShort : kTnsMaxOrderLong;
     const uint8_t max_f = is_short ? 1 : 3;
 
@@ -658,11 +690,17 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
 
             /* Reflection coefficients to LPC, by the usual step-up. */
             float lpc[kTnsMaxOrderLong + 1];
-            const int16_t* tbl = kTnsCoefQ15[2 * ((tf.flags >> 1) & 1u) + ((tf.flags >> 2) & 1u)];
+            const uint8_t comp = (tf.flags >> 1) & 1u;
+            const uint8_t res = (tf.flags >> 2) & 1u;
+            const int16_t* tbl = &kTnsCoefQ15[res ? 8 : 0];
+            const uint8_t mask = uint8_t((8u << res) - 1u);
             lpc[0] = 1.0f;
             for (uint8_t m = 1; m <= order; m++) {
                 float b[kTnsMaxOrderLong + 1];
-                lpc[m] = float(tbl[uint8_t(tf.coef[m - 1]) & 0x0F]) * (1.0f / 32768.0f);
+                uint8_t idx = uint8_t(tf.coef[m - 1]) & mask;
+                if (comp && idx >= (2u << res))
+                    idx = uint8_t(idx + (4u << res));
+                lpc[m] = float(tbl[idx]) * (1.0f / 32768.0f);
                 for (uint8_t i = 1; i < m; i++)
                     b[i] = lpc[i] + lpc[m] * lpc[m - i];
                 for (uint8_t i = 1; i < m; i++)
@@ -686,15 +724,16 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
                 at = uint16_t(end - 1);
             }
 
-            /* All-pole synthesis over the band. */
-            float state[kTnsMaxOrderLong] = {0.0f};
+            /* All-pole synthesis over the band (fused MAC + delay shift). */
+            float state[kTnsMaxOrderLong + 1] = {0.0f};
             float* s = &spec[size_t(w) * window_len];
             for (uint16_t i = 0; i < size; i++) {
                 float y = s[at];
-                for (uint8_t j = 0; j < order; j++)
-                    y -= state[j] * lpc[j + 1];
-                for (uint8_t j = uint8_t(order - 1); j > 0; j--)
-                    state[j] = state[j - 1];
+                for (uint8_t j = order; j-- > 0;) {
+                    const float t = state[j];
+                    y -= t * lpc[j + 1];
+                    state[j + 1] = t;
+                }
                 state[0] = y;
                 s[at] = y;
                 at = uint16_t(int(at) + step);
@@ -702,7 +741,6 @@ void AacLcDecoder::apply_tns(const Ics& ics, float* spec) {
         }
     }
 }
-#endif
 
 /* `ls` (channel 0) and `rs` (channel 1) of a common-window pair to (L+R)/2,
  * in FAAD2's order: M/S (not where the right band is intensity or the left is
@@ -717,12 +755,15 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
             const size_t bi = r.band_index(uint8_t(g), uint8_t(sfb));
             const uint8_t cb = r.sfb_cb[bi];
             const bool intensity = cb >= kIntensityHcb2;
+            const bool pns_corr = !intensity && ms_bit && cb == kNoiseHcb && l.sfb_cb[bi] == kNoiseHcb;
+            const bool copy_scale = intensity || pns_corr;
             float scale = 0.0f;
-            if (intensity) {
-                scale = exp2_quarter(-int32_t(r.scale_factor[bi]));
-                if ((cb == kIntensityHcb2) != ms_bit)
+            if (copy_scale) {
+                scale = exp2_quarter(intensity ? -int32_t(r.scale_factor[bi])
+                                               : int32_t(r.scale_factor[bi]) - int32_t(l.scale_factor[bi]));
+                if (intensity && (cb == kIntensityHcb2) != ms_bit)
                     scale = -scale;
-            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[bi] == kNoiseHcb) {
+            } else if (!(ms_bit || ms_mask_present == 2) || l.sfb_cb[bi] == kNoiseHcb || cb == kNoiseHcb) {
                 continue;
             }
             for (unsigned w = window_base; w < window_base + l.window_group_length[g]; w++) {
@@ -730,7 +771,7 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
                 float* b = &rs[w * window_len];
                 for (unsigned k = l.swb(sfb); k < l.swb(sfb + 1); k++) {
                     const float m = a[k], s = b[k];
-                    if (intensity) {
+                    if (copy_scale) {
                         b[k] = m * scale;
                     } else {
                         a[k] = m + s;
@@ -741,11 +782,9 @@ void AacLcDecoder::mix_pair(const Ics& r, float* ls, float* rs, BitReader ms, ui
         }
         window_base += l.window_group_length[g];
     }
-#ifdef PRALINE
     /* With tns_present 0 every tns_n_filt is 0 and this is a no-op. */
     apply_tns(l, ls);
     apply_tns(r, rs);
-#endif
     for (size_t k = 0; k < kAacFrameLength; k++)
         ls[k] = 0.5f * (ls[k] + rs[k]);
 }
@@ -778,9 +817,7 @@ DAB_AAC_INLINE constexpr float cos_quadrant(size_t m) {
 #endif
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 constexpr Cplx twiddle_quadrant(size_t m) {
     return {cos_quadrant(m), cos_quadrant(kQuadrant - m)};
 }
@@ -802,7 +839,7 @@ DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     return {q.re, -q.im};
 }
 #else
-constexpr Cplx w480(size_t m) {
+DAB_AAC_INLINE constexpr Cplx w480(size_t m) {
     const bool flip_re = m > kQuadrant && m <= 3 * kQuadrant;
     const bool flip_im = m > 2 * kQuadrant;
     const size_t qm = (m <= kQuadrant)       ? m
@@ -818,17 +855,35 @@ constexpr Cplx w15(size_t m) {
     return w480((m % kRadix1) * (kFftMax / kRadix1));
 }
 
-#ifdef PRALINE
+struct CplxQ15 {
+    int16_t re, im;
+};
+constexpr int16_t to_q15(float v) {
+    const int32_t q = int32_t(v >= 0.0f ? (v * 32768.0f + 0.5f) : (v * 32768.0f - 0.5f));
+    return int16_t(q > 32767 ? 32767 : (q < -32768 ? -32768 : q));
+}
+constexpr CplxQ15 w480_q15(size_t m) {
+    const Cplx c = w480(m);
+    return {to_q15(c.re), to_q15(c.im)};
+}
+constexpr CplxQ15 w15_q15(size_t m) {
+    const Cplx c = w15(m);
+    return {to_q15(c.re), to_q15(c.im)};
+}
+DAB_AAC_INLINE Cplx from_q15(CplxQ15 q) {
+    return {float(q.re) * kQ15, float(q.im) * kQ15};
+}
+
 /* The radix-3 outputs' twiddles W15^b and W15^2b, and the power-of-two rows'
- * W32^k: w480()'s own values, loaded instead of rebuilt from the quadrant on
- * every butterfly. */
-constexpr Cplx kW15[9] = {w15(0), w15(1), w15(2), w15(3), w15(4), w15(5), w15(6), w15(7), w15(8)};
-constexpr Cplx kW32[16] = {w480(0), w480(15), w480(30), w480(45), w480(60), w480(75),
-                           w480(90), w480(105), w480(120), w480(135), w480(150), w480(165),
-                           w480(180), w480(195), w480(210), w480(225)};
+ * W32^k in Q15 (halves rodata vs float). */
+constexpr CplxQ15 kW15[9] = {w15_q15(0), w15_q15(1), w15_q15(2), w15_q15(3), w15_q15(4),
+                             w15_q15(5), w15_q15(6), w15_q15(7), w15_q15(8)};
+constexpr CplxQ15 kW32[16] = {w480_q15(0), w480_q15(15), w480_q15(30), w480_q15(45),
+                              w480_q15(60), w480_q15(75), w480_q15(90), w480_q15(105),
+                              w480_q15(120), w480_q15(135), w480_q15(150), w480_q15(165),
+                              w480_q15(180), w480_q15(195), w480_q15(210), w480_q15(225)};
 static_assert(kAacFrameLength / 2 / kRadix1 <= 32, "the rows outgrew kW32");
 static_assert((kAacShortLength / 2 / kRadix1) % 4 == 0, "the fused first pass takes rows of four");
-#endif
 
 DAB_AAC_INLINE Cplx cmul(const Cplx& a, const Cplx& b) {
     return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
@@ -858,7 +913,6 @@ void fft_pow2(Cplx* x, size_t n) {
             x[j] = t;
         }
     }
-#ifdef PRALINE
     /* The first two stages in one pass: their twiddles are 1 and +i. */
     for (size_t a = 0; a < n; a += 4) {
         const Cplx x0 = x[a], x1 = x[a + 1], x2 = x[a + 2], x3 = x[a + 3];
@@ -873,7 +927,7 @@ void fft_pow2(Cplx* x, size_t n) {
     for (size_t len = 8; len <= n; len <<= 1) {
         const size_t half = len / 2;
         for (size_t k = 0; k < half; k++) {
-            const Cplx w = kW32[k * (32 / len)];
+            const Cplx w = from_q15(kW32[k * (32 / len)]);
             for (size_t i = k; i < n; i += len) {
                 const Cplx u = x[i];
                 const Cplx v = cmul(x[i + half], w);
@@ -882,25 +936,6 @@ void fft_pow2(Cplx* x, size_t n) {
             }
         }
     }
-#else
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const size_t half = len / 2;
-        /* twiddle(k*(n/len), n) is w480(k * kFftMax/len) whatever n is, and
-         * k < len/2 keeps the index below kFftMax: no modulo needed. */
-        const size_t wstep = kFftMax / len;
-        for (size_t i = 0; i < n; i += len) {
-            size_t wi = 0;
-            for (size_t k = 0; k < half; k++) {
-                const Cplx w = w480(wi);
-                wi += wstep;
-                const Cplx u = x[i + k];
-                const Cplx v = cmul(x[i + k + half], w);
-                x[i + k] = {u.re + v.re, u.im + v.im};
-                x[i + k + half] = {u.re - v.re, u.im - v.im};
-            }
-        }
-    }
-#endif
 }
 
 /* The IMDCT's fifteen-point DFT as 3 x 5 Cooley-Tukey, j = 5*a + b,
@@ -908,7 +943,6 @@ void fft_pow2(Cplx* x, size_t n) {
  * W3 = kW15[5], W5 = kW15[3], W5^2 = kW15[6]. Not bit-identical to the direct
  * sum (summation order) but no less accurate: worst error 6.9e-7 of the
  * vector's rms. */
-#ifdef PRALINE
 void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
     constexpr float c3 = w15(5).re, s3 = w15(5).im; /* exp(2*pi*i/3) */
     constexpr float c1 = w15(3).re, s1 = w15(3).im; /* exp(2*pi*i/5) */
@@ -927,8 +961,8 @@ void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
         a[b][1] = {br - s3 * di, bi + s3 * dr};
         a[b][2] = {br + s3 * di, bi - s3 * dr};
         if (b != 0) {
-            a[b][1] = cmul(a[b][1], kW15[b]);
-            a[b][2] = cmul(a[b][2], kW15[2 * b]);
+            a[b][1] = cmul(a[b][1], from_q15(kW15[b]));
+            a[b][2] = cmul(a[b][2], from_q15(kW15[2 * b]));
         }
     }
 
@@ -953,44 +987,6 @@ void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
         out[k1 + 9] = {p2r + q2i, p2i - q2r};
     }
 }
-#else
-/* 3 x 5 Cooley-Tukey with a compact radix-5 loop: 56 twiddled multiplies per
- * column vs 210 for direct 15-pt (~3.8x faster) and ~300 B smaller than full
- * unrolled radix-5. */
-__attribute__((noinline)) void dft15_ct(const Cplx* in, size_t in_stride, Cplx* out) {
-    constexpr float c3 = w15(5).re, s3 = w15(5).im;
-
-    Cplx a[5][3];
-    for (size_t b = 0; b < 5; b++) {
-        const Cplx t0 = in[in_stride * b];
-        const Cplx t1 = in[in_stride * (b + 5)];
-        const Cplx t2 = in[in_stride * (b + 10)];
-        const float sr = t1.re + t2.re, si = t1.im + t2.im;
-        const float dr = t1.re - t2.re, di = t1.im - t2.im;
-        const float br = t0.re + c3 * sr, bi = t0.im + c3 * si;
-        a[b][0] = {t0.re + sr, t0.im + si};
-        a[b][1] = cmul({br - s3 * di, bi + s3 * dr}, w480(b * 32));
-        a[b][2] = cmul({br + s3 * di, bi - s3 * dr}, w480(2 * b * 32));
-    }
-
-    for (size_t k1 = 0; k1 < 3; k1++) {
-        for (size_t k2 = 0; k2 < 5; k2++) {
-            Cplx sum = a[0][k1];
-            const size_t step = k2 * (kFftMax / 5);
-            size_t idx = step;
-            for (size_t b = 1; b < 5; b++) {
-                const Cplx p = cmul(a[b][k1], w480(idx));
-                sum.re += p.re;
-                sum.im += p.im;
-                idx += step;
-                if (idx >= kFftMax)
-                    idx -= kFftMax;
-            }
-            out[k1 + 3 * k2] = sum;
-        }
-    }
-}
-#endif
 
 void fft15x2(Cplx* x, size_t n, Cplx* scratch) {
     const size_t n2 = n / kRadix1;
@@ -1063,9 +1059,7 @@ void imdct_core(Cplx* z, size_t half, Cplx* scratch, bool is_short) {
     }
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1078,9 +1072,7 @@ float imdct_first_half(const Cplx* z, size_t half, size_t i) {
     return (j & 1u) ? -z[n4 - 1 - m].im : z[m].re;
 }
 
-#ifdef PRALINE
 DAB_AAC_INLINE
-#endif
 float imdct_second_half(const Cplx* z, size_t half, size_t i) {
     const size_t n4 = half >> 1;
     const size_t n8 = half >> 2;
@@ -1095,13 +1087,8 @@ float imdct_second_half(const Cplx* z, size_t half, size_t i) {
 
 #if defined(__arm__) && defined(__ARM_FP)
 /* VCVT truncates, saturates to int32 and turns NaN (a CRC-valid but hostile
- * unit can drive TNS past float range) into 0; SSAT finishes the clamp. The
- * One calls it: its code bank has no room for five inline copies. */
-#ifdef PRALINE
+ * unit can drive TNS past float range) into 0; SSAT finishes the clamp. */
 DAB_AAC_INLINE
-#else
-__attribute__((noinline))
-#endif
 int16_t float_to_pcm16(float v) {
     float t;
     __asm("vcvt.s32.f32 %0, %1" : "=t"(t) : "t"(v));
@@ -1122,23 +1109,41 @@ inline int16_t float_to_pcm16(float v) {
 }
 #endif
 
-#ifdef PRALINE
 /* A rising window half in Q15 units, one sample a step. Sine interpolates
- * kCosQuadrantQ15 (-88 dB, <1.4 LSB), KBD stride-16 (long, -70 dB) and stride-2
- * (short, -67 dB) knots, all linearly: a step adds the slope, a knot reloads
- * it. With `flats` (the long side of a start/stop frame): 420 zeros, the short
- * window, then ones. */
+ * kCosQuadrantQ15, KBD the knot tables linearly: a step adds the slope, a knot
+ * reloads it. With `flats` (the long side of a start/stop frame): 420 zeros,
+ * the short window, then ones. */
 class Rise {
    public:
+#ifdef PRALINE
+    static constexpr size_t kCosTop = kQuadrant;
+    static constexpr uint8_t kSpanShift = 0;
+#else
+    static constexpr size_t kCosTop = kQuadrant / 2;
+    static constexpr uint8_t kSpanShift = 1;
+#endif
     Rise(uint8_t shape, bool is_short, bool flats)
-        : p_(shape ? (is_short ? aac::kKbdShortKnots : aac::kKbdLongKnots) : &aac::kCosQuadrantQ15[kQuadrant]),
+        : p_(shape ? (is_short ? aac::kKbdShortKnots : aac::kKbdLongKnots) : &aac::kCosQuadrantQ15[kCosTop]),
           step_(shape ? 1 : -1),
-          span_(uint8_t(shape ? (is_short ? 2 : 16) : (is_short ? 1 : 8))),
+          span_(uint8_t(1u << span_shift(shape, is_short))),
           off_(shape ? 0.0f : 0.5f),
-          inv_(1.0f / float(span_)),
-          knots_(uint16_t((is_short ? kAacShortLength : kAacFrameLength) / span_)),
+          inv_(pow2_neg(span_shift(shape, is_short))),
+          knots_(uint16_t((is_short ? kAacShortLength : kAacFrameLength) >> span_shift(shape, is_short))),
           zeros_(flats) {}
 
+   private:
+    static uint8_t span_shift(uint8_t shape, bool is_short) {
+        return uint8_t((shape ? (is_short ? 1 : 4) : (is_short ? 0 : 3)) + kSpanShift);
+    }
+    static float pow2_neg(uint8_t s) {
+        union {
+            uint32_t i;
+            float f;
+        } u{uint32_t(127u - s) << 23};
+        return u.f;
+    }
+
+   public:
     DAB_AAC_INLINE float next() {
         if (left_ == 0)
             reload();
@@ -1178,24 +1183,6 @@ class Rise {
     uint16_t left_{0};
     float v_{0.0f}, d_{0.0f};
 };
-#else
-/* Rising-half window in Q15 units (0..32768): Sine linearly interpolated from
- * kCosQuadrantQ15, KBD from stride-32 / stride-4 knots. */
-float window_val(uint8_t shape, bool is_short, size_t i) {
-    if (!shape) {
-        const size_t idx = is_short ? (i >> 1) : (i >> 4);
-        const int32_t a = aac::kCosQuadrantQ15[60 - idx];
-        const int32_t b = aac::kCosQuadrantQ15[59 - idx];
-        const float frac = is_short ? (float(i & 1u) + 0.5f) * 0.5f
-                                    : (float(i & 15u) + 0.5f) * 0.0625f;
-        return float(a) + float(b - a) * frac;
-    }
-    const size_t idx = is_short ? (i >> 2) : (i >> 5);
-    const int16_t* tbl = is_short ? aac::kKbdShortKnots : aac::kKbdLongKnots;
-    const float frac = is_short ? float(i & 3u) * 0.25f : float(i & 31u) * 0.03125f;
-    return float(tbl[idx]) + float(tbl[idx + 1] - tbl[idx]) * frac;
-}
-#endif
 
 }  // namespace
 
@@ -1242,7 +1229,6 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
         float* const next_ov = scratch_ + kAacFrameLength;
         imdct_core(z, half, reinterpret_cast<Cplx*>(next_ov), false);
 
-#ifdef PRALINE
         /* z into pcm, then into next_ov (which reuses scratch_+960); the
          * falling window is the rising one walked from the end. */
         const bool stop = ics.window_sequence == kLongStop, start = ics.window_sequence == kLongStart;
@@ -1252,37 +1238,6 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
         Rise w2(cur_shape, start, start);
         for (size_t i = half; i-- > 0;)
             next_ov[i] = imdct_second_half(z, half, i) * w2.next() * norm_long;
-#else
-        /* Stream directly from z into pcm and next_ov (which reuses scratch_+960). */
-        for (size_t i = 0; i < half; i++) {
-            float w1;
-            if (ics.window_sequence == kLongStop) {
-                if (i < flat)
-                    w1 = 0.0f;
-                else if (i < flat + kAacShortLength)
-                    w1 = window_val(prev_shape, true, i - flat);
-                else
-                    w1 = 32767.0f;
-            } else {
-                w1 = window_val(prev_shape, false, i);
-            }
-            const float t1 = imdct_first_half(z, half, i) * w1 * norm_long;
-            pcm[i] = float_to_pcm16(float(overlap_[i]) * ov_scale + t1);
-
-            float w2;
-            if (ics.window_sequence == kLongStart) {
-                if (i < flat)
-                    w2 = 32767.0f;
-                else if (i < flat + kAacShortLength)
-                    w2 = window_val(cur_shape, true, kAacShortLength - 1 - (i - flat));
-                else
-                    w2 = 0.0f;
-            } else {
-                w2 = window_val(cur_shape, false, half - 1 - i);
-            }
-            next_ov[i] = imdct_second_half(z, half, i) * w2 * norm_long;
-        }
-#endif
         store_overlap(next_ov, half);
     } else {
         /* Eight 120 -> 240 transforms land in time[420..1499] = 1,080 floats,
@@ -1305,20 +1260,12 @@ void AacLcDecoder::filterbank(const Ics& ics, int16_t* pcm) {
 
             const uint8_t r_shape = (w == 0) ? prev_shape : cur_shape;
             const size_t base = w * kAacShortLength;
-#ifdef PRALINE
             Rise r(r_shape, true, false);
             for (size_t i = 0; i < kAacShortLength; i++)
                 acc[base + i] += imdct_first_half(z, kAacShortLength, i) * r.next() * norm_short;
             Rise f(cur_shape, true, false);
             for (size_t i = kAacShortLength; i-- > 0;)
                 acc[base + kAacShortLength + i] += imdct_second_half(z, kAacShortLength, i) * f.next() * norm_short;
-#else
-            for (size_t i = 0; i < kAacShortLength; i++) {
-                acc[base + i] += imdct_first_half(z, kAacShortLength, i) * window_val(r_shape, true, i) * norm_short;
-                acc[base + kAacShortLength + i] +=
-                    imdct_second_half(z, kAacShortLength, i) * window_val(cur_shape, true, kAacShortLength - 1 - i) * norm_short;
-            }
-#endif
         }
 
         for (size_t i = 0; i < flat; i++)
@@ -1346,13 +1293,16 @@ bool AacLcDecoder::decode_channel_stream(BitReader& br, Ics& ics, bool read_info
     pulse_present_ = uint8_t(br.read(1));
     if (pulse_present_ && !decode_pulse_data(br, ics))
         return false;
+#else
+    if (br.read(1)) {
+        const uint8_t count = uint8_t(br.read(2) + 1);
+        if (br.read(6) > ics.num_swb)
+            return false;
+        br.bit += size_t(count) * 9;
+    }
+#endif
     ics.tns_present = uint8_t(br.read(1));
     std::memset(ics.tns_n_filt, 0, sizeof(ics.tns_n_filt));
-#else
-    if (br.read(1) && !decode_pulse_data(br, ics))
-        return false;
-    ics.tns_present = uint8_t(br.read(1));
-#endif
     if (ics.tns_present && !decode_tns_data(br, ics))
         return false;
     if (br.read(1) != 0) {  // gain_control_data_present
@@ -1383,8 +1333,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
     ics = Ics{};
     float* const spec = scratch_;
     bool got_channel = false;
-#ifdef PRALINE
     bool mixed = false;
+#ifdef PRALINE
     /* Past a channel pair only the fill element carrying SBR is read; anything
      * else ends the walk with the pair's audio kept, as before. */
     bool after_pair = false;
@@ -1456,8 +1406,8 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
                 Ics& r = *new (scratch_ + 2 * kAacFrameLength) Ics(ics);
                 if (decode_channel_stream(br, r, false, rs)) {
                     mix_pair(r, spec, rs, ms, ms_mask_present);
-#ifdef PRALINE
                     mixed = true;
+#ifdef PRALINE
                     after_pair = true;
                     continue;
 #endif
@@ -1512,7 +1462,7 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
 #endif
             br.bit += size_t(count) * 8;
             if (br.overrun()) {
-                error_ = kErrOverrun;
+                DAB_AAC_SET_ERR(kErrOverrun);
                 return 0;
             }
             continue;
@@ -1520,23 +1470,23 @@ size_t AacLcDecoder::decode(const uint8_t* au, size_t length, int16_t* pcm, bool
 
         /* CCE, LFE and PCE do not occur in DAB+; skipping one blind would
          * desynchronise the rest of the unit. */
-        error_ = kErrElement;
+        DAB_AAC_SET_ERR(kErrElement);
         return 0;
     }
 
     if (!got_channel) {
-        error_ = kErrElement;
+        DAB_AAC_SET_ERR(kErrElement);
         return 0;
     }
 
+#ifndef __arm__
     last_window_sequence_ = ics.window_sequence;
     last_window_shape_ = ics.window_shape;
     last_had_tns_ = ics.tns_present != 0;
+#endif
 
-#ifdef PRALINE
     if (!mixed)
         apply_tns(ics, spec);
-#endif
     filterbank(ics, pcm);
 
     if (ok != nullptr)

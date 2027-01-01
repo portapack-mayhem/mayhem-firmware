@@ -267,14 +267,10 @@ struct MscSchedule {
     bool valid;
 };
 
-/* CIF symbols a subchannel may span. Two in an 88 KB bank: three transform
- * slots, and the worker cannot carry a third symbol. Three on the Pro, with a
- * fourth slot: 60 CU over three plays, 72 CU loses about half its units. */
-#if defined(PORTAPACK_M4_RAM_SIZE) && PORTAPACK_M4_RAM_SIZE > 90112
+/* CIF symbols a subchannel may span. Three allows subchannels that straddle
+ * two 48-CU symbol boundaries (ref + 3 data symbols across four transform
+ * slots). */
 constexpr uint32_t kMaxSubchannelSymbols = 3;
-#else
-constexpr uint32_t kMaxSubchannelSymbols = 2;
-#endif
 
 constexpr bool subchannel_placement_ok(uint16_t start_cu, uint16_t size_cu) {
     if (size_cu == 0)

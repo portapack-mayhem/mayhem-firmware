@@ -53,7 +53,7 @@ void FSKProcessor::execute(const buffer_c8_t& buffer) {
                         progress_count++;
                     }
                 }
-                sample_count = 0;
+                sample_count = 1;  // This sample is the first one of the bit.
             } else {
                 sample_count++;
             }

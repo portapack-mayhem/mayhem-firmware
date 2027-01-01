@@ -405,6 +405,7 @@ class SplashScreenView : public View {
     Button button_done{
         {screen_width, 0, 1, 1},
         ""};
+    BMPViewer bmp_view{{0, 0, screen_width, screen_height - 16}};
     void get_random_splash_file(std::filesystem::path& path);
 };
 

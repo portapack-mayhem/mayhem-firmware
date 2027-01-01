@@ -22,8 +22,8 @@
 /* AAC-LC core decoder for DAB+ (ISO/IEC 14496-3), 960-sample frames, mono out.
  * Core only: FAAD2 is 97 KB against 25 KB free in the code bank, and SBR/PS
  * would add 51 KB, so HE-AAC plays as its 24 kHz core. SCE, or a CPE mixed to
- * (L+R)/2 (M/S, intensity); all codebooks, pulses, TNS, both window shapes.
- * Not: LTP, main prediction, PNS, SSR, error resilience. */
+ * (L+R)/2 (M/S, intensity); all codebooks, PNS, pulses, TNS, both window shapes.
+ * Not: LTP, main prediction, SSR, error resilience. */
 
 #ifndef __DAB_AAC_H__
 #define __DAB_AAC_H__
@@ -58,8 +58,8 @@ class AacLcDecoder {
      * 512 B), fitting exactly in the receiver's 8 KB FFT buffer. */
     static constexpr size_t kScratchFloats = 2048;
 
-    /* `sample_rate` is the *core* rate: 24000 for a 48 kHz service with SBR,
-     * 16000 for a 32 kHz one. */
+    /* `sample_rate` is the *core* rate: 24000/16000 for HE-AAC (with SBR) or
+     * 48000/32000 for AAC-LC (without SBR). */
     bool configure(uint32_t sample_rate, uint8_t channels, float* scratch, size_t scratch_floats);
 
     /* `pcm` holds kAacFrameLength. Returns samples written: zero for a rejected
@@ -69,10 +69,12 @@ class AacLcDecoder {
 
     uint8_t last_error() const { return error_; }
 
+#ifndef __arm__
     /* For the host harness. */
     uint8_t last_window_sequence() const { return last_window_sequence_; }
     uint8_t last_window_shape() const { return last_window_shape_; }
     bool last_had_tns() const { return last_had_tns_; }
+#endif
 
     /* Last unit's DSE payload: start in bits from the unit start, length in
      * bytes (0: none). In DAB+ it carries the PAD (X-PAD, then two F-PAD bytes)
@@ -116,6 +118,7 @@ class AacLcDecoder {
     size_t sbr_end_;
     bool sbr_crc_;
     bool sbr_cpe_;
+#endif
 
     /* One channel's individual_channel_stream, before dequantisation. Compacted
      * to <= 512 bytes so a CPE's second Ics fits in scratch_'s 128-float tail. */
@@ -125,7 +128,6 @@ class AacLcDecoder {
         uint8_t flags;  // bit 0: direction, bit 1: coef_compress, bit 2: coef_res
         int8_t coef[kAacMaxTnsOrder];
     };
-#endif
 
     struct Ics {
         const uint8_t* swb_offset; /* band edges / 4 */
@@ -137,14 +139,10 @@ class AacLcDecoder {
         uint8_t num_swb;
         uint8_t tns_present;
         uint8_t window_group_length[kAacMaxWindowGroups];
-#ifdef PRALINE
         uint8_t tns_n_filt[kAacMaxWindowGroups];
-#endif
         uint8_t sfb_cb[kAacMaxSfbFlat];
         int16_t scale_factor[kAacMaxSfbFlat];
-#ifdef PRALINE
         TnsFilter tns_filt[kAacMaxTnsFilters];
-#endif
 
         uint16_t swb(size_t i) const { return static_cast<uint16_t>(swb_offset[i] << 2); }
 
@@ -156,30 +154,35 @@ class AacLcDecoder {
     bool decode_ics_info(BitReader& br, Ics& ics);
     bool decode_section_data(BitReader& br, Ics& ics);
     bool decode_scale_factors(BitReader& br, Ics& ics, uint8_t global_gain);
+#ifdef PRALINE
     bool decode_pulse_data(BitReader& br, const Ics& ics);
+#endif
     bool decode_tns_data(BitReader& br, Ics& ics);
     bool decode_spectral_data(BitReader& br, const Ics& ics, float* spec);
     bool decode_channel_stream(BitReader& br, Ics& ics, bool read_info, float* spec);
 #ifdef PRALINE
     void apply_pulses(const Ics& ics, float* spec);
-    void apply_tns(const Ics& ics, float* spec);
 #endif
+    void apply_tns(const Ics& ics, float* spec);
     void mix_pair(const Ics& right, float* left_spec, float* right_spec, BitReader ms, uint8_t ms_mask_present);
     void store_overlap(const float* src, size_t count);
     void filterbank(const Ics& ics, int16_t* pcm);
 
     bool configured_;
-    bool rate16_;
+    uint8_t rate_idx_; /* 0: 24 kHz, 1: 16 kHz, 2: 48 kHz, 3: 32 kHz */
     bool primed_;
     uint8_t error_;
     uint8_t prev_window_shape_;
+#ifndef __arm__
     uint8_t last_window_sequence_;
     uint8_t last_window_shape_;
     bool last_had_tns_;
+#endif
 
     /* Block-floating-point overlap (int16 mantissas + per-frame scale: >90 dB
      * dynamic range at half the RAM). Spectrum lives in scratch_ during decode(). */
     float overlap_scale_;
+    uint32_t pns_rng_;
     int16_t overlap_[kAacFrameLength];
     float* scratch_;
 
