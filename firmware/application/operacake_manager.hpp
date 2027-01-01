@@ -89,8 +89,9 @@ struct FreqRange {
     uint8_t tx_port;
 };
 
-/* The event loop owns the settings. Other threads may retune, and so only call
- * on_frequency_changed(): the routing is behind a mutex. */
+/* The event loop owns the settings. Other threads may send, and so only call
+ * moves_antenna(), on_frequency_changed(), confirm_transmit() and
+ * transmission_ended(): the routing and the list of boards are behind a mutex. */
 class OperaCakeManager {
    public:
     static OperaCakeManager& instance();
@@ -108,9 +109,10 @@ class OperaCakeManager {
      * answering, but not while sending: one found then would switch its antenna. */
     void search_lost_boards();
 
-    const std::vector<uint8_t>& boards() const { return present_boards_; }
+    /* A copy: a transmission that starts in another thread reads the list again. */
+    std::vector<uint8_t> boards() const;
     bool board_present(uint8_t board) const;
-    bool any_board_present() const { return !present_boards_.empty(); }
+    bool any_board_present() const;
 
     /* Reads the switch lines back. False if the board does not answer, if OE
      * is not high, or if a line does not follow the expander's output. */
@@ -209,7 +211,7 @@ class OperaCakeManager {
         uint8_t routed = no_port;  // port A0 is on while B0 mirrors it, else no_port
     };
 
-    Mutex mutex_{};
+    mutable Mutex mutex_{};
     BoardState state_[max_boards]{};
     std::vector<uint8_t> present_boards_{};
     std::vector<FreqRange> ranges_{};

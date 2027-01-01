@@ -271,6 +271,16 @@ void OperaCakeManager::apply_ports(uint8_t board) {
     activate_ports(board, state_[board].PA, state_[board].PB);
 }
 
+std::vector<uint8_t> OperaCakeManager::boards() const {
+    const Lock lock{mutex_};
+    return present_boards_;
+}
+
+bool OperaCakeManager::any_board_present() const {
+    const Lock lock{mutex_};
+    return !present_boards_.empty();
+}
+
 bool OperaCakeManager::board_present(uint8_t board) const {
     return board < max_boards && state_[board].serial != 0;
 }

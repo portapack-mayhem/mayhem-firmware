@@ -201,13 +201,14 @@ void OperaCakeView::refresh_boards() {
 }
 
 void OperaCakeView::refresh_status() {
-    if (!manager_.any_board_present()) {
+    const size_t count = manager_.boards().size();
+    if (count == 0) {
         text_status.set("No Opera Cake found");
         return;
     }
 
-    std::string s = to_string_dec_uint(manager_.boards().size()) + " board";
-    if (manager_.boards().size() != 1)
+    std::string s = to_string_dec_uint(count) + " board";
+    if (count != 1)
         s += "s";
     s += " @ 0x" + to_string_hex(0x18 + selected_board(), 2);
     s += manager_.pins_ok(selected_board()) ? " pins OK" : " PIN FAULT";
