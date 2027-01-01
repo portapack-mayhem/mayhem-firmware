@@ -34,7 +34,6 @@
 #include "message.hpp"
 #include "receiver_model.hpp"
 #include "rf_path.hpp"
-#include "signal.hpp"
 
 class TransmitterModel {
    public:
@@ -86,6 +85,9 @@ class TransmitterModel {
     // Sends the message that closes the app, again each second until it has arrived.
     void report_antenna_fault();
 
+    // Called from the event loop.
+    void on_tick_second();
+
     void initialize();
 
     void configure_from_app_settings(const app_settings::AppSettings& settings);
@@ -98,7 +100,6 @@ class TransmitterModel {
     settings_t settings_{};
     bool enabled_ = false;
     std::atomic<bool> antenna_fault_{false};  // apps also send from their own threads
-    SignalToken signal_token_tick_second{};
 
     void update_tuning_frequency();
     void update_baseband_bandwidth();
@@ -106,7 +107,6 @@ class TransmitterModel {
     void update_tx_gain();
     void update_rf_amp();
     void update_antenna_bias();
-    void on_tick_second();
 };
 
 #endif /*__TRANSMITTER_MODEL_H__*/

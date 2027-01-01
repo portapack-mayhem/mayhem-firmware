@@ -139,10 +139,6 @@ void TransmitterModel::enable() {
     update_sampling_rate();
     update_tx_gain();
 
-    signal_token_tick_second = rtc_time::signal_tick_second += [this]() {
-        this->on_tick_second();
-    };
-
     if (portapack::persistent_memory::stealth_mode()) {
         DisplaySleepMessage message;
         EventDispatcher::send_message(message);
@@ -157,8 +153,6 @@ void TransmitterModel::disable() {
 
     radio::disable(!antenna_fault_);  // on a wrong antenna the rest is not sent
     operacake::OperaCakeManager::instance().transmission_ended();
-
-    rtc_time::signal_tick_second -= signal_token_tick_second;
 }
 
 void TransmitterModel::antenna_failed() {
@@ -254,6 +248,11 @@ void TransmitterModel::update_antenna_bias() {
 }
 
 void TransmitterModel::on_tick_second() {
-    if (portapack::persistent_memory::stealth_mode())
+    if (!portapack::persistent_memory::stealth_mode())
+        return;
+
+    if (radio::is_sending())
         led_tx.toggle();
+    else
+        led_tx.setInactive();
 }

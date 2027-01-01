@@ -463,6 +463,7 @@ void EventDispatcher::handle_rtc_tick() {
     check_opera_cake();
     operacake::OperaCakeManager::instance().search_lost_boards();
     portapack::transmitter_model.report_antenna_fault();
+    portapack::transmitter_model.on_tick_second();
 
     portapack::persistent_memory::cache::persist();
 }
