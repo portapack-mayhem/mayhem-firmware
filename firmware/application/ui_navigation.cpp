@@ -1287,9 +1287,11 @@ void SplashScreenView::focus() {
 
 SplashScreenView::SplashScreenView(NavigationView& nav)
     : nav_(nav) {
+    bmp_view.set_focusable(false);
+    bmp_view.hidden(true);
     add_children({
         &button_done,
-        // &bmp_view
+        &bmp_view,
     });
     button_done.on_select = [this](Button&) {
         handle_pop();
@@ -1333,12 +1335,23 @@ void SplashScreenView::get_random_splash_file(std::filesystem::path& path) {
 
 void SplashScreenView::paint(Painter&) {
     set_clean();
-    // if (!bmp_view.load_bmp(splash_dot_bmp)) { //--too slow drawing, bc of the more bmp format support, and up-> down drawing
-    if (portapack::display.draw_bmp_from_sdcard_file({0, 0}, splash_dot_bmp)) return;
+    if (bmp_view.load_bmp(splash_dot_bmp)) {
+        bmp_view.hidden(false);
+        return;
+    }
+    if (portapack::display.draw_bmp_from_sdcard_file({0, 0}, splash_dot_bmp)) {
+        bmp_view.hidden(true);
+        return;
+    }
     // ^ try draw bmp file from sdcard at (0,0), and the (0,0) already bypassed the status bar, so actual pos is (0, STATUS_BAR_HEIGHT)
 
     std::filesystem::path path{};
     get_random_splash_file(path);
+    if (!path.empty() && bmp_view.load_bmp(path)) {
+        bmp_view.hidden(false);
+        return;
+    }
+    bmp_view.hidden(true);
     if (portapack::display.draw_bmp_from_sdcard_file({0, 0}, path)) return;
     portapack::display.draw_bitmap({screen_width / 2 - ((bitmap_titlebar_image.size.width() * 3) / 2),
                                     screen_height / 2},

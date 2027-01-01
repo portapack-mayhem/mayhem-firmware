@@ -205,51 +205,149 @@ bool BMPFile::read_next_px(ui::Color& px, bool seek = true) {
     return true;
 }
 
+static inline ui::Color decode_bmp_px(uint8_t type, const uint8_t* p) __attribute__((always_inline));
+static inline ui::Color decode_bmp_px(uint8_t type, const uint8_t* p) {
+    switch (type) {
+        case 5: {
+            // ARGB1555
+            uint16_t val = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+            uint8_t r = (val >> 10) & 0x1F;
+            uint8_t g = (val >> 5) & 0x1F;
+            uint8_t b = val & 0x1F;
+            r = (r << 3) | (r >> 2);
+            g = (g << 3) | (g >> 2);
+            b = (b << 3) | (b >> 2);
+            return ui::Color(r, g, b);
+        }
+        case 2:  // 32-bit BGRA
+        case 1:  // 24-bit BGR
+        default:
+            return ui::Color(p[2], p[1], p[0]);
+    }
+}
+
 bool BMPFile::read_next_px_cnt(ui::Color* px, uint32_t count, bool seek) {
     if (!is_opened) return false;
+    if (count == 0) return true;
+
+    // Fixed 4-byte-aligned stack buffer >= 512 B so FatFs reads whole SD sectors
+    // directly via aligned SDIO DMA without bouncing through fp->buf.
+    alignas(4) uint8_t buffer[516];
+    const size_t max_chunk = (byte_per_px == 3) ? 516U : 512U;
     size_t bytesneeded = byte_per_px * count;
-    while (bytesneeded > 0) {                                                        // read in batches
-        size_t currusedbytes = bytesneeded > 512 ? 170 * byte_per_px : bytesneeded;  // don't mind this magic number.
-        uint8_t buffer[currusedbytes];
+
+    while (bytesneeded > 0) {
+        const size_t currusedbytes = (bytesneeded > max_chunk) ? max_chunk : bytesneeded;
         auto res = bmpimage.read(buffer, currusedbytes);
         if (res.is_error()) return false;
-        for (uint32_t i = 0; i < currusedbytes; i += byte_per_px, px++) {
-            switch (type) {
-                case 5: {
-                    // ARGB1555
-                    uint16_t val = buffer[i] | (buffer[i + 1] << 8);
-                    // Extract components
-                    //*a = (val >> 15) & 0x01;            // 1-bit alpha
-                    uint8_t r = (val >> 10) & 0x1F;  // 5-bit red
-                    uint8_t g = (val >> 5) & 0x1F;   // 5-bit green
-                    uint8_t b = (val) & 0x1F;        // 5-bit blue
-                    // expand
-                    r = (r << 3) | (r >> 2);
-                    g = (g << 3) | (g >> 2);
-                    b = (b << 3) | (b >> 2);
-                    *px = ui::Color(r, g, b);
-                    break;
-                }
-                case 2:  // 32
-                    *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
-                    break;
 
-                case 4: {  // 8-bit
-                    // uint8_t index = buffer[0];
-                    //  px = ui::Color(color_palette[index][2], color_palette[index][1], color_palette[index][0]);  // Palette is BGR
-                    // px = ui::Color(buffer[0]);  // niy, since needs a lot of ram for the palette
-                    break;
+        switch (type) {
+            case 5:
+                for (size_t i = 0; i < currusedbytes; i += 2, px++) {
+                    *px = decode_bmp_px(5, &buffer[i]);
                 }
-                case 1:  // 24
-                default:
+                break;
+            case 2:
+                for (size_t i = 0; i < currusedbytes; i += 4, px++) {
                     *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
-                    break;
-            }
+                }
+                break;
+            case 4:
+                px += currusedbytes;
+                break;
+            case 1:
+            default:
+                for (size_t i = 0; i < currusedbytes; i += 3, px++) {
+                    *px = ui::Color(buffer[i + 2], buffer[i + 1], buffer[i]);
+                }
+                break;
         }
         bytesneeded -= currusedbytes;
     }
     if (seek) advance_curr_px(count);
     return true;
+}
+
+bool BMPFile::read_row_scaled(ui::Color* px, uint32_t dst_count, uint32_t src_count) {
+    if (!is_opened) return false;
+    if (dst_count == 0) return true;
+    if (src_count <= dst_count) return read_next_px_cnt(px, dst_count, false);
+
+    const uint32_t q = src_count / dst_count;
+    const uint32_t r = src_count % dst_count;
+
+    if (q * byte_per_px > 256) {
+        const size_t base_pos = file_pos;
+        uint32_t sx = 0;
+        uint32_t err = 0;
+        for (uint32_t i = 0; i < dst_count; ++i) {
+            if (i > 0) bmpimage.seek(base_pos + static_cast<size_t>(sx) * byte_per_px);
+            if (!read_next_px(px[i], false)) return false;
+            sx += q;
+            err += r;
+            if (err >= dst_count) {
+                err -= dst_count;
+                sx++;
+            }
+        }
+        return true;
+    }
+
+    alignas(4) uint8_t buffer[512];
+    uint8_t partial[4];
+    uint8_t partial_len = 0;
+    uint32_t skip = 0;
+    uint32_t err = 0;
+    const uint32_t last_sx = static_cast<uint32_t>((static_cast<uint64_t>(dst_count - 1) * src_count) / dst_count);
+    size_t remaining = static_cast<size_t>(last_sx) * byte_per_px + byte_per_px;
+    uint32_t out_idx = 0;
+
+    while (remaining > 0 && out_idx < dst_count) {
+        const size_t to_read = (remaining > sizeof(buffer)) ? sizeof(buffer) : remaining;
+        auto res = bmpimage.read(buffer, to_read);
+        if (res.is_error() || res.value() == 0) return false;
+        const size_t got = res.value();
+        remaining -= got;
+
+        size_t pos = 0;
+        while (pos < got && out_idx < dst_count) {
+            if (partial_len > 0) {
+                while (partial_len < byte_per_px && pos < got) {
+                    partial[partial_len++] = buffer[pos++];
+                }
+                if (partial_len == byte_per_px) {
+                    px[out_idx++] = decode_bmp_px(type, partial);
+                    partial_len = 0;
+                    uint32_t step = q;
+                    err += r;
+                    if (err >= dst_count) {
+                        err -= dst_count;
+                        step++;
+                    }
+                    skip = (step - 1) * byte_per_px;
+                }
+            } else if (skip > 0) {
+                const size_t s = (got - pos < skip) ? (got - pos) : skip;
+                pos += s;
+                skip -= s;
+            } else if (got - pos >= byte_per_px) {
+                px[out_idx++] = decode_bmp_px(type, &buffer[pos]);
+                pos += byte_per_px;
+                uint32_t step = q;
+                err += r;
+                if (err >= dst_count) {
+                    err -= dst_count;
+                    step++;
+                }
+                skip = (step - 1) * byte_per_px;
+            } else {
+                while (pos < got) {
+                    partial[partial_len++] = buffer[pos++];
+                }
+            }
+        }
+    }
+    return out_idx == dst_count;
 }
 
 // if you set this, then the expanded part (or the newly created) will be filled with this color. but the expansion or the creation will be slower.

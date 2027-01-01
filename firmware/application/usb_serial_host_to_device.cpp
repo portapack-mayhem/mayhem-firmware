@@ -115,9 +115,12 @@ void complete_host_to_device_transfer() {
                     ret = chIQPutI(&SUSBD1.iqueue, transfer_data->data[i]);
 
                     if (ret == Q_FULL) {
-                        chSysUnlock();
-                        chThdSleepMilliseconds(1);  // wait for shell thread when buffer is full
-                        chSysLock();
+                        chSchRescheduleS();
+                        if (chIQIsFullI(&SUSBD1.iqueue)) {
+                            chSysUnlock();
+                            chThdSleepMilliseconds(1);  // shell thread is busy, wait before retrying
+                            chSysLock();
+                        }
                     }
 
                 } while (ret == Q_FULL);

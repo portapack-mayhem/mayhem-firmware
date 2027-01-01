@@ -43,8 +43,18 @@ SerialUSBDriver SUSBD1;
 /* Static because USB0 DMA reads it after usb_transfer_schedule() returns. */
 static uint8_t tx_buff[USBSERIAL_BUFFERS_SIZE];
 static volatile bool tx_busy = false;
+static Thread* tx_waiter = NULL;
 
 static void tx_transfer_complete(void* user_data, unsigned int bytes_transferred);
+
+static void tx_wake_waiter_i(msg_t msg) {
+    if (tx_waiter != NULL) {
+        Thread* tp = tx_waiter;
+        tx_waiter = NULL;
+        tp->p_u.rdymsg = msg;
+        chSchReadyI(tp);
+    }
+}
 
 /* Moves queued bytes to tx_buff and claims it. Call locked, returns the byte count. */
 static int tx_fill_i(void) {
@@ -68,6 +78,9 @@ static void tx_transfer_complete(void* user_data, unsigned int bytes_transferred
 
     chSysLockFromIsr();
     int n = tx_fill_i();
+    if (n == 0) {
+        tx_wake_waiter_i(RDY_OK);
+    }
     chSysUnlockFromIsr();
     tx_send(n);
 }
@@ -78,7 +91,60 @@ void usb_serial_tx_reset(void) {
     chSysLockFromIsr();
     tx_busy = false;
     chOQResetI(&SUSBD1.oqueue);  // also releases writers waiting for space
+    tx_wake_waiter_i(RDY_RESET);
     chSysUnlockFromIsr();
+}
+
+static bool tx_wait_idle_locked(void) {
+    while (tx_busy || !chOQIsEmptyI(&SUSBD1.oqueue)) {
+        if (!tx_busy) {
+            int queued = tx_fill_i();
+            if (queued > 0) {
+                chSysUnlock();
+                tx_send(queued);
+                chSysLock();
+                continue;
+            }
+        }
+        tx_waiter = currp;
+        msg_t msg = chSchGoSleepTimeoutS(THD_STATE_SUSPENDED, TIME_INFINITE);
+        if (msg != RDY_OK) {
+            if (tx_waiter == currp)
+                tx_waiter = NULL;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool usb_serial_tx_wait(void) {
+    chSysLock();
+    bool ok = tx_wait_idle_locked();
+    chSysUnlock();
+    return ok;
+}
+
+bool usb_serial_tx_direct_start(const uint8_t* data, size_t n) {
+    if (n == 0)
+        return true;
+
+    chSysLock();
+    if (!tx_wait_idle_locked()) {
+        chSysUnlock();
+        return false;
+    }
+    tx_busy = true;
+    chSysUnlock();
+
+    if (usb_transfer_schedule(&usb_endpoint_bulk_in, (void*)data, n, tx_transfer_complete, NULL) == -1) {
+        chSysLock();
+        tx_busy = false;
+        int queued = tx_fill_i();
+        chSysUnlock();
+        tx_send(queued);
+        return false;
+    }
+    return true;
 }
 
 static void onotify(GenericQueue* qp) {
