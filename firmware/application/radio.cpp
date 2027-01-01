@@ -307,8 +307,12 @@ void set_direction(const rf::Direction new_direction) {
 }
 
 static void update_tx_mode() {
-    if (tx_on)
-        second_if->set_mode(tx_paused ? max283x::Mode::Standby : max283x::Mode::Transmit);
+    if (!tx_on)
+        return;
+
+    second_if->set_mode(tx_paused ? max283x::Mode::Standby : max283x::Mode::Transmit);
+    if (!portapack::persistent_memory::stealth_mode())  // it blinks then, see TransmitterModel
+        led_tx.setState(!tx_paused);
 }
 
 void pause_tx() {
@@ -324,6 +328,11 @@ void resume_tx() {
 
     tx_paused = false;
     update_tx_mode();
+}
+
+bool is_sending() {
+    const Lock lock;  // a retune of another thread pauses it for a moment
+    return tx_on && !tx_paused;
 }
 
 static bool fast_retune = false;

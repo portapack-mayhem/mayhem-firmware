@@ -475,6 +475,8 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
         radio::set_baseband_rate(config->sample_rate_hz);
         if (radio::set_tuning_frequency(config->frequency_hz))
             radio::resume_tx();
+        else
+            radio::pause_tx();
         radio::set_antenna_bias(config->antenna_bias != 0);
         radio::set_rf_amp(rf_amp);
         radio::set_baseband_filter_bandwidth_tx(config->baseband_bandwidth_hz);

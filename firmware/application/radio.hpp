@@ -89,6 +89,9 @@ void disable(const bool drain = true);
 void pause_tx();
 void resume_tx();
 
+/* False as long as the radio is paused, without a valid frequency for example. */
+bool is_sending();
+
 #ifdef PRALINE
 // RX-only overrides; the one-argument APIs retain normal behavior.
 bool set_tuning_frequency(rf::Frequency frequency, bool disable_afe_quarter_shift);

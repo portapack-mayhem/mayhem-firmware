@@ -207,10 +207,12 @@ bool TransmitterModel::retune(rf::Frequency f) {
         return false;
     }
 
-    // Without a valid frequency it stays paused: the old one is not for this antenna.
+    // Without a valid frequency nothing is sent, until the next one that can be tuned.
     const bool ok = radio::set_tuning_frequency(f);
     if (ok)
         radio::resume_tx();
+    else
+        radio::pause_tx();
 
     if (antenna_fault_) {  // it failed in the meantime, maybe before the radio was turned on
         disable();
