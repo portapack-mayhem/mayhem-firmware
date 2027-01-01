@@ -38,7 +38,7 @@ APPS = [
     ("snake", "Snake", "GAMES"),
     ("notepad", "Notepad", "UTIL"),
 ]
-TITLES = {"audio": "Audio RX", "pocsag": "POCSAG RX", "rtty_rx": "RTTY", "rtty_tx": "RTTY", "pocsag_tx": "POCSAG TX"}
+TITLES = {"jammer": "Jammer TX", "sd_wipe": "Wipe SD Card", "audio": "Audio RX", "pocsag": "POCSAG RX", "rtty_rx": "RTTY", "rtty_tx": "RTTY", "pocsag_tx": "POCSAG TX"}
 MENUS = {"Receive": "RX", "Transmit": "TX", "Utilities": "UTIL"}
 
 
@@ -63,6 +63,7 @@ class Simulator:
         self.pressed = 0  # How often a key pressed the focused control instead.
         self.frozen = False
         self.alive = True
+        self.garble = ""  # The command whose echo to damage once.
         self.damage = 0  # How many of the next downloads to damage.
         self.open_file: tuple[str, int] | None = None
         self.board = "PORTAPACK"
@@ -117,6 +118,9 @@ class Simulator:
                 self.put(c)
             else:
                 too_long = True
+        if self.garble and line.decode("latin-1") == self.garble:
+            self.garble = ""
+            self.put("?")
         self.put("\r\n")
         if too_long and self.new:
             self.say("error, line too long")
@@ -235,6 +239,9 @@ class Simulator:
             else:
                 self.menu = None
             self.focus = 0
+        elif not self.app and self.menu and int(y) >= 16:  # A tile for each 32 pixels.
+            tile = self._tiles()[(int(y) - 16) // 32]
+            self.app = next(i for i, n, c in APPS if n == tile and c == MENUS[self.menu])
         self.say("ok")
 
     def do_keyboard(self, keys: str) -> None:

@@ -48,10 +48,13 @@ files on the SD card, but not transmit.
 | `--read-only` | Only looks: status, screen, screenshots and files |
 | `--allow-transmit` | Adds the transmitting apps, `send_pocsag`, `send_flex` and `stop_transmit` |
 | `--allow-admin` | Adds restart, modes, flashing, resets, memory, CPLD and raw shell commands |
-| `--tx-seconds N` | Closes a transmitting app N seconds after the last input to it (120) |
-| `--idle-seconds N` | Releases the serial port after N seconds without a command (120) |
+| `--tx-seconds N` | Closes a transmitting app N seconds after the last input to it (120, 0 is never) |
+| `--idle-seconds N` | Releases the serial port after N seconds without a command (120, 0 is never) |
 | `--port`, `--files` | Serial port, and the folder for uploads and downloads (`~/PortaPack`) |
 | `--http PORT` | Serves `http://127.0.0.1:PORT/mcp` with a token, for clients that cannot start it |
+
+Without `--allow-admin`, input is also refused on the screens that do the same by hand: wiping the
+card, resets, persistent memory, and the editors of memory and registers.
 
 You are responsible for what the device transmits. Use a dummy load or a shielded box for
 tests, and only frequencies you may use. Jammer and BLESpam are never opened, since they

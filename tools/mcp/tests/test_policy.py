@@ -58,6 +58,35 @@ def test_internal_transmitters():
     assert others - set(INTERNAL_TX) <= {"ble_comm_app", "ui_standalone_view", "tpms_app"}, "a new app transmits"
 
 
+def test_receivers_with_the_start_of_a_transmitters_title():
+    """Short of room, the status bar shows POCSAG RX and POCSAG TX as POCSAG."""
+    starts = {t[:n].strip() for t in policy.TX_TITLES for n in range(5, len(t) + 1)}
+    for main in APPLICATION.glob("external/*/main.cpp"):
+        app = re.search(r"\.external_app\.app_([a-z0-9_]+)\.application_information", text(main))[1]
+        for title in set().union(*(TITLE.findall(text(p)) for p in main.parent.glob("*.hpp"))) - {""}:
+            if app not in policy.TX_APPS and any(title.startswith(s) for s in starts if len(s) >= 5):
+                assert policy.RX_TWINS.get(title) == app, title
+    assert policy.screen_refusal("POCSAG", "pocsag", False, False) is None
+    assert policy.screen_refusal("POCSAG", None, False, False)
+    assert policy.screen_refusal("POCSAG TX", "pocsag", False, False)
+    assert policy.screen_refusal("BLE TX", "blerx", False, False)  # It has a button for that.
+
+
+def test_menus_take_input():
+    for title in [*device.MENU_TITLES, ""]:
+        assert policy.screen_refusal(title, None, False, False) is None, title
+
+
+def test_editors_of_memory_and_registers():
+    for name, titles in {"ui_debug": {"Memory Dump"}, "ui_settings": {"P.Mem Mgmt"}}.items():
+        assert titles <= set(TITLE.findall(text(APPLICATION / f"apps/{name}.hpp"))) & policy.ADMIN_TITLES
+    debug = text(APPLICATION / "apps/ui_debug.hpp")
+    assert all('"Write"}' in debug.split(f"class {view} ")[1].split("\nclass ")[0] for view in ("RegistersView", "DebugMemoryDumpView"))
+    assert '{"Reboot", ' in text(APPLICATION / "apps/ui_debug.cpp")
+    assert policy.screen_refusal("", None, True, False, frozenset({"Update", "Write"}))
+    assert policy.screen_refusal("", None, True, True, frozenset({"Update", "Write"})) is None
+
+
 def test_the_lock_covers_every_way_to_transmit():
     keys = [p for p in APPLICATION.rglob("*.cpp") if "set_direction(rf::Direction::Transmit" in text(p)]
     assert {p.name for p in keys} == {"transmitter_model.cpp", "ui_standalone_view.cpp"}

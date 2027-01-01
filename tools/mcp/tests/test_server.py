@@ -1,5 +1,8 @@
 import asyncio
 import json
+import os
+import signal
+import subprocess
 import sys
 from pathlib import Path
 
@@ -100,3 +103,27 @@ def test_a_whole_session(tmp_path):
     asyncio.run(asyncio.wait_for(session(), 30))
     assert (tmp_path / "files/a.txt").read_bytes() == sim.files["/LOGS/POCSAG.TXT"]
     assert not sim.txlock  # Released when the client left.
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT"])
+def test_a_signal_releases_the_device(name, tmp_path):
+    """Also while the client keeps the pipe open and sends nothing."""
+    sim = Simulator()
+    command = [sys.executable, "-m", "mayhem_mcp", "--port", sim.port, "--files", str(tmp_path), "--allow-transmit"]
+    env = {**os.environ, "PYTHONPATH": str(Path(server.__file__).parents[1])}
+    hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as process:
+
+        def send(**message):
+            process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+            process.stdin.flush()
+
+        send(id=1, method="initialize", params=hello)
+        process.stdout.readline()
+        send(method="notifications/initialized")
+        send(id=2, method="tools/call", params={"name": "open_app", "arguments": {"app": "rtty_tx"}})
+        process.stdout.readline()
+        assert sim.app == "rtty_tx"
+        process.send_signal(getattr(signal, name))
+        process.wait(5)
+    assert sim.app is None

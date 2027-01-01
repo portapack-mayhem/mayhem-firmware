@@ -8,7 +8,8 @@ import tarfile
 import threading
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,8 @@ MENU_TITLES = {"Receive": "RX", "Transmit": "TX", "Transceiver": "TRX", "Utiliti
 # Free memory, in bytes, below which opening an app is likely to stop the device with
 # "Out of Memory". The largest apps need most of the memory of a device that just started.
 LOW_MEMORY = 12_000
+
+TX_RETRY = 5  # Seconds until the next try to close a transmitting app, if the device did not answer.
 
 # Memory that can be read without a bus fault, which would stop the device.
 READABLE = (
@@ -147,10 +150,22 @@ class PortaPack:
         self._uploads: dict[str, tuple[int, int]] = {}  # Path: checksum of the whole file, bytes copied.
         self._flashing: float | None = None  # When the installation of a firmware began.
         self._used = 0.0
+        self._tx_open = False  # An app that can transmit may be open.
         self._tx_timer: threading.Timer | None = None
         self._idle_timer: threading.Timer | None = None
+        self._urgent: list[None] = []  # One for each thread that waits to close the app.
 
     # Connection
+
+    @contextmanager
+    def _first(self) -> Iterator[None]:
+        """Take the lock to stop something. Long waits and copies end early for it."""
+        self._urgent.append(None)
+        try:
+            with self.lock:
+                yield
+        finally:
+            self._urgent.pop()
 
     @property
     def locks_tx(self) -> bool:
@@ -163,22 +178,30 @@ class PortaPack:
                 raise DeviceError(INSTALLING)
             if not self.link.is_open:
                 self._info = self.link.open()
-                self.commands = set(self.link.command("help").partition("Commands:")[2].split())
-                self.app = None
-                self._buffered = False
-                # Messages the device sends by itself would end up inside replies.
-                self.link.command("asyncmsg disable")
-                if self.locks_tx and self.lock_tx:
-                    self._ok("txlock enable")
+                try:
+                    self._set_up()
+                except DeviceError:
+                    self.link.close()  # Or the next command would go on without the lock.
+                    raise
             self._rest()
+
+    def _set_up(self) -> None:
+        self.commands = set(self.link.command("help").partition("Commands:")[2].split())
+        self.app = None
+        self._buffered = False
+        # Messages the device sends by itself would end up inside replies.
+        self.link.command("asyncmsg disable")
+        if self.locks_tx and self.lock_tx:
+            self._ok("txlock enable")
 
     def close(self) -> None:
         """Leave the device as a person expects to find it, and let go of the port."""
-        with self.lock:
-            for timer in (self._tx_timer, self._idle_timer):
-                if timer:
-                    timer.cancel()
-            leave_app, self._tx_timer, self._idle_timer = self._tx_timer is not None, None, None
+        with self._first():
+            leave_app = self._tx_open
+            self._end_tx_limit()
+            if self._idle_timer:
+                self._idle_timer.cancel()
+                self._idle_timer = None
             if not self.link.is_open:
                 return
             if self._flashing:
@@ -211,8 +234,8 @@ class PortaPack:
             if threading.current_thread() is not self._idle_timer:
                 return
             left = self._used + self.idle_seconds - time.monotonic()
-            if self._tx_timer or self._flashing:
-                left = max(left, 1)  # The limit on transmitting, or an installation, still has to end.
+            if self._tx_open or self._flashing:
+                left = max(left, 1)  # The transmitting app has to be closed first, or the installation to end.
             if left > 0:
                 self._rest(left)
             else:
@@ -357,13 +380,33 @@ class PortaPack:
     def _guard(self) -> list[Item]:
         """Refuse input on a screen where it is not allowed, and return that screen."""
         items = self.screen()
-        title = self.title(items)
-        locked = self.locks_tx and not self.transmit  # The firmware refuses, more reliably.
-        refusal = policy.screen_refusal(title, self.app, self.transmit or locked, self.admin)
+        refusal = self._refusal(items)
         if refusal:
-            raise DeviceError(refusal)
-        if self.transmit and policy.screen_refusal(title, self.app, False, True):
+            raise DeviceError(f"{refusal} go_back and go_home still work.")
+        return items
+
+    def _refusal(self, items: list[Item]) -> str | None:
+        """Why input on a screen is not allowed. If it is and can transmit, the limit starts."""
+        title = self.title(items)
+        buttons = frozenset(i.text for i in items if i.kind == "Button")
+        locked = self.locks_tx and not self.transmit  # The firmware refuses, more reliably.
+        refusal = policy.screen_refusal(title, self.app, self.transmit or locked, self.admin, buttons)
+        if not refusal and self.transmit and policy.screen_refusal(title, self.app, False, True):
             self._start_tx_limit()
+        return refusal
+
+    def _landed(self, menu: str) -> list[Item]:
+        """The screen after a tile of a menu was opened without knowing of which app it is."""
+        items = self.screen()
+        if self.menu(items):
+            return items
+        self.app = policy.RX_TWINS.get(self.title(items)) if menu == "RX" else None
+        if self.transmit and menu in ("TX", "TRX"):
+            self._start_tx_limit()
+        refusal = self._refusal(items)
+        if refusal:
+            self.home()
+            raise DeviceError(f"{refusal} It was closed again.")
         return items
 
     def _tile(self, items: list[Item]) -> App | None:
@@ -379,12 +422,17 @@ class PortaPack:
         with self.lock:
             for name in buttons:
                 items = self._guard()  # The button before this one may have changed the screen.
-                app = self._tile(items) if name == "select" else None
+                menu = self.menu(items) if name == "select" else None
+                app = self._tile(items) if menu else None
                 if app:
                     self._check_app(app)
+                elif menu and not self.admin and any(i.focused and i.text in policy.ADMIN_TILES for i in items):
+                    raise DeviceError("This restarts the device. The owner has to start the server with --allow-admin for it.")
                 self._ok(f"button {BUTTONS[name]}", 20)
                 if app and not self.menu(self.screen()):
                     self._opened(app)
+                elif menu and not app:
+                    self._landed(menu)
             return self.screen()
 
     def tap(self, x: int, y: int) -> list[Item]:
@@ -394,10 +442,13 @@ class PortaPack:
             if not (0 <= x < width and 0 <= y < height):
                 raise DeviceError(f"({x}, {y}) is outside the screen, which has {width} by {height} pixels.")
             items = self._guard()
-            if self.menu(items) and y >= 16 and not self.locks_tx and not self.transmit:
+            menu = self.menu(items) if y >= 16 else None  # Above is the status bar.
+            if menu and not self.locks_tx and not self.transmit:
                 raise DeviceError("Tiles cannot be tapped on this firmware, as they may open a transmitter. Use open_app or press.")
+            if menu == "DEBUG" and not self.admin:
+                raise DeviceError("Tiles of this menu cannot be tapped, as one restarts the device. Use press.")
             self._ok(f"touch {x} {y}")
-            return self.screen()
+            return self._landed(menu) if menu else self.screen()
 
     def type_text(self, text: str) -> list[Item]:
         try:
@@ -432,7 +483,7 @@ class PortaPack:
             return self.screen()
 
     def home(self) -> list[Item]:
-        with self.lock:
+        with self._first():
             self.connect()
             if self.link.legacy:
                 for _ in range(8):
@@ -530,26 +581,29 @@ class PortaPack:
 
     def _start_tx_limit(self) -> None:
         self._end_tx_limit()
+        self._tx_open = True
         if self.tx_seconds:
-            self._tx_timer = threading.Timer(self.tx_seconds, self._tx_over)
-            self._tx_timer.daemon = True
-            self._tx_timer.start()
+            self._close_tx_in(self.tx_seconds)
+
+    def _close_tx_in(self, seconds: float) -> None:
+        self._tx_timer = threading.Timer(seconds, self._tx_over)
+        self._tx_timer.daemon = True
+        self._tx_timer.start()
 
     def _end_tx_limit(self) -> None:
+        self._tx_open = False
         if self._tx_timer:
             self._tx_timer.cancel()
             self._tx_timer = None
 
     def _tx_over(self) -> None:
-        with self.lock:
+        with self._first():
             if threading.current_thread() is not self._tx_timer:
                 return  # There was new input while this waited for its turn.
-            for _ in range(3):
-                try:
-                    self.home()
-                    return
-                except DeviceError:
-                    time.sleep(1)
+            try:
+                self.home()
+            except DeviceError:
+                self._close_tx_in(TX_RETRY)  # It may still transmit, so this goes on until it works.
 
     # Radio: setfreq, sendpocsag, sendflex, txlock
 
@@ -638,19 +692,21 @@ class PortaPack:
             if not self.locks_tx:
                 # Older firmware can only send at any moment, so nothing else may run then.
                 self.link.send_blind("asyncmsg enable")
-                heard = self.link.listen(seconds)
+                heard, end = "", time.monotonic() + seconds
+                while (left := end - time.monotonic()) > 0 and not self._urgent:
+                    heard += self.link.listen(min(0.3, left))
                 self.link.send_blind("asyncmsg disable")
                 heard += self.link.read_reply(10).decode("latin-1").replace("\r\n", "\n")
                 lines = heard.replace("ch> ", "").split("\n")
                 return "\n".join(n for n in lines if n not in ("", "ok", "asyncmsg enable", "asyncmsg disable"))
             self._ok("asyncmsg buffer")  # Each time, as BLE RX turns it off when it opens.
             self._buffered = True
-            end = time.monotonic() + seconds
-            while True:
-                got = self._ok("asyncmsg read")
-                if got or time.monotonic() > end:
-                    return got
-                time.sleep(0.3)
+        end = time.monotonic() + seconds
+        while True:  # Without the lock, so that other tools work meanwhile.
+            got = self._ok("asyncmsg read")
+            if got or time.monotonic() > end:
+                return got
+            time.sleep(0.3)
 
     def why_no_messages(self) -> str:
         """BLE Rx of older firmware sends nothing before a box on its screen is checked."""
@@ -825,8 +881,11 @@ class PortaPack:
                     data = self.read(path, done, 262144)
                     f.write(data)
                     done += len(data)
-                    if time.monotonic() > end and done < total:
+                    if (time.monotonic() > end or self._urgent) and done < total:
                         return done, total
+        while self._urgent:
+            time.sleep(0.01)  # The checksum of a large file takes long too.
+        with self.lock:
             if total and self.crc(path) != crc32_device(part.read_bytes()):
                 part.unlink()
                 raise Damaged(f"{path} was damaged on the way, or it changed meanwhile. Try again.")
@@ -852,7 +911,7 @@ class PortaPack:
                 self.write(path, block, append=done > 0)
                 done += len(block)
                 self._uploads[path] = (crc, done)
-                if time.monotonic() > end:
+                if time.monotonic() > end or self._urgent:
                     return False
             self._uploads.pop(path, None)
             if self.crc(path) != crc:

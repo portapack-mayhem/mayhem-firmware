@@ -47,8 +47,20 @@ TX_TITLES = frozenset(
     }
 )  # fmt: skip
 
-# Receivers whose title is also that of a transmitter.
-RX_TWINS = {"RTTY": "rtty_rx"}
+# Receivers whose title is that of a transmitter, or the same once the status bar shortens it.
+RX_TWINS = {
+    "2-Tone RX": "two_tone_rx",
+    "ADS-B RX": "adsbrx",
+    "EPIRB RX": "epirb_rx",
+    "Morse": "morse_radio",
+    "Morse Practice": "morse_practice",
+    "POCSAG Config": "pocsag",
+    "POCSAG RX": "pocsag",
+    "RTTY": "rtty_rx",
+    "SignalHunter": "signal_hunter",
+    "SubGhzD": "subghzd",
+    "Wi-Fi RX": "wifi_rx",
+}
 
 # These only disturb other people's equipment. They can still be opened by hand.
 NEVER = {"jammer": "Jammer", "blespam": "BLESpam"}
@@ -61,16 +73,22 @@ ADMIN_APPS = {
     "sdusb": "takes the USB port away from this server",
     "debug_pmem": "edits the persistent memory",
 }
-ADMIN_TITLES = frozenset({"Wipe SD Card", "Hard Reset", "Flash Utility", "SD over USB", "HackRF mode"})
+ADMIN_TITLES = frozenset({"Wipe SD Card", "Hard Reset", "Flash Utility", "SD over USB", "HackRF mode", "P.Mem Mgmt", "DebugPMem", "Memory Dump"})
+ADMIN_TILES = frozenset({"Reboot"})  # Does it at once, without a screen of its own.
+ADMIN_BUTTONS = frozenset({"Write"})  # Of the editors of chip registers, whose screens have no title.
 
 # Reading the text of a list without entries stops firmware without txlock ("Out of Memory").
 # The list of stations of DAB+ RX is empty until it receives one.
 UNREADABLE_APPS = frozenset({"dab_rx"})
 
 
+# Menu whose title is the start of another one, DebugPMem.
+WHOLE_TITLES = frozenset({"Debug"})
+
+
 def _cut(title: str, titles: frozenset[str]) -> bool:
     """The status bar shortens a long title to make room for its icons."""
-    return title in titles or (len(title) >= 5 and any(t.startswith(title) for t in titles))
+    return title in titles or (len(title) >= 5 and title not in WHOLE_TITLES and any(t.startswith(title) for t in titles))
 
 
 def can_transmit(app_id: str, category: str) -> bool:
@@ -87,14 +105,14 @@ def app_refusal(app_id: str, category: str, transmit: bool, admin: bool) -> str 
     return None
 
 
-def screen_refusal(title: str, app_id: str | None, transmit: bool, admin: bool) -> str | None:
-    """Whether input on a screen has to be refused, by its title."""
+def screen_refusal(title: str, app_id: str | None, transmit: bool, admin: bool, buttons: frozenset[str] = frozenset()) -> str | None:
+    """Whether input on a screen has to be refused, by its title and its buttons."""
     if _cut(title, NEVER_TITLES):
-        return f"'{title}' only disturbs other people's equipment. go_back and go_home still work."
-    if _cut(title, ADMIN_TITLES) and not admin:
-        return f"'{title}' can erase data or end the connection. go_back and go_home still work."
-    if transmit or RX_TWINS.get(title) == (app_id or ""):
+        return f"'{title}' only disturbs other people's equipment."
+    if not admin and (_cut(title, ADMIN_TITLES) or buttons & ADMIN_BUTTONS):
+        return f"'{title or 'This screen'}' can erase data, stop the device or end the connection."
+    if transmit or _cut(title, frozenset(t for t, app in RX_TWINS.items() if app == app_id)):
         return None
     if _cut(title, TX_TITLES):
-        return f"'{title}' can transmit and transmitting is not allowed. go_back and go_home still work."
+        return f"'{title}' can transmit and transmitting is not allowed."
     return None

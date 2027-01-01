@@ -12,6 +12,7 @@ import os
 import secrets
 import signal
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -492,12 +493,27 @@ def arguments(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def leave_on_signals(pp: PortaPack) -> None:
+    """Release the device, and stop a transmission, when the client or the system ends this.
+
+    An exception would not do: the MCP library waits for a line on standard input, and the
+    program only ends after that."""
+
+    def leave() -> None:
+        pp.close()
+        os._exit(0)
+
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, name):
+            # In a thread, as the lock may be held by the code that the signal interrupted.
+            signal.signal(getattr(signal, name), lambda *_: threading.Thread(target=leave).start())
+
+
 def main() -> None:
     args = arguments()
     pp = PortaPack(args.port, args.allow_transmit, args.allow_admin, args.tx_seconds, args.idle_seconds, lock_tx=not args.read_only)
     mcp = build(pp, args)
-    # So that the device is released, and a transmission stopped, when the client ends this.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    leave_on_signals(pp)
     try:
         if args.http:
             import uvicorn
@@ -506,7 +522,7 @@ def main() -> None:
             if "MAYHEM_TOKEN" not in os.environ:
                 print(f"Token: {token}", file=sys.stderr)
             print(f"Address: http://127.0.0.1:{args.http}/mcp", file=sys.stderr)
-            uvicorn.run(with_token(mcp.streamable_http_app(), token), host="127.0.0.1", port=args.http, log_level="warning")
+            uvicorn.run(with_token(mcp.streamable_http_app(), token), host="127.0.0.1", port=args.http, log_level="warning", timeout_graceful_shutdown=2)
         else:
             mcp.run()
     except KeyboardInterrupt:

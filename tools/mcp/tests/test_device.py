@@ -1,12 +1,21 @@
 import io
 import tarfile
+import threading
 import time
 import zlib
 
 import pytest
 from simulator import Simulator
 
+from mayhem_mcp import device
 from mayhem_mcp.device import App, DeviceError, crc32_device, parse_apps, png
+
+def wait_until(happened, seconds=5):
+    end = time.monotonic() + seconds
+    while not happened():
+        assert time.monotonic() < end
+        time.sleep(0.02)
+
 
 # Screen and status
 
@@ -173,6 +182,81 @@ def test_transmitter_closes_with_the_server(sim, connect):
     pp.open_app("pocsag_tx")
     pp.close()
     assert sim.app is None
+
+
+def test_transmitter_closes_with_the_server_without_a_limit(sim, connect):
+    pp = connect(sim, transmit=True, tx_seconds=0, idle_seconds=0.2)
+    pp.open_app("rtty_tx")
+    time.sleep(0.6)
+    assert sim.app == "rtty_tx" and pp.link.is_open  # Nobody else could close it.
+    pp.close()
+    assert sim.app is None
+
+
+def test_transmitter_closes_once_the_device_answers_again(sim, connect, monkeypatch):
+    pp = connect(sim, transmit=True, tx_seconds=0.2)
+    pp.open_app("rtty_tx")
+    home, tries = pp.home, []
+
+    def fails_at_first():
+        tries.append(1)
+        if len(tries) < 5:
+            raise DeviceError("not now")
+        return home()
+
+    monkeypatch.setattr(pp, "home", fails_at_first)
+    monkeypatch.setattr(device, "TX_RETRY", 0.05)
+    wait_until(lambda: sim.app is None)
+    assert len(tries) == 5
+
+
+@pytest.mark.parametrize("wait", ["messages", "download"])
+def test_stopping_goes_before_a_long_wait(sim, connect, tmp_path, wait):
+    pp = connect(sim, transmit=True)
+    sim.files["/BIG"] = bytes(6_000_000)
+    pp.open_app("rtty_tx")
+    work = {"messages": lambda: pp.messages(20), "download": lambda: pp.download("/BIG", tmp_path / "big")}[wait]
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    time.sleep(0.2)
+    start = time.monotonic()
+    pp.home()
+    assert sim.app is None and time.monotonic() - start < 2
+    if wait == "download":
+        thread.join(5)
+        assert (tmp_path / "big.part").stat().st_size < 6_000_000
+
+
+def test_locks_again_after_a_damaged_start(connect):
+    sim = Simulator()
+    pp = connect(sim)
+    sim.garble = "txlock enable"
+    with pytest.raises(DeviceError):
+        pp.screen()
+    assert not pp.link.is_open
+    sim.txlock = False
+    pp.screen()
+    assert sim.txlock
+
+
+def test_a_tapped_tile_is_checked(connect):
+    sim = Simulator()
+    sim.height = 320
+    pp = connect(sim, transmit=True)
+
+    def tap(menu, tile):
+        pp.home()
+        sim.menu = menu
+        return pp.tap(5, 20 + 32 * sim._tiles().index(tile))
+
+    for menu, tile, why in (("Transmit", "Jammer", "only disturbs"), ("Utilities", "Wipe SDCard", "can erase")):
+        with pytest.raises(DeviceError, match=f"{why}.*closed again"):
+            tap(menu, tile)
+        assert sim.app is None
+    tap("Transmit", "RTTY")
+    assert sim.app == "rtty_tx" and pp._tx_open
+    tap("Receive", "RTTY")
+    assert sim.app == "rtty_rx" and not pp._tx_open
 
 
 def test_releases_the_port_when_idle(sim, connect):
