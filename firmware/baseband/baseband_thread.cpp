@@ -91,6 +91,8 @@ void BasebandThread::run() {
     shared_memory.m4_streaming_marker = 0xAA;  // Phase 0 instrumentation
 #endif
     uint8_t buffer_drained = 0;  // to count how many dma buffers we already emptied
+    uint8_t peak = 0;            // highest sample, for RxSat
+    uint32_t peak_samples = 0;   // number of samples it comes from
     while (!chThdShouldTerminate()) {
 #ifdef PRALINE
         shared_memory.m4_baseband_loops++;  // Phase 0 instrumentation
@@ -103,17 +105,25 @@ void BasebandThread::run() {
                 buffer_tmp.p, buffer_tmp.count, sampling_rate_};
 
             if (shared_memory.request_m4_performance_counter == 0x02) {
-                uint8_t max = shared_memory.m4_performance_counter;
                 for (size_t i = 0; i < buffer_tmp.count; i++) {
-                    int8_t a = buffer_tmp.p[i].real();
+                    int32_t a = buffer_tmp.p[i].real();  // -128 has no positive value in 8 bits
                     if (a < 0)
                         a = -a;
 
-                    if (a > max)
-                        max = a;
+                    if (a > peak)
+                        peak = a;
                 }
 
-                shared_memory.m4_performance_counter = max;
+                // Show the highest sample of every full second.
+                peak_samples += buffer_tmp.count;
+                if (peak_samples >= sampling_rate_) {
+                    shared_memory.m4_performance_counter = peak;
+                    peak = 0;
+                    peak_samples = 0;
+                }
+            } else {
+                peak = 0;  // do not keep a part of a second for the next start
+                peak_samples = 0;
             }
 
             if (baseband_processor_) {

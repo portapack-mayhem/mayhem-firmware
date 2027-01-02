@@ -122,7 +122,7 @@ CH_IRQ_HANDLER(HardFaultVector) {
 
 void update_performance_counters() {
     auto performance_counter_active = shared_memory.request_m4_performance_counter;
-    if (performance_counter_active == 0x00)
+    if (performance_counter_active != 0x01)  // the baseband thread handles 0x02
         return;
 
     static systime_t last_update_time = 0;
@@ -138,17 +138,13 @@ void update_performance_counters() {
     // Update the last update time
     last_update_time = chTimeNow();
 
-    if (performance_counter_active == 0x01) {
-        auto utilisation = get_cpu_utilisation_in_percent();
-        auto free_stack = (uint32_t)get_free_stack_space();
-        auto free_heap = chCoreStatus();
+    auto utilisation = get_cpu_utilisation_in_percent();
+    auto free_stack = (uint32_t)get_free_stack_space();
+    auto free_heap = chCoreStatus();
 
-        shared_memory.m4_performance_counter = utilisation;
-        shared_memory.m4_stack_usage = free_stack;
-        shared_memory.m4_heap_usage = free_heap;
-    } else if (performance_counter_active == 0x02) {
-        shared_memory.m4_performance_counter = 0;
-    }
+    shared_memory.m4_performance_counter = utilisation;
+    shared_memory.m4_stack_usage = free_stack;
+    shared_memory.m4_heap_usage = free_heap;
 }
 
 } /* extern "C" */
