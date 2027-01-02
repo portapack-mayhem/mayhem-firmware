@@ -94,6 +94,10 @@ void FrequencyField::set_allow_digit_mode(bool allowed) {
     }
 }
 
+void FrequencyField::set_snap_to_step(bool enabled) {
+    snap_to_step_ = enabled;
+}
+
 void FrequencyField::getAccessibilityText(std::string& result) {
     result = to_string_dec_int(value_);
 }
@@ -181,10 +185,27 @@ bool FrequencyField::on_keyboard(KeyboardEvent key) {
 }
 
 bool FrequencyField::on_encoder(const EncoderEvent delta) {
-    if (digit_mode_)
+    if (delta == 0)
+        return true;
+
+    if (digit_mode_) {
         set_value(value_ + (delta * digit_step()));
-    else
-        set_value(value_ + (delta * step_));
+        return true;
+    }
+
+    if (snap_to_step_ && step_ > 0 && (step_ % 50 == 0)) {
+        const rf::Frequency rem = value_ % step_;
+        if (rem != 0) {
+            const rf::Frequency floor_val = value_ - rem;
+            if (delta < 0)
+                set_value(floor_val + (delta + 1) * step_);
+            else
+                set_value(floor_val + delta * step_);
+            return true;
+        }
+    }
+
+    set_value(value_ + (delta * step_));
     return true;
 }
 
@@ -456,7 +477,8 @@ void FrequencyKeypadView::update_text() {
 
 FrequencyOptionsView::FrequencyOptionsView(
     const Rect parent_rect,
-    const Style* const style)
+    const Style* const style,
+    const bool show_step)
     : View{parent_rect} {
     set_style(style);
 
@@ -469,10 +491,12 @@ FrequencyOptionsView::FrequencyOptionsView(
         this->on_reference_ppm_correction_changed(v);
     };
 
-    add_children({
-        &text_step,
-        &field_step,
-    });
+    if (show_step) {
+        add_children({
+            &text_step,
+            &field_step,
+        });
+    }
 
     if (portapack::clock_manager.get_reference().source == ClockManager::ReferenceSource::Xtal) {
         add_child(&field_ppm);
