@@ -1222,9 +1222,10 @@ SystemStatusView* SystemView::get_status_view() {
 }
 
 void SystemView::toggle_overlay() {
-    static uint8_t last_perf_counter_status = shared_memory.request_m4_performance_counter;
+    static uint8_t last_perf_counter_status = 0;
     switch (++overlay_active) {
         case 1:
+            last_perf_counter_status = shared_memory.request_m4_performance_counter;
             overlay = std::make_unique<DfuMenu>(navigation_view);
             this->add_child(overlay.get());
             this->set_dirty();
