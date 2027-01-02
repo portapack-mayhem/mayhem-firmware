@@ -1240,6 +1240,7 @@ void SystemView::toggle_overlay() {
             this->add_child(overlay2.get());
             this->set_dirty();
             shared_memory.request_m4_performance_counter = 2;
+            shared_memory.m4_performance_counter = 0;
             break;
         case 3:
             this->remove_child(overlay2.get());

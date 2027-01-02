@@ -57,6 +57,7 @@ void LevelView::m4_manage_stat_update() {
             baseband::request_beep_stop();
         }
     }
+    shared_memory.m4_performance_counter = 0;  // no old value until the first second is measured
 }
 
 void LevelView::focus() {

@@ -121,6 +121,9 @@ void BasebandThread::run() {
                     peak = 0;
                     peak_samples = 0;
                 }
+            } else {
+                peak = 0;  // do not keep a part of a second for the next start
+                peak_samples = 0;
             }
 
             if (baseband_processor_) {
