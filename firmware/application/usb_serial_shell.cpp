@@ -23,6 +23,7 @@
 #include "chibios_cpp.hpp"
 #include "event_m0.hpp"
 #include "baseband_api.hpp"
+#include "radio.hpp"
 #include "core_control.hpp"
 #include "bitmap.hpp"
 #include "png_writer.hpp"
@@ -40,6 +41,7 @@ using namespace gpio_control;
 #include "hackrf_cpld_data.hpp"
 #include "performance_counter.hpp"
 
+#include "usb_serial_asyncmsg.hpp"
 #include "usb_serial_device_to_host.h"
 #include "i2c_device_to_host.h"
 #include "chprintf.h"
@@ -68,13 +70,36 @@ static EventDispatcher* getEventDispatcherInstance() {
     return _eventDispatcherInstance;
 }
 
+static ui::NavigationView* get_navigation_view() {
+    auto evtd = getEventDispatcherInstance();
+    auto top_widget = evtd ? evtd->getTopWidget() : nullptr;
+    return top_widget ? static_cast<ui::SystemView*>(top_widget)->get_navigation_view() : nullptr;
+}
+
+// Closes the app in the thread it runs in, so that the radio, the baseband and the SD card
+// are at rest before a restart. Goes on without that if the app hangs.
+static void close_app() {
+    const auto go_home = [](void*) { get_navigation_view()->home(false); };
+    if (get_navigation_view())
+        getEventDispatcherInstance()->run_in_event_loop(go_home, nullptr, S2ST(2));
+    m4_request_shutdown();
+    chThdSleepMilliseconds(50);
+}
+
+// Restarts the device after about 2 s, for when an app hangs.
+static void start_watchdog() {
+    WWDT_MOD = WWDT_MOD_WDEN | WWDT_MOD_WDRESET;
+    WWDT_TC = 6000000;
+    WWDT_FEED_SEQUENCE;
+}
+
 static void cmd_reboot(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)chp;
     (void)argc;
     (void)argv;
 
-    m4_request_shutdown();
-    chThdSleepMilliseconds(50);
+    start_watchdog();
+    close_app();
 
     LPC_RGU->RESET_CTRL[0] = (1 << 0);
 }
@@ -84,8 +109,7 @@ static void cmd_dfu(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
 
-    m4_request_shutdown();
-    chThdSleepMilliseconds(50);
+    close_app();
 
     LPC_SCU->SFSP2_8 = (LPC_SCU->SFSP2_8 & ~(7)) | 4;
     palOutputPad(5, 7);
@@ -99,8 +123,7 @@ static void cmd_hackrf(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
 
-    m4_request_shutdown();
-    chThdSleepMilliseconds(50);
+    close_app();
     EventDispatcher::request_stop();
 }
 
@@ -109,10 +132,7 @@ static void cmd_sd_over_usb(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
     auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
+    auto nav = get_navigation_view();
     if (!nav) return;
     bool ret = false;
     evtd->run_in_event_loop([&] {
@@ -151,10 +171,7 @@ static void cmd_flash(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 
     auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
+    auto nav = get_navigation_view();
     if (!nav) return;
     ui::FlashUtilityView* open_view = nullptr;
     evtd->run_in_event_loop([&] {
@@ -466,7 +483,7 @@ static void cmd_touch(BaseSequentialStream* chp, int argc, char* argv[]) {
 
     int x = (int)strtol(argv[0], NULL, 10);
     int y = (int)strtol(argv[1], NULL, 10);
-    if (x < 0 || x > ui::screen_width || y < 0 || y > ui::screen_height) {
+    if (x < 0 || x >= ui::screen_width || y < 0 || y >= ui::screen_height) {
         chprintf(chp, "usage: touch x y\r\n");
         return;
     }
@@ -474,6 +491,7 @@ static void cmd_touch(BaseSequentialStream* chp, int argc, char* argv[]) {
     auto evtd = getEventDispatcherInstance();
     if (evtd == NULL) {
         chprintf(chp, "error\r\n");
+        return;
     }
     evtd->emulateTouch({{x, y}, ui::TouchEvent::Type::Start});
     evtd->emulateTouch({{x, y}, ui::TouchEvent::Type::End});
@@ -495,6 +513,7 @@ static void cmd_keyboard(BaseSequentialStream* chp, int argc, char* argv[]) {
     auto evtd = getEventDispatcherInstance();
     if (evtd == NULL) {
         chprintf(chp, "error\r\n");
+        return;
     }
 
     size_t data_string_len = strlen(argv[0]);
@@ -512,18 +531,23 @@ static void cmd_keyboard(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 
     char buffer[3] = {0, 0, 0};
+    size_t ignored = 0;
 
     for (size_t i = 0; i < data_string_len / 2; i++) {
         buffer[0] = argv[0][i * 2];
         buffer[1] = argv[0][i * 2 + 1];
         uint8_t chr = (uint8_t)strtol(buffer, NULL, 16);
-        evtd->emulateKeyboard(chr);
+        if (!evtd->emulateKeyboard(chr)) ignored++;
     }
 
     // Wait two frame syncs to ensure action has painted
     evtd->wait_finish_frame();
     evtd->wait_finish_frame();
 
+    if (ignored > 0) {
+        chprintf(chp, "error, nothing took %d of the keys\r\n", ignored);
+        return;
+    }
     chprintf(chp, "ok\r\n");
 }
 
@@ -712,29 +736,39 @@ static void cpld_info(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 }
 
-// walks throught the given widget's childs in recurse to get all support text and pass it to a callback function
-static void widget_collect_accessibility(BaseSequentialStream* chp, ui::Widget* w, void (*callback)(BaseSequentialStream*, const std::string&, const std::string&), ui::Widget* focusedWidget) {
+// For output while the event loop, and so the whole UI, waits for a command. False if the host takes
+// nothing for 3 s: one that was closed in the middle must not freeze the device.
+static bool write_or_give_up(BaseSequentialStream* chp, const char* data, size_t size) {
+    return size == 0 || chnWriteTimeout((BaseChannel*)chp, (const uint8_t*)data, size, S2ST(3)) == size;
+}
+
+// walks throught the given widget's childs in recurse to get all support text and pass it to a callback function, until that returns false
+static bool widget_collect_accessibility(BaseSequentialStream* chp, ui::Widget* w, bool (*callback)(BaseSequentialStream*, const std::string&, const std::string&), ui::Widget* focusedWidget) {
     for (auto child : w->children()) {
         if (!child->hidden()) {
             std::string res = "";
             child->getAccessibilityText(res);
             std::string strtype = "";
             child->getWidgetName(strtype);
-            if (child == focusedWidget) strtype += "*";
-            if (callback != NULL && !res.empty()) callback(chp, res, strtype);
-            widget_collect_accessibility(chp, child, callback, focusedWidget);
+            const bool focused = child == focusedWidget;
+            if (focused) {
+                // Always listed, or a host cannot tell where its input goes.
+                if (strtype.empty()) strtype = "Widget";
+                strtype += "*";
+            }
+            if (callback != NULL && (focused || !res.empty()) && !callback(chp, res, strtype)) return false;
+            if (!widget_collect_accessibility(chp, child, callback, focusedWidget)) return false;
         }
     }
+    return true;
 }
 
 // callback when it found any response from a widget
-static void accessibility_callback(BaseSequentialStream* chp, const std::string& strResult, const std::string& wgType) {
-    if (!wgType.empty()) {
-        chprintf(chp, "[");
-        chprintf(chp, wgType.c_str());
-        chprintf(chp, "] ");
-    }
-    chprintf(chp, "%s\r\n", strResult.c_str());
+static bool accessibility_callback(BaseSequentialStream* chp, const std::string& strResult, const std::string& wgType) {
+    const std::string type = wgType.empty() ? "" : "[" + wgType + "] ";
+    return write_or_give_up(chp, type.c_str(), type.length()) &&
+           write_or_give_up(chp, strResult.c_str(), strResult.length()) &&
+           write_or_give_up(chp, "\r\n", 2);
 }
 
 // gets all widget's accessibility helper text
@@ -744,7 +778,7 @@ static void cmd_accessibility_readall(BaseSequentialStream* chp, int argc, char*
 
     auto evtd = getEventDispatcherInstance();
     if (evtd == NULL) {
-        chprintf(chp, "error Can't get Event Dispatcherr\n");
+        chprintf(chp, "error Can't get Event Dispatcher\r\n");
         return;
     }
     auto wg = evtd->getTopWidget();
@@ -752,9 +786,11 @@ static void cmd_accessibility_readall(BaseSequentialStream* chp, int argc, char*
         chprintf(chp, "error Can't get top Widget\r\n");
         return;
     }
-    auto focused = evtd->getFocusedWidget();
-    widget_collect_accessibility(chp, wg, accessibility_callback, focused);
-    chprintf(chp, "ok\r\n");
+    // An app can add and delete widgets at any time, so it has to wait meanwhile.
+    evtd->enter_shell_working_mode();
+    const bool ok = widget_collect_accessibility(chp, wg, accessibility_callback, evtd->getFocusedWidget());
+    evtd->exit_shell_working_mode();
+    chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
 }
 
 // gets focused widget's accessibility helper text
@@ -767,126 +803,59 @@ static void cmd_accessibility_readcurr(BaseSequentialStream* chp, int argc, char
         chprintf(chp, "error Can't get Event Dispatcher\r\n");
         return;
     }
-    auto wg = evtd->getFocusedWidget();
-    if (wg == NULL) {
-        chprintf(chp, "error Can't get focused Widget\r\n");
+
+    std::string res = "";
+    std::string strtype = "";
+    evtd->run_in_event_loop([&] {
+        auto wg = evtd->getFocusedWidget();
+        if (wg) wg->getAccessibilityText(res);
+        if (wg && res.empty()) {
+            // try with parent
+            wg = wg->parent();
+            if (wg) wg->getAccessibilityText(res);
+        }
+        if (wg) wg->getWidgetName(strtype);
+    });
+    if (res.empty()) {
+        chprintf(chp, "error Widget not providing accessibility info\r\n");
         return;
     }
-    std::string res = "";
-    wg->getAccessibilityText(res);
-    if (res.empty()) {
-        // try with parent
-        wg = wg->parent();
-        if (wg == NULL) {
-            chprintf(chp, "error Widget not providing accessibility info\r\n");
-            return;
-        }
-        wg->getAccessibilityText(res);
-        if (res.empty()) {
-            chprintf(chp, "error Widget not providing accessibility info\r\n");
-            return;
-        }
-    }
-    std::string strtype = "";
-    wg->getWidgetName(strtype);
     accessibility_callback(chp, res, strtype);
     chprintf(chp, "\r\nok\r\n");
 }
 
 static void cmd_appstart(BaseSequentialStream* chp, int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
     if (argc != 1) {
-        chprintf(chp, "Usage: appstart APPCALLNAME");
+        chprintf(chp, "Usage: appstart APPCALLNAME\r\n");
         return;
     }
-    auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
+    auto nav = get_navigation_view();
     if (!nav) return;
     // Start on the event loop's thread, as a tap on a tile would, so heavy view
     // constructors don't overflow the shell's 3 kB stack or race with painting.
     bool ok = false;
-    evtd->run_in_event_loop([&] {
-        ok = nav->StartAppByName(argv[0]) ||
-             ui::ExternalItemsMenuLoader::run_external_app(*nav, argv[0]);
-    });
+    getEventDispatcherInstance()->run_in_event_loop([&] { ok = nav->StartAppByName(argv[0]); });
     chprintf(chp, ok ? "ok\r\n" : "error\r\n");
 }
 
-static void printAppInfo(BaseSequentialStream* chp, ui::AppInfoConsole& element) {
-    if (strlen(element.appCallName) == 0) return;
-    chprintf(chp, element.appCallName);
-    chprintf(chp, " ");
-    chprintf(chp, element.appFriendlyName);
-    chprintf(chp, " ");
-    switch (element.appLocation) {
-        case RX:
-            chprintf(chp, "[RX]\r\n");
-            break;
-        case TX:
-            chprintf(chp, "[TX]\r\n");
-            break;
-        case TRX:
-            chprintf(chp, "[TRX]\r\n");
-            break;
-        case UTILITIES:
-            chprintf(chp, "[UTIL]\r\n");
-            break;
-        case DEBUG:
-            chprintf(chp, "[DEBUG]\r\n");
-            break;
-        default:
-            break;
-    }
-}
+static void print_app_info(BaseSequentialStream* chp, const char* id, const char* name, app_location_t location) {
+    // In the order of app_location_t
+    static const char* const locations[] = {"UTIL", "RX", "TX", "DEBUG", "HOME", "SETTINGS", "GAMES", "TRX"};
 
-static void printAppInfo(BaseSequentialStream* chp, const ui::AppInfo& element) {
-    if (element.id == nullptr) return;
-    if (strlen(element.id) == 0) return;
-    chprintf(chp, element.id);
-    chprintf(chp, " ");
-    chprintf(chp, element.displayName);
-    chprintf(chp, " ");
-    switch (element.menuLocation) {
-        case RX:
-            chprintf(chp, "[RX]\r\n");
-            break;
-        case TX:
-            chprintf(chp, "[TX]\r\n");
-            break;
-        case TRX:
-            chprintf(chp, "[TRX]\r\n");
-            break;
-        case UTILITIES:
-            chprintf(chp, "[UTIL]\r\n");
-            break;
-        case DEBUG:
-            chprintf(chp, "[DEBUG]\r\n");
-            break;
-        default:
-            break;
-    }
+    if (id == nullptr || *id == 0) return;
+    chprintf(chp, "%s %s [%s]\r\n", id, name, location <= TRX ? locations[location] : "OTHER");
 }
 
 // returns the installed apps, those can be called by appstart APPNAME
 static void cmd_applist(BaseSequentialStream* chp, int argc, char* argv[]) {
     (void)argc;
     (void)argv;
-    auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
-    if (!nav) return;
     // todo U-foka : sort the list
     for (auto& element : ui::NavigationView::appList) {
-        printAppInfo(chp, element);
+        print_app_info(chp, element.id, element.displayName, element.menuLocation);
     }
     ui::ExternalItemsMenuLoader::load_all_external_items_callback([chp](ui::AppInfoConsole& info) {
-        printAppInfo(chp, info);
+        print_app_info(chp, info.appCallName, info.appFriendlyName, info.appLocation);
     });
     chprintf(chp, "ok\r\n");
 }
@@ -1319,11 +1288,12 @@ static void cmd_sysinfo(BaseSequentialStream* chp, int argc, char* argv[]) {
     auto utilisation = get_cpu_utilisation_in_percent();
     std::string info =
         "M0 heap: " + to_string_dec_uint(chibios::heap_size() - chibios::heap_used()) + "\r\n" +
+        "M0 largest: " + to_string_dec_uint(chibios::heap_largest()) + "\r\n" +
         "M0 stack: " + to_string_dec_uint((uint32_t)get_free_stack_space()) + "\r\n" +
         "M0 cpu%: " + to_string_dec_uint(utilisation) + "\r\n" +
         "M4 heap: " + to_string_dec_uint(shared_memory.m4_heap_usage) + "\r\n" +
         "M4 stack: " + to_string_dec_uint(shared_memory.m4_stack_usage) + "\r\n" +
-        "M0 cpu%: " + to_string_dec_uint(shared_memory.m4_performance_counter) + "\r\n" +
+        "M4 cpu%: " + to_string_dec_uint(shared_memory.m4_performance_counter) + "\r\n" +
         "M4 miss: " + to_string_dec_uint(shared_memory.m4_buffer_missed) + "\r\n" +
         "uptime: " + to_string_dec_uint(chTimeNow() / CH_FREQUENCY) + "\r\n";
 
@@ -1362,10 +1332,7 @@ static void cmd_pmemreset(BaseSequentialStream* chp, int argc, char* argv[]) {
         return;
     }
     auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
+    auto nav = get_navigation_view();
     if (!nav) return;
     evtd->run_in_event_loop([&] { nav->home(true); });
 
@@ -1384,10 +1351,7 @@ static void cmd_settingsreset(BaseSequentialStream* chp, int argc, char* argv[])
         return;
     }
     auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
+    auto nav = get_navigation_view();
     if (!nav) return;
     evtd->run_in_event_loop([&] { nav->home(true); });  // to exit all running apps
 
@@ -1406,6 +1370,31 @@ static void cmd_settingsreset(BaseSequentialStream* chp, int argc, char* argv[])
     chprintf(chp, "ok\r\n");
 }
 
+// Asks for size bytes and reads them.
+static bool read_message(BaseSequentialStream* chp, uint8_t* msg, size_t size) {
+    if (size == 0) return true;
+    chprintf(chp, "send %d bytes\r\n", size);
+    return chSequentialStreamRead(chp, msg, size) == size;
+}
+
+// Starts the app and hands it the message.
+template <typename T>
+static void send_to_app(BaseSequentialStream* chp, const char* app, T& message) {
+    auto nav = get_navigation_view();
+    if (!nav) return;
+    if (portapack::tx_locked || portapack::persistent_memory::config_tx_disabled()) {
+        chprintf(chp, "error, transmitting is disabled\r\n");
+        return;
+    }
+    getEventDispatcherInstance()->run_in_event_loop([&] { nav->StartAppByName(app); });
+    if (!EventDispatcher::has_handler(message.id)) {
+        chprintf(chp, "error starting %s\r\n", app);
+        return;
+    }
+    EventDispatcher::send_message(message);
+    chprintf(chp, "ok\r\n");
+}
+
 static void cmd_sendpocsag(BaseSequentialStream* chp, int argc, char* argv[]) {
     const char* usage = "usage: sendpocsag <addr> <msglen> [baud] [type] [function] [polarity:S|I] \r\n";
     (void)argv;
@@ -1415,8 +1404,8 @@ static void cmd_sendpocsag(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
     uint64_t addr = atol(argv[0]);
     int msglen = atoi(argv[1]);  // without minimum limit, since addr only don't send anything
-    if (msglen > 80 || msglen < 0) {
-        chprintf(chp, "error, msglen max is 80\r\n");
+    if (msglen > (int)PocsagTosendMessage::MAX_LENGTH || msglen < 0) {
+        chprintf(chp, "error, msglen max is %d\r\n", PocsagTosendMessage::MAX_LENGTH);
         return;
     }
 
@@ -1466,38 +1455,11 @@ static void cmd_sendpocsag(BaseSequentialStream* chp, int argc, char* argv[]) {
         }
     }
 
-    uint8_t msg[31] = {0};
-    uint8_t original_msglen = (msglen > 31) ? 31 : msglen;
-    if (original_msglen > 0) {
-        chprintf(chp, "send %d bytes\r\n", original_msglen);
-        size_t offset = 0;
-        size_t remaining = original_msglen;
-        while (remaining > 0) {
-            size_t bytes_to_read = remaining > USB_BULK_BUFFER_SIZE ? USB_BULK_BUFFER_SIZE : remaining;
-            size_t bytes_read = chSequentialStreamRead(chp, &msg[offset], bytes_to_read);
-            if (bytes_read != bytes_to_read)
-                return;
-            offset += bytes_read;
-            remaining -= bytes_read;
-        }
-    }
+    uint8_t msg[PocsagTosendMessage::MAX_LENGTH];
+    if (!read_message(chp, msg, msglen)) return;
 
-    auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
-    if (!nav) return;
-    bool ok = false;
-    evtd->run_in_event_loop([&] { ok = nav->StartAppByName("pocsagtx"); });
-    if (!ok) {
-        chprintf(chp, "error starting pocsagtx\r\n");
-        return;
-    }
-    chThdSleepMilliseconds(1000);  // wait for app to start
-    PocsagTosendMessage message{(uint16_t)baud, (uint8_t)type, function, polarity, original_msglen, msg, addr};
-    EventDispatcher::send_message(message);
-    chprintf(chp, "ok\r\n");
+    PocsagTosendMessage message{(uint16_t)baud, (uint8_t)type, function, polarity, (uint8_t)msglen, msg, addr};
+    send_to_app(chp, "pocsag_tx", message);
 }
 
 static void cmd_sendflex(BaseSequentialStream* chp, int argc, char* argv[]) {
@@ -1523,56 +1485,85 @@ static void cmd_sendflex(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 
     uint8_t msg[240] = {0};
-    if (msglen > 0) {
-        chprintf(chp, "send %d bytes\r\n", msglen);
-        int offset = 0;
-        do {
-            size_t bytes_to_read = (msglen - offset) > USB_BULK_BUFFER_SIZE ? USB_BULK_BUFFER_SIZE : (msglen - offset);
-            size_t bytes_read = chSequentialStreamRead(chp, &msg[offset], bytes_to_read);
-            if (bytes_read != bytes_to_read)
-                return;
-            offset += bytes_read;
-        } while (offset < msglen);
-    }
-
-    auto evtd = getEventDispatcherInstance();
-    if (!evtd) return;
-    auto top_widget = evtd->getTopWidget();
-    if (!top_widget) return;
-    auto nav = static_cast<ui::SystemView*>(top_widget)->get_navigation_view();
-    if (!nav) return;
+    if (!read_message(chp, msg, msglen)) return;
 
     FlexTosendMessage message{capcode, (uint8_t)type, (uint8_t)msglen, msg};
-    EventDispatcher::send_message(message);
-    chprintf(chp, "ok\r\n");
+    send_to_app(chp, "flex_tx", message);
 }
 
 static void cmd_asyncmsg(BaseSequentialStream* chp, int argc, char* argv[]) {
-    const char* usage = "usage: asyncmsg x, x can be enable or disable\r\n";
+    const char* usage =
+        "usage: asyncmsg x\r\n"
+        "  enable: apps send their messages at any time\r\n"
+        "  buffer: they are kept until the next read\r\n"
+        "  read: print and forget the kept messages\r\n"
+        "  disable: no messages\r\n";
     if (argc != 1) {
         chprintf(chp, usage);
         return;
     }
-    if (strcmp(argv[0], "disable") == 0) {
-        portapack::async_tx_enabled = false;
-        chprintf(chp, "ok\r\n");
-    } else if (strcmp(argv[0], "enable") == 0) {
-        portapack::async_tx_enabled = true;
-        chprintf(chp, "ok\r\n");
-    } else {
-        chprintf(chp, usage);
+    auto evtd = getEventDispatcherInstance();
+    if (!evtd) return;
+
+    if (strcmp(argv[0], "read") == 0) {
+        // Messages come from the event loop's thread, so none is added meanwhile.
+        evtd->enter_shell_working_mode();
+        size_t size = 0;
+        const char* const messages = UsbSerialAsyncmsg::buffered(size);
+        const bool ok = write_or_give_up(chp, messages, size);
+        const uint32_t lost = ok ? UsbSerialAsyncmsg::forget_buffered() : 0;
+        evtd->exit_shell_working_mode();
+        if (lost > 0)
+            chprintf(chp, "(%d more did not fit)\r\n", lost);
+        chprintf(chp, ok ? "ok\r\n" : "\r\nerror\r\n");
+        return;
     }
+
+    const bool buffer = strcmp(argv[0], "buffer") == 0;
+    const bool enable = buffer || strcmp(argv[0], "enable") == 0;
+    if (!enable && strcmp(argv[0], "disable") != 0) {
+        chprintf(chp, usage);
+        return;
+    }
+
+    bool ok = false;
+    evtd->run_in_event_loop([&] { ok = UsbSerialAsyncmsg::set_buffered(buffer); });
+    portapack::async_tx_enabled = enable && ok;
+    chprintf(chp, ok ? "ok\r\n" : "error, not enough memory\r\n");
 }
+
+// For a host that must not transmit, whatever it opens or presses. Kept until the host
+// ends it or the device restarts.
+static void cmd_txlock(BaseSequentialStream* chp, int argc, char* argv[]) {
+    const bool enable = argc == 1 && strcmp(argv[0], "enable") == 0;
+    if (!enable && (argc != 1 || strcmp(argv[0], "disable") != 0)) {
+        chprintf(chp, "usage: txlock x, x can be enable or disable\r\n");
+        return;
+    }
+    auto nav = get_navigation_view();
+    if (!nav) return;
+    getEventDispatcherInstance()->run_in_event_loop([&] {
+        portapack::tx_locked = enable;
+        if (enable && radio::is_tx_on())
+            nav->home(true);  // stops what is on the air
+    });
+    chprintf(chp, "ok\r\n");
+}
+
 static void cmd_setfreq(BaseSequentialStream* chp, int argc, char* argv[]) {
     const char* usage = "usage: setfreq freq_in_hz\r\n";
     if (argc != 1) {
         chprintf(chp, usage);
         return;
     }
-    int64_t freq = atol(argv[0]);
+    int64_t freq = strtoll(argv[0], NULL, 10);
 
     if (freq <= 0) {
         chprintf(chp, usage);
+        return;
+    }
+    if (!EventDispatcher::has_handler(Message::ID::FreqChangeCommand)) {
+        chprintf(chp, "error, the open app takes no frequency\r\n");
         return;
     }
     // radio::set_tuning_frequency(freq); // sadly this doesn't update any widget, just change the frequency.
@@ -1696,6 +1687,7 @@ static const ShellCommand commands[] = {
     {"sendpocsag", cmd_sendpocsag},
     {"sendflex", cmd_sendflex},
     {"asyncmsg", cmd_asyncmsg},
+    {"txlock", cmd_txlock},
     {"setfreq", cmd_setfreq},
     {"getres", cmd_getres},
     {"getflash", cmd_getflash},

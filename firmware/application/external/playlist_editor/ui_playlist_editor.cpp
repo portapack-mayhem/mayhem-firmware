@@ -41,7 +41,6 @@ namespace ui::external_app::playlist_editor {
 /*********menu**********/
 PlaylistEditorView::PlaylistEditorView(NavigationView& nav)
     : nav_{nav} {
-    portapack::async_tx_enabled = true;
     add_children({&labels,
                   &button_new,
                   &text_current_ppl_file,

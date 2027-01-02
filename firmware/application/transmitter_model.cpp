@@ -108,7 +108,7 @@ void TransmitterModel::set_antenna_bias() {
 }
 
 void TransmitterModel::enable() {
-    if (portapack::persistent_memory::config_tx_disabled()) {
+    if (portapack::persistent_memory::config_tx_disabled() || tx_locked) {
         radio::disable();
 
         TXDisabledMessage message;

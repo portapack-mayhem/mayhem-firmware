@@ -445,7 +445,7 @@ static bool ext_radio_enable(const standalone_radio_config_t* config) {
     }
 
     if (config->direction == STANDALONE_RADIO_TX) {
-        if (portapack::persistent_memory::config_tx_disabled()) {
+        if (portapack::persistent_memory::config_tx_disabled() || portapack::tx_locked) {
             ext_radio_disable();
             return false;
         }

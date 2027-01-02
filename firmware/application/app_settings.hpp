@@ -141,8 +141,8 @@ struct AppSettings {
     uint8_t tx_amp = 0;
     uint8_t tx_gain = hackrf::one::default_tx_gain_db;
     uint32_t channel_bandwidth = 1;
-    uint32_t rx_frequency;
-    uint32_t tx_frequency;
+    int64_t rx_frequency;  // 32 bits end at 4294 MHz
+    int64_t tx_frequency;
     uint32_t step = 25000;
     uint8_t modulation = 1;  // NFM
     uint8_t am_config_index = 0;

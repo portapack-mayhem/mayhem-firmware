@@ -268,6 +268,10 @@ void cmd_sd_read(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 
     int size = (int)strtol(argv[0], NULL, 10);
+    if (size < 1) {
+        chprintf(chp, "usage: fread <number of bytes>\r\n");
+        return;
+    }
 
     uint8_t buffer[62];
 
@@ -299,6 +303,10 @@ void cmd_sd_read_binary(BaseSequentialStream* chp, int argc, char* argv[]) {
     }
 
     int size = (int)strtol(argv[0], NULL, 10);
+    if (size < 1) {
+        chprintf(chp, "usage: frb <number of bytes>\r\n");
+        return;
+    }
 
     uint8_t buffer[USBSERIAL_BUFFERS_SIZE];
 
@@ -358,7 +366,7 @@ void cmd_sd_write(BaseSequentialStream* chp, int argc, char* argv[]) {
 }
 
 void cmd_sd_write_binary(BaseSequentialStream* chp, int argc, char* argv[]) {
-    const char* usage = "usage: fwb <number of bytes>\r\nfollowed by <number of bytes> of data";
+    const char* usage = "usage: fwb <number of bytes>\r\nfollowed by <number of bytes> of data\r\n";
     if (argc != 1) {
         chprintf(chp, usage);
         return;
@@ -369,11 +377,16 @@ void cmd_sd_write_binary(BaseSequentialStream* chp, int argc, char* argv[]) {
         return;
     }
 
-    size_t size = (size_t)strtol(argv[0], NULL, 10);
+    int size = (int)strtol(argv[0], NULL, 10);
+    if (size < 1) {
+        chprintf(chp, usage);
+        return;
+    }
 
     chprintf(chp, "send %d bytes\r\n", size);
 
     uint8_t buffer[USB_BULK_BUFFER_SIZE];
+    bool failed = false;
 
     do {
         size_t bytes_to_read = size > USB_BULK_BUFFER_SIZE ? USB_BULK_BUFFER_SIZE : size;
@@ -381,13 +394,17 @@ void cmd_sd_write_binary(BaseSequentialStream* chp, int argc, char* argv[]) {
         if (bytes_read != bytes_to_read)
             return;
 
-        auto error = shell_file->write(&buffer[0], bytes_read);
-        if (report_on_error(chp, error)) return;
+        // After an error, take the rest all the same: the shell would run it as commands.
+        if (!failed) {
+            auto error = shell_file->write(&buffer[0], bytes_read);
+            failed = report_on_error(chp, error);
+        }
 
         size -= bytes_read;
     } while (size > 0);
 
-    chprintf(chp, "ok\r\n");
+    if (!failed)
+        chprintf(chp, "ok\r\n");
 }
 
 void cmd_sd_crc32(BaseSequentialStream* chp, int argc, char* argv[]) {

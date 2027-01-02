@@ -81,6 +81,7 @@ void setEventDispatcherToUSBSerial(EventDispatcher* evt);
 Backlight* backlight();
 
 extern bool async_tx_enabled;  // this is for serial tx things, globally
+extern bool tx_locked;         // no transmission until the shell's "txlock disable" or a restart
 
 } /* namespace portapack */
 

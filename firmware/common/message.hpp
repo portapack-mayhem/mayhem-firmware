@@ -1896,13 +1896,14 @@ class AudioBeepMessage : public Message {
 
 class PocsagTosendMessage : public Message {
    public:
+    static constexpr size_t MAX_LENGTH = 80;
     constexpr PocsagTosendMessage(
         uint16_t baud = 1200,
         uint8_t type = 2,
         char function = 'A',
         char polarity = 'S', /* 'S' = Standard (CCIR Rec. 584), 'I' = Inverted */
         uint8_t msglen = 0,
-        uint8_t msg[31] = {0},
+        const uint8_t* msg = nullptr,
         uint64_t addr = 0)
         : Message{ID::PocsagTosend},
           baud{baud},
@@ -1911,14 +1912,15 @@ class PocsagTosendMessage : public Message {
           polarity{polarity},
           msglen{msglen},
           addr{addr} {
-        memcpy(this->msg, msg, 31);
+        if (msg)
+            memcpy(this->msg, msg, msglen);
     }
     uint16_t baud = 1200;
     uint8_t type = 2;
     char function = 'A';
     char polarity = 'S'; /* 'S' = Standard, 'I' = Inverted */
     uint8_t msglen = 0;
-    uint8_t msg[31] = {0};
+    uint8_t msg[MAX_LENGTH + 1] = {0};  // with the end of the string
     uint64_t addr = 0;
 };
 

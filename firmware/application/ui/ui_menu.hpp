@@ -61,6 +61,8 @@ class MenuItemView : public Widget {
     MenuItemView& operator=(MenuItemView&&) = delete;
 
     void paint(Painter& painter) override;
+    void getAccessibilityText(std::string& result) override;
+    void getWidgetName(std::string& result) override;
 
     void set_item(MenuItem* item_);
 
@@ -86,6 +88,10 @@ class MenuView : public View {
              bool keep_highlight = false);
 
     ~MenuView();
+
+    // The highlighted item, as the list itself has the focus.
+    void getAccessibilityText(std::string& result) override;
+    void getWidgetName(std::string& result) override;
 
     // This function takes a temporary to avoid copies and heap allocations.
     // To pass a variable 'item', use add_item(std::move(item)),
